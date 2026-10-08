@@ -13,7 +13,7 @@ void main() {
         src: '',
         fromCache: false,
         sizeBytes: bytes.length,
-        key: 'k',
+        cacheKey: 'k',
         body: Uint8List.fromList(bytes),
         onEmptySrcRead: onEmptySrcRead,
       );
@@ -40,7 +40,7 @@ void main() {
       src: '',
       fromCache: true,
       sizeBytes: 0,
-      key: 'k',
+      cacheKey: 'k',
       onEmptySrcRead: () => reported++,
     );
 
@@ -55,7 +55,7 @@ void main() {
           src: '',
           fromCache: true,
           sizeBytes: 7,
-          key: 'k',
+          cacheKey: 'k',
           readStored: readStored,
           onEmptySrcRead: onEmptySrcRead,
         );

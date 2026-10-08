@@ -80,7 +80,7 @@ class PutOptionsParsingTest {
         // Mirrors the wire shape emitted by `appendRequestDefaultsJson` in
         // jni_bridge.cpp - keep these keys in lock-step with that helper.
         val json = JSONObject().apply {
-            put("key", "k1")
+            put("cacheKey", "k1")
             put("url", "https://e.test/x")
             put("strategy", "network-first")
             put("priority", DownloadPriority.LOW.value)
@@ -108,7 +108,7 @@ class PutOptionsParsingTest {
     @Test
     fun `parseCacheEntry treats missing requestDefaults keys as unset`() {
         val json = JSONObject().apply {
-            put("key", "k2")
+            put("cacheKey", "k2")
             put("url", "")
             // No strategy / priority / headers - matches an old persisted entry
         }
@@ -131,7 +131,7 @@ class PutOptionsParsingTest {
         // and each binding dropped a different subset of. See
         // docs/js-facade-entry-mapping.md.
         val json = JSONObject().apply {
-            put("key", "k3")
+            put("cacheKey", "k3")
             put("url", "https://e.test/y")
             put("version", "v9")
             put("tags", org.json.JSONArray(listOf("hero", "above-fold")))
@@ -162,7 +162,7 @@ class PutOptionsParsingTest {
     @Test
     fun `parseCacheEntry leaves retry null when the bridge sent none`() {
         val json = JSONObject().apply {
-            put("key", "k4")
+            put("cacheKey", "k4")
             put("url", "https://e.test/z")
         }
         val entry = invokeParseCacheEntry(json)

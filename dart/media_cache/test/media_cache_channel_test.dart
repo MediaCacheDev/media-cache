@@ -362,7 +362,7 @@ void main() {
 
     test('get sends a strategy\'s options as strategyConfigJson', () async {
       await initWithDefaults();
-      nextResult = getReply({'src': '/c', 'fromCache': true, 'sizeBytes': 1, 'key': 'k'});
+      nextResult = getReply({'src': '/c', 'fromCache': true, 'sizeBytes': 1, 'cacheKey': 'k'});
       await cache.get('https://cdn.example.com/a',
           const GetOptions(strategy: NetworkFirst(fallbackAfterMs: 250)));
       expect(log[0].arguments['strategy'], 'network-first');
@@ -372,7 +372,7 @@ void main() {
 
     test('get leaves an unset strategy off the wire', () async {
       await initWithDefaults();
-      nextResult = getReply({'src': '/c', 'fromCache': true, 'sizeBytes': 1, 'key': 'k'});
+      nextResult = getReply({'src': '/c', 'fromCache': true, 'sizeBytes': 1, 'cacheKey': 'k'});
       await cache.get('https://cdn.example.com/a', const GetOptions());
       expect(log[0].arguments.containsKey('strategy'), isFalse);
       expect(log[0].arguments.containsKey('strategyConfigJson'), isFalse);
@@ -394,7 +394,7 @@ void main() {
         'src': '/cached/video.mp4',
         'fromCache': true,
         'sizeBytes': 2048,
-        'key': 'video.mp4',
+        'cacheKey': 'video.mp4',
       });
 
       final result = await cache.get(
@@ -414,7 +414,7 @@ void main() {
 
     test('get omits an unset strategy so native resolves it', () async {
       await initWithDefaults();
-      nextResult = getReply({'src': '/cached/v.mp4', 'key': 'v.mp4'});
+      nextResult = getReply({'src': '/cached/v.mp4', 'cacheKey': 'v.mp4'});
 
       await cache.get('https://cdn.example.com/v.mp4', const GetOptions());
 
@@ -424,7 +424,7 @@ void main() {
 
     test('get sends only the timeouts the caller set', () async {
       await initWithDefaults();
-      nextResult = getReply({'src': '/cached/v.mp4', 'key': 'v.mp4'});
+      nextResult = getReply({'src': '/cached/v.mp4', 'cacheKey': 'v.mp4'});
 
       await cache.get('https://cdn.example.com/v.mp4',
           const GetOptions(timeouts: TransportTimeouts(connectMs: 2000)));
@@ -436,12 +436,12 @@ void main() {
 
     test('get sends maxInMemoryBodyBytes only when set', () async {
       await initWithDefaults();
-      nextResult = getReply({'src': '/cached/v.mp4', 'key': 'v.mp4'});
+      nextResult = getReply({'src': '/cached/v.mp4', 'cacheKey': 'v.mp4'});
       await cache.get('https://cdn.example.com/v.mp4', const GetOptions(maxInMemoryBodyBytes: 2048));
       expect((log[0].arguments as Map)['maxInMemoryBodyBytes'], 2048);
 
       log.clear();
-      nextResult = getReply({'src': '/cached/v.mp4', 'key': 'v.mp4'});
+      nextResult = getReply({'src': '/cached/v.mp4', 'cacheKey': 'v.mp4'});
       await cache.get('https://cdn.example.com/v.mp4', const GetOptions());
       expect((log[0].arguments as Map).containsKey('maxInMemoryBodyBytes'), isFalse);
     });
@@ -455,7 +455,7 @@ void main() {
         'src': '/cached/video.mp4',
         'fromCache': true,
         'sizeBytes': 2048,
-        'key': 'video.mp4',
+        'cacheKey': 'video.mp4',
       });
 
       await cache.get(
@@ -473,7 +473,7 @@ void main() {
         'src': '/cached/video.mp4',
         'fromCache': true,
         'sizeBytes': 2048,
-        'key': 'video.mp4',
+        'cacheKey': 'video.mp4',
       });
 
       await cache.get('https://cdn.example.com/v.mp4', const GetOptions());
@@ -486,7 +486,7 @@ void main() {
       await cache.cancelDownload('video.mp4', requestId: 77);
 
       expect(log[0].method, 'cancelDownload');
-      expect(log[0].arguments['key'], 'video.mp4');
+      expect(log[0].arguments['cacheKey'], 'video.mp4');
       expect(log[0].arguments['requestId'], 77);
     });
 
@@ -516,7 +516,7 @@ void main() {
       await initWithDefaults();
       final warned = <String>[];
       nextResult = getReply(
-        {'src': '', 'fromCache': false, 'sizeBytes': 0, 'key': 'live.json'},
+        {'src': '', 'fromCache': false, 'sizeBytes': 0, 'cacheKey': 'live.json'},
         body: Uint8List.fromList(utf8.encode('{"held":"in memory"}')),
       );
 
@@ -536,14 +536,14 @@ void main() {
       await initWithDefaults();
       nextResult = true;
       expect(await cache.has('key1'), true);
-      expect(log[0].arguments['key'], 'key1');
+      expect(log[0].arguments['cacheKey'], 'key1');
     });
 
     test('invalidate sends correct key', () async {
       await initWithDefaults();
       await cache.invalidate('key1');
       expect(log[0].method, 'invalidate');
-      expect(log[0].arguments['key'], 'key1');
+      expect(log[0].arguments['cacheKey'], 'key1');
     });
 
     test('invalidateMany sends the keys and returns the count', () async {
@@ -580,12 +580,12 @@ void main() {
       await initWithDefaults();
       await cache.pin('pinned-key');
       expect(log[0].method, 'pin');
-      expect(log[0].arguments['key'], 'pinned-key');
+      expect(log[0].arguments['cacheKey'], 'pinned-key');
 
       log.clear();
       await cache.unpin('pinned-key');
       expect(log[0].method, 'unpin');
-      expect(log[0].arguments['key'], 'pinned-key');
+      expect(log[0].arguments['cacheKey'], 'pinned-key');
     });
 
     test('stats parses CacheStats from native JSON', () async {
@@ -696,7 +696,7 @@ void main() {
       await initWithDefaults();
       nextResult = jsonEncode([
         {
-          'key': 'k1',
+          'cacheKey': 'k1',
           'url': 'https://cdn.example.com/1.mp4',
           'totalSize': 1000,
           'cachedBytes': 1000,
@@ -707,7 +707,7 @@ void main() {
           'pinned': false,
         },
         {
-          'key': 'k2',
+          'cacheKey': 'k2',
           'url': 'https://cdn.example.com/2.mp4',
           'totalSize': 2000,
           'cachedBytes': 500,
@@ -719,7 +719,7 @@ void main() {
       ]);
       final entries = await cache.listAll();
       expect(entries.length, 2);
-      expect(entries[0].key, 'k1');
+      expect(entries[0].cacheKey, 'k1');
       expect(entries[0].complete, true);
       expect(entries[1].cachedBytes, 500);
     });
@@ -760,7 +760,7 @@ void main() {
       await initWithDefaults();
       nextResult = jsonEncode([
         {
-          'key': 'video-1#chunk-0',
+          'cacheKey': 'video-1#chunk-0',
           'url': 'https://cdn.example.com/v.mp4',
           'totalSize': 500000,
           'cachedBytes': 500000,
@@ -773,7 +773,7 @@ void main() {
           'filename': 'video-1_0.bin',
         },
         {
-          'key': 'video-1#chunk-1',
+          'cacheKey': 'video-1#chunk-1',
           'url': 'https://cdn.example.com/v.mp4',
           'totalSize': 500000,
           'cachedBytes': 250000,
@@ -788,7 +788,7 @@ void main() {
       final chunks = await cache.listChunks('video-1');
       expect(log[0].method, 'listChunks');
       expect(log[0].arguments['cachePtr'], 42);
-      expect(log[0].arguments['key'], 'video-1');
+      expect(log[0].arguments['cacheKey'], 'video-1');
       expect(chunks.length, 2);
       expect(chunks[0].chunkIndex, 0);
       expect(chunks[0].filename, 'video-1_0.bin');
@@ -811,7 +811,7 @@ void main() {
       expect(ok, isTrue);
       expect(log[0].method, 'setVideoEvictionMode');
       expect(log[0].arguments['cachePtr'], 42);
-      expect(log[0].arguments['key'], 'video-1');
+      expect(log[0].arguments['cacheKey'], 'video-1');
       expect(log[0].arguments['mode'], 'chunk');
     });
 
@@ -826,10 +826,10 @@ void main() {
         () async {
       await initWithDefaults();
       nextResult = jsonEncode([
-        {'key': 'video-1#chunk:0', 'videoEvictionMode': 'chunk'},
-        {'key': 'video-1#chunk:1', 'videoEvictionMode': 'whole'},
-        {'key': 'video-1#chunk:2'},
-        {'key': 'video-1#chunk:3', 'videoEvictionMode': 'video'},
+        {'cacheKey': 'video-1#chunk:0', 'videoEvictionMode': 'chunk'},
+        {'cacheKey': 'video-1#chunk:1', 'videoEvictionMode': 'whole'},
+        {'cacheKey': 'video-1#chunk:2'},
+        {'cacheKey': 'video-1#chunk:3', 'videoEvictionMode': 'video'},
       ]);
       final chunks = await cache.listChunks('video-1');
       expect(chunks[0].videoEvictionMode, VideoShape.chunk);
@@ -856,7 +856,7 @@ void main() {
       );
       expect(ptr, 123);
       expect(log[0].method, 'createSession');
-      expect(log[0].arguments['key'], 'key1');
+      expect(log[0].arguments['cacheKey'], 'key1');
       expect(log[0].arguments['downloadMode'], 0);
     });
 
@@ -886,7 +886,7 @@ void main() {
       expect(log[0].arguments['sessionPtr'], 123);
       expect(log[0].arguments['offset'], 10);
       expect(log[0].arguments['length'], 3);
-      expect(log[0].arguments.containsKey('key'), isFalse);
+      expect(log[0].arguments.containsKey('cacheKey'), isFalse);
     });
 
     test('sessionTotalSize asks the session', () async {
@@ -1077,8 +1077,8 @@ void main() {
       await cache.dispose();
 
       expect(() => cache.get('url', const GetOptions()), throwsStateError);
-      expect(() => cache.has('key'), throwsStateError);
-      expect(() => cache.invalidate('key'), throwsStateError);
+      expect(() => cache.has('cacheKey'), throwsStateError);
+      expect(() => cache.invalidate('cacheKey'), throwsStateError);
       expect(() => cache.stats(), throwsStateError);
     });
   });
@@ -1100,13 +1100,13 @@ void main() {
       nextResult = 'returned-key-from-native';
 
       final data = Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8]);
-      final key = await cache.put(
+      final cacheKey = await cache.put(
         'https://cdn.example.com/asset.bin',
         data,
         const PutOptions(),
       );
 
-      expect(key, 'returned-key-from-native');
+      expect(cacheKey, 'returned-key-from-native');
       final call = log.firstWhere((c) => c.method == 'put');
       expect(call.arguments['url'], 'https://cdn.example.com/asset.bin');
       // Uint8List crosses the platform channel as the standard codec's
@@ -1126,13 +1126,13 @@ void main() {
       nextResult = 'put-keyless';
 
       final data = Uint8List.fromList([10, 20, 30]);
-      final key = await cache.put(
+      final cacheKey = await cache.put(
         null,
         data,
         const PutOptions(cacheKey: 'put-keyless'),
       );
 
-      expect(key, 'put-keyless');
+      expect(cacheKey, 'put-keyless');
       final call = log.firstWhere((c) => c.method == 'put');
       // `url` must be sent as null - Dart standard codec preserves this
       // and the native plugins use the null/empty check to flag the
@@ -1235,7 +1235,7 @@ void main() {
       await initWithDefaults();
       nextResult = 'https://cdn.example.com/from-path.bin';
 
-      final key = await cache.putFromPath(
+      final cacheKey = await cache.putFromPath(
         'https://cdn.example.com/from-path.bin',
         '/tmp/source.bin',
         true,
@@ -1247,7 +1247,7 @@ void main() {
         ),
       );
 
-      expect(key, 'https://cdn.example.com/from-path.bin');
+      expect(cacheKey, 'https://cdn.example.com/from-path.bin');
       final call = log.firstWhere((c) => c.method == 'putFromPath');
       expect(call.arguments['url'], 'https://cdn.example.com/from-path.bin');
       expect(call.arguments['srcPath'], '/tmp/source.bin');
@@ -1282,14 +1282,14 @@ void main() {
       await initWithDefaults();
       nextResult = 'local:asset/1';
 
-      final key = await cache.putFromPath(
+      final cacheKey = await cache.putFromPath(
         null,
         '/tmp/src.bin',
         true,
         const PutOptions(cacheKey: 'local:asset/1'),
       );
 
-      expect(key, 'local:asset/1');
+      expect(cacheKey, 'local:asset/1');
       final call = log.firstWhere((c) => c.method == 'putFromPath');
       expect(call.arguments['url'], isNull);
       expect(call.arguments['cacheKey'], 'local:asset/1');

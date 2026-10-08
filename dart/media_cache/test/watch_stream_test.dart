@@ -22,18 +22,18 @@ import 'package:media_cache/src/watch_stream.dart';
 CachedMedia _result({
   String src = '/cache/foo.bin',
   int sizeBytes = 100,
-  String key = 'foo',
+  String cacheKey = 'foo',
   bool fromCache = true,
 }) =>
-    CachedMedia(src: src, fromCache: fromCache, sizeBytes: sizeBytes, key: key);
+    CachedMedia(src: src, fromCache: fromCache, sizeBytes: sizeBytes, cacheKey: cacheKey);
 
 CacheEntry _entry({
-  String key = 'foo',
+  String cacheKey = 'foo',
   int cachedBytes = 100,
   int lastAccessedAt = 1000,
 }) =>
     CacheEntry(
-      key: key,
+      cacheKey: cacheKey,
       url: 'https://example.com/foo',
       totalSize: cachedBytes,
       cachedBytes: cachedBytes,
@@ -43,9 +43,9 @@ CacheEntry _entry({
       expiresAt: 0,
     );
 
-CacheEvent _revalidated(String key) => CacheEvent(
+CacheEvent _revalidated(String cacheKey) => CacheEvent(
       type: EventType.entryRevalidated,
-      key: key,
+      cacheKey: cacheKey,
       sizeBytes: 0,
       percent: 0,
     );
@@ -162,7 +162,7 @@ void main() {
       final stream = buildWatchStream(
         url: 'https://example.com/foo',
         initialOpts: const GetOptions(),
-        getFn: (_, __) async => _result(key: 'foo'),
+        getFn: (_, __) async => _result(cacheKey: 'foo'),
         getEntryFn: (_) async => _entry(),
         eventStreamFn: () => eventCtrl.stream,
       );
@@ -192,10 +192,10 @@ void main() {
       final sub = stream.listen(emitted.add);
       await Future<void>.delayed(const Duration(milliseconds: 10));
       eventCtrl.add(const CacheEvent(
-          type: EventType.cacheHit, key: 'foo', sizeBytes: 0, percent: 0));
+          type: EventType.cacheHit, cacheKey: 'foo', sizeBytes: 0, percent: 0));
       eventCtrl.add(const CacheEvent(
           type: EventType.downloadCompleted,
-          key: 'foo',
+          cacheKey: 'foo',
           sizeBytes: 0,
           percent: 0));
       await Future<void>.delayed(const Duration(milliseconds: 10));
@@ -357,7 +357,7 @@ void main() {
 
     test('observedKey tracks the key returned by getFn (per-request cacheKey)',
         () async {
-      final keyArgsUsed = <String>[];
+      final cacheKeyArgsUsed = <String>[];
       final eventCtrl = StreamController<CacheEvent>.broadcast();
       final stream = buildWatchStream(
         url: 'https://example.com/foo?signed=abc',
@@ -365,10 +365,10 @@ void main() {
         // honours it and the watcher must filter events on the returned key,
         // not the raw URL.
         initialOpts: const GetOptions(cacheKey: 'stable-key'),
-        getFn: (_, __) async => _result(key: 'stable-key'),
+        getFn: (_, __) async => _result(cacheKey: 'stable-key'),
         getEntryFn: (k) async {
-          keyArgsUsed.add(k);
-          return _entry(key: k);
+          cacheKeyArgsUsed.add(k);
+          return _entry(cacheKey: k);
         },
         eventStreamFn: () => eventCtrl.stream,
       );
@@ -385,7 +385,7 @@ void main() {
 
       // 4 emissions: downloading + cached + revalidating + revalidated/cached.
       expect(emitted, hasLength(4));
-      expect(keyArgsUsed, ['stable-key', 'stable-key']);
+      expect(cacheKeyArgsUsed, ['stable-key', 'stable-key']);
       await sub.cancel();
       await eventCtrl.close();
     });

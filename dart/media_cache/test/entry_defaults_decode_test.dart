@@ -105,7 +105,7 @@ void main() {
   group('CacheEntry.tags', () {
     test('defaults to empty rather than null', () {
       const e = CacheEntry(
-        key: 'k',
+        cacheKey: 'k',
         url: 'https://cdn.test/a.bin',
         totalSize: 10,
         cachedBytes: 10,

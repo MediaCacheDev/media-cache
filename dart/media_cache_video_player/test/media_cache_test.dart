@@ -37,7 +37,7 @@ class _FakeCache extends Fake implements MediaCache {
     if (getError != null) {
       throw getError!;
     }
-    return CachedMedia(src: src, fromCache: false, sizeBytes: 1, key: url);
+    return CachedMedia(src: src, fromCache: false, sizeBytes: 1, cacheKey: url);
   }
 }
 

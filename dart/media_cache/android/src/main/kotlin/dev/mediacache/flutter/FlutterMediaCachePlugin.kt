@@ -278,24 +278,24 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "put" -> handlePut(call, result)
                 "putFromPath" -> handlePutFromPath(call, result)
                 "has" -> {
-                    result.success(NativeBridge.has(call.long("cachePtr"), call.string("key")))
+                    result.success(NativeBridge.has(call.long("cachePtr"), call.string("cacheKey")))
                 }
                 "invalidate" -> {
-                    NativeBridge.invalidate(call.long("cachePtr"), call.string("key"))
+                    NativeBridge.invalidate(call.long("cachePtr"), call.string("cacheKey"))
                     result.success(null)
                 }
                 "pin" -> {
-                    val cacheKey = call.argument<String>("key") ?: return result.error("ARG", "key required", null)
+                    val cacheKey = call.argument<String>("cacheKey") ?: return result.error("ARG", "cacheKey required", null)
                     NativeBridge.pin(call.long("cachePtr"), cacheKey)
                     result.success(null)
                 }
                 "unpin" -> {
-                    val cacheKey = call.argument<String>("key") ?: return result.error("ARG", "key required", null)
+                    val cacheKey = call.argument<String>("cacheKey") ?: return result.error("ARG", "cacheKey required", null)
                     NativeBridge.unpin(call.long("cachePtr"), cacheKey)
                     result.success(null)
                 }
                 "setVideoEvictionMode" -> {
-                    val cacheKey = call.argument<String>("key") ?: return result.error("ERR", "Missing key", null)
+                    val cacheKey = call.argument<String>("cacheKey") ?: return result.error("ERR", "Missing cacheKey", null)
                     val mode = VideoShape.fromWire(call.argument<String>("mode"))
                         ?: return result.error("ERR", "Missing mode", null)
                     result.success(
@@ -303,7 +303,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     )
                 }
                 "listChunks" -> {
-                    val cacheKey = call.argument<String>("key") ?: return result.error("ERR", "Missing key", null)
+                    val cacheKey = call.argument<String>("cacheKey") ?: return result.error("ERR", "Missing cacheKey", null)
                     val json = NativeBridge.listChunksJSON(call.long("cachePtr"), cacheKey)
                     result.success(json)
                 }
@@ -368,7 +368,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(
                         NativeBridge.getFailureJSON(
                             call.long("cachePtr"),
-                            call.argument<String>("urlOrKey")!!
+                            call.argument<String>("urlOrCacheKey")!!
                         )
                     )
                 }
@@ -376,7 +376,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(
                         NativeBridge.clearFailure(
                             call.long("cachePtr"),
-                            call.argument<String>("urlOrKey")!!
+                            call.argument<String>("urlOrCacheKey")!!
                         )
                     )
                 }
@@ -394,7 +394,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "getEntry" -> {
                     val json = NativeBridge.getEntryJSON(
                         call.long("cachePtr"),
-                        call.argument<String>("key")!!
+                        call.argument<String>("cacheKey")!!
                     )
                     result.success(json)
                 }
@@ -411,7 +411,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "enqueueDownload" -> {
                     NativeBridge.enqueueDownload(
                         call.long("cachePtr"),
-                        call.string("key"),
+                        call.string("cacheKey"),
                         call.string("url"),
                         call.long("fromBytes"),
                         call.long("toBytes"),
@@ -422,18 +422,18 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 // `requestId` present ⇒ one caller withdrawing (a handle's
                 // `cancel()`), which stops the download only if nobody else is
                 // waiting on it. Absent or 0 ⇒ the unconditional
-                // `cache.cancelDownload(key)`.
+                // `cache.cancelDownload(cacheKey)`.
                 "cancelDownload" -> {
                     val requestId = call.argument<Number>("requestId")?.toLong() ?: 0L
                     if (requestId != 0L) {
                         NativeBridge.cancelDownloadRequest(
-                            call.long("cachePtr"), call.string("key"), requestId)
+                            call.long("cachePtr"), call.string("cacheKey"), requestId)
                     } else {
-                        NativeBridge.cancelDownload(call.long("cachePtr"), call.string("key"))
+                        NativeBridge.cancelDownload(call.long("cachePtr"), call.string("cacheKey"))
                     }
                     result.success(null)
                 }
-                // Reprioritise an in-flight download. Args: cachePtr, key,
+                // Reprioritise an in-flight download. Args: cachePtr, cacheKey,
                 // priority (0=high, 1=normal, 2=low, 3=background - same
                 // mapping the rest of the cross-platform bindings use).
                 // No-op when the key has no in-flight download
@@ -441,14 +441,14 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "setPriority" -> {
                     NativeBridge.setPriority(
                         call.long("cachePtr"),
-                        call.string("key"),
+                        call.string("cacheKey"),
                         call.argument<Int>("priority") ?: 1
                     )
                     result.success(null)
                 }
                 // Subscription-driven producer cadence (design §10). The Dart
                 // aggregator computed the finest everyMs across live subscribers
-                // of (kind, key); we hand the resolved value to the C++
+                // of (kind, cacheKey); we hand the resolved value to the C++
                 // coalescer via JNI. kind: 0=downloadProgress, 1=cacheProgress;
                 // key = cache key or "*"; a negative interval/minBytes inherits
                 // the configured default.
@@ -456,7 +456,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     NativeBridge.setProgressCadence(
                         call.long("cachePtr"),
                         call.argument<Int>("kind") ?: 0,
-                        call.string("key"),
+                        call.string("cacheKey"),
                         call.argument<Int>("intervalMs") ?: -1,
                         (call.argument<Int>("minBytes") ?: -1).toLong()
                     )
@@ -466,7 +466,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     NativeBridge.clearProgressCadence(
                         call.long("cachePtr"),
                         call.argument<Int>("kind") ?: 0,
-                        call.string("key")
+                        call.string("cacheKey")
                     )
                     result.success(null)
                 }
@@ -486,7 +486,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "createSession" -> {
                     val sessionPtr = NativeBridge.createSession(
                         call.long("cachePtr"),
-                        call.string("key"),
+                        call.string("cacheKey"),
                         call.string("url"),
                         call.argument<Int>("downloadMode") ?: 0,
                         call.argument<String>("cacheStrategy")
@@ -501,13 +501,13 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     }
                     val sessionPtr = NativeBridge.createSessionOpts(
                         call.long("cachePtr"),
-                        call.string("key"),
+                        call.string("cacheKey"),
                         call.string("url"),
                         call.argument<Int>("downloadMode") ?: 0,
                         call.argument<String>("strategy"),
                         call.argument<String>("strategyConfigJson"),
                         call.argument<Number>("ttl")?.toLong() ?: -1L,
-                        call.argument<String>("cacheKey"),
+                        call.argument<String>("optionsCacheKey"),
                         call.argument<Int>("ignoreServerHeaders") ?: 0,
                         call.argument<List<String>>("tags")?.toTypedArray() ?: emptyArray(),
                         call.argument<List<String>>("headerKeys")?.toTypedArray() ?: emptyArray(),
@@ -546,12 +546,12 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         dev.mediacache.BitrateOption.parse(call.argument<String>("bitrate"))
                     NativeBridge.prefetchStream(
                         call.long("cachePtr"),
-                        call.string("key"),
+                        call.string("cacheKey"),
                         call.string("url"),
                         call.argument<String>("strategy"),
                         call.argument<String>("strategyConfigJson"),
                         call.argument<Number>("ttl")?.toLong() ?: -1L,
-                        call.argument<String>("cacheKey"),
+                        call.argument<String>("optionsCacheKey"),
                         call.argument<Int>("ignoreServerHeaders") ?: 0,
                         call.argument<List<String>>("tags")?.toTypedArray() ?: emptyArray(),
                         call.argument<List<String>>("headerKeys")?.toTypedArray() ?: emptyArray(),
@@ -586,7 +586,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
                 "readBlocking" -> {
                     val cachePtr = call.long("cachePtr")
-                    val cacheKey = call.string("key")
+                    val cacheKey = call.string("cacheKey")
                     val offset = call.long("offset")
                     val length = call.argument<Int>("length") ?: 0
                     val buffer = ByteArray(length)
@@ -628,10 +628,10 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(null)
                 }
                 "getTotalSize" -> {
-                    result.success(NativeBridge.getTotalSize(call.long("cachePtr"), call.string("key")))
+                    result.success(NativeBridge.getTotalSize(call.long("cachePtr"), call.string("cacheKey")))
                 }
                 "getBufferedRanges" -> {
-                    val ranges = NativeBridge.getBufferedRanges(call.long("cachePtr"), call.string("key"))
+                    val ranges = NativeBridge.getBufferedRanges(call.long("cachePtr"), call.string("cacheKey"))
                     result.success(ranges.toList())
                 }
                 "onEvent" -> {
@@ -679,7 +679,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                                 val payload = mutableMapOf<String, Any?>(
                                     "cachePtr" to cachePtr,
                                     "type" to type,
-                                    "key" to cacheKey,
+                                    "cacheKey" to cacheKey,
                                     "sizeBytes" to sizeBytes,
                                     "percent" to percent,
                                     "bytesReceived" to bytesReceived,
@@ -716,7 +716,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 // NativeBridge directly (no Kotlin SDK wrapper needed).
                 "compositeWriteMember" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.compositeWriteMember(
-                        call.long("cachePtr"), call.string("parentKey"),
+                        call.long("cachePtr"), call.string("parentCacheKey"),
                         call.string("memberId"),
                         call.argument<ByteArray>("data") ?: ByteArray(0),
                         call.long("ttlSec"))
@@ -724,21 +724,21 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
                 "compositeReadMember" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.compositeReadMember(
-                        call.long("cachePtr"), call.string("parentKey"),
+                        call.long("cachePtr"), call.string("parentCacheKey"),
                         call.string("memberId"))
                 }
                 "compositeHasMember" -> {
                     result.success(NativeBridge.compositeHasMember(
-                        call.long("cachePtr"), call.string("parentKey"),
+                        call.long("cachePtr"), call.string("parentCacheKey"),
                         call.string("memberId")))
                 }
                 "compositeListMembers" -> {
                     result.success(NativeBridge.compositeListMembers(
-                        call.long("cachePtr"), call.string("parentKey")))
+                        call.long("cachePtr"), call.string("parentCacheKey")))
                 }
                 "compositeEvictMember" -> {
                     NativeBridge.compositeEvictMember(
-                        call.long("cachePtr"), call.string("parentKey"),
+                        call.long("cachePtr"), call.string("parentCacheKey"),
                         call.string("memberId"))
                     result.success(null)
                 }
@@ -746,23 +746,23 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 // ── Composite Layer-1 offset chunks (opt-in bytes) ──────────
                 "compositeWriteChunk" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.compositeWriteChunk(
-                        call.long("cachePtr"), call.string("key"),
+                        call.long("cachePtr"), call.string("cacheKey"),
                         call.long("offset"),
                         call.argument<ByteArray>("data") ?: ByteArray(0))
                     null
                 }
                 "compositeReadChunk" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.compositeReadChunk(
-                        call.long("cachePtr"), call.string("key"),
+                        call.long("cachePtr"), call.string("cacheKey"),
                         call.long("offset"), call.long("length"))
                 }
                 "compositeGetRanges" -> {
                     result.success(NativeBridge.compositeGetRanges(
-                        call.long("cachePtr"), call.string("key")).toList())
+                        call.long("cachePtr"), call.string("cacheKey")).toList())
                 }
                 "compositeEvictChunk" -> {
                     NativeBridge.compositeEvictChunk(
-                        call.long("cachePtr"), call.string("key"),
+                        call.long("cachePtr"), call.string("cacheKey"),
                         call.long("offset"), call.long("length"))
                     result.success(null)
                 }
@@ -808,7 +808,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.argument<Boolean>("isManifest") == true)
                     result.success(null)
                 }
-                "videoMemberParentKey" -> {
+                "videoMemberParentCacheKey" -> {
                     result.success(NativeBridge.videoMemberParentCacheKey(call.long("storePtr")))
                 }
                 "videoMemberId" -> {

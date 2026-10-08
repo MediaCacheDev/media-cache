@@ -581,7 +581,7 @@ class MediaCache {
   /// `getHandle(...)` alias) when you need observation hooks.
   Handle getLive(String url, {GetOptions? options}) {
     final opts = options ?? const GetOptions();
-    final key = cacheKey(url, opts);
+    final resolvedCacheKey = cacheKey(url, opts);
     // Identity for this one fetch, so [Handle.cancel] can say "*this*
     // caller is done" rather than "stop this key". Several handles on the same
     // key share one download in the native engine; without an id the first
@@ -590,7 +590,7 @@ class MediaCache {
     return Handle.internalFromCacheGet(
       cache: this,
       url: url,
-      key: key,
+      cacheKey: resolvedCacheKey,
       options: opts,
       requestId: requestId,
       future: _getWithRequestId(url, opts, requestId),
@@ -608,7 +608,7 @@ class MediaCache {
       getLive(url, options: options);
 
   /// Reprioritise an in-flight download. No-op when no in-flight
-  /// download exists for [key]. `priority` is one of the
+  /// download exists for [cacheKey]. `priority` is one of the
   /// [DownloadPriority] enum values; mapped to the C++
   /// `DownloadPriority` int via [DownloadPriority.value].
   ///
@@ -619,10 +619,10 @@ class MediaCache {
   /// `MediaCache::setPriority` rollout. This keeps app code
   /// portable: callers don't need to branch on `Platform.isAndroid`
   /// to call `setPriority`.
-  Future<void> setPriority(String key, DownloadPriority priority) async {
+  Future<void> setPriority(String cacheKey, DownloadPriority priority) async {
     _checkDisposed();
     if (_useChannel) {
-      await _channel!.setPriority(key, priority);
+      await _channel!.setPriority(cacheKey, priority);
       return;
     }
     // Desktop FFI: not yet exposed through the C ABI. Silently
@@ -646,51 +646,51 @@ class MediaCache {
 
   /// Register a subscriber's requested producer cadence for [eventType]
   /// (design §10). No-op (inert disposer) for non-progress event types or a
-  /// non-positive [everyMs]. [key] `null` registers a global (keyless) floor.
+  /// non-positive [everyMs]. [cacheKey] `null` registers a global (keyless) floor.
   /// Returns a disposer that relaxes the native producer once the finest
   /// observer of that rate unsubscribes. Used by [Handle.on].
   void Function() registerProgressCadence(
-      EventType eventType, String? key, int everyMs) {
+      EventType eventType, String? cacheKey, int everyMs) {
     if (_disposed) return () {};
     final kind = _progressKind(eventType);
     if (kind == null) return () {};
-    return _cadence.register(kind, key, everyMs);
+    return _cadence.register(kind, cacheKey, everyMs);
   }
 
   /// Push a resolved cadence to native - channel on mobile, FFI on desktop.
   /// Fire-and-forget; degrades to a no-op when the native side lacks the
   /// symbol/method (older embedded libmediacache), leaving the per-subscriber
   /// client-side throttle as the only gate.
-  void _pushProgressCadence(int kind, String key, int intervalMs) {
+  void _pushProgressCadence(int kind, String cacheKey, int intervalMs) {
     if (_disposed) return;
     if (_useChannel) {
       unawaited(
-          _channel!.setProgressCadence(kind, key, intervalMs, -1).catchError((_) {}));
+          _channel!.setProgressCadence(kind, cacheKey, intervalMs, -1).catchError((_) {}));
       return;
     }
     final fn = _bindings?.setProgressCadence;
     if (fn == null) return;
-    final keyPtr = key.toNativeUtf8();
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
     try {
-      fn(_native, kind, keyPtr, intervalMs, -1);
+      fn(_native, kind, cacheKeyPtr, intervalMs, -1);
     } finally {
-      calloc.free(keyPtr);
+      calloc.free(cacheKeyPtr);
     }
   }
 
-  void _clearProgressCadence(int kind, String key) {
+  void _clearProgressCadence(int kind, String cacheKey) {
     if (_disposed) return;
     if (_useChannel) {
-      unawaited(_channel!.clearProgressCadence(kind, key).catchError((_) {}));
+      unawaited(_channel!.clearProgressCadence(kind, cacheKey).catchError((_) {}));
       return;
     }
     final fn = _bindings?.clearProgressCadence;
     if (fn == null) return;
-    final keyPtr = key.toNativeUtf8();
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
     try {
-      fn(_native, kind, keyPtr);
+      fn(_native, kind, cacheKeyPtr);
     } finally {
-      calloc.free(keyPtr);
+      calloc.free(cacheKeyPtr);
     }
   }
 
@@ -720,31 +720,31 @@ class MediaCache {
         opts.rangeSeconds != null) {
       return media;
     }
-    final key = media.key;
+    final cacheKey = media.cacheKey;
     return CachedMedia(
       src: '',
       fromCache: media.fromCache,
       sizeBytes: media.sizeBytes,
-      key: key,
+      cacheKey: cacheKey,
       error: media.error,
       // Sized when read, not now: a revalidation can replace the body.
       readStored: () async {
-        final size = (await getEntry(key))?.totalSize;
+        final size = (await getEntry(cacheKey))?.totalSize;
         if (size == null) return null;
-        final bytes = await readBlocking(key, 0, size);
+        final bytes = await readBlocking(cacheKey, 0, size);
         return bytes.length == size ? bytes : null;
       },
-      onEmptySrcRead: () => _warnSrcUnavailable(key, inMemory: false),
+      onEmptySrcRead: () => _warnSrcUnavailable(cacheKey, inMemory: false),
     );
   }
 
   bool _warnedSrcUnavailable = false;
 
-  void _warnSrcUnavailable(String key, {bool inMemory = true}) {
+  void _warnSrcUnavailable(String cacheKey, {bool inMemory = true}) {
     if (_warnedSrcUnavailable) return;
     _warnedSrcUnavailable = true;
     _log.warn(LogEvents.storageSrcUnavailable, () => {
-          LogFields.cacheKey: key,
+          LogFields.cacheKey: cacheKey,
           LogFields.message: inMemory
               ? 'src is empty: a network-only result is held in memory, not in '
                   'a file, so no path points at it. Read it with data() / text() '
@@ -889,14 +889,14 @@ class MediaCache {
         return null;
       }
 
-      final key = result.key == nullptr ? '' : result.key.toDartString();
+      final cacheKey = result.cacheKey == nullptr ? '' : result.cacheKey.toDartString();
       return CachedMedia(
         src: src,
         fromCache: fromCache,
         sizeBytes: sizeBytes,
-        key: key,
+        cacheKey: cacheKey,
         body: body,
-        onEmptySrcRead: () => _warnSrcUnavailable(key),
+        onEmptySrcRead: () => _warnSrcUnavailable(cacheKey),
       );
     } finally {
       calloc.free(urlPtr);
@@ -991,7 +991,7 @@ class MediaCache {
     final optsPtr = calloc<McGetOptions>();
 
     Pointer<Uint8> dataPtr = nullptr;
-    final keyOutBuf = calloc<Uint8>(512);
+    final cacheKeyOutBuf = calloc<Uint8>(512);
 
     Pointer<Utf8>? cacheKeyPtr;
     final tagPtrs = <Pointer<Utf8>>[];
@@ -1106,15 +1106,15 @@ class MediaCache {
         dataPtr,
         data.length,
         optsPtr,
-        keyOutBuf.cast<Utf8>(),
+        cacheKeyOutBuf.cast<Utf8>(),
         512,
       );
       if (rc != 0) {
         throw StateError('mc_put failed (rc=$rc)');
       }
-      // C returns a NUL-terminated string in `keyOutBuf`. `toDartString`
+      // C returns a NUL-terminated string in `cacheKeyOutBuf`. `toDartString`
       // honours the NUL so we don't need to manually trim.
-      return keyOutBuf.cast<Utf8>().toDartString();
+      return cacheKeyOutBuf.cast<Utf8>().toDartString();
     } finally {
       if (urlPtr != nullptr) calloc.free(urlPtr);
       if (cacheKeyPtr != null) calloc.free(cacheKeyPtr);
@@ -1130,7 +1130,7 @@ class MediaCache {
       if (filenamePtr != null) calloc.free(filenamePtr);
       if (versionPtr != null) calloc.free(versionPtr);
       if (dataPtr != nullptr) calloc.free(dataPtr);
-      calloc.free(keyOutBuf);
+      calloc.free(cacheKeyOutBuf);
       _freeStrategy(optsPtr);
       calloc.free(optsPtr);
     }
@@ -1149,7 +1149,7 @@ class MediaCache {
     final urlPtr = hasUrl ? url.toNativeUtf8() : nullptr;
     final srcPtr = srcPath.toNativeUtf8();
     final optsPtr = calloc<McGetOptions>();
-    final keyOutBuf = calloc<Uint8>(512);
+    final cacheKeyOutBuf = calloc<Uint8>(512);
 
     Pointer<Utf8>? cacheKeyPtr;
     final tagPtrs = <Pointer<Utf8>>[];
@@ -1257,13 +1257,13 @@ class MediaCache {
         srcPtr,
         move ? 1 : 0,
         optsPtr,
-        keyOutBuf.cast<Utf8>(),
+        cacheKeyOutBuf.cast<Utf8>(),
         512,
       );
       if (rc != 0) {
         throw StateError('mc_put_from_path failed (rc=$rc)');
       }
-      return keyOutBuf.cast<Utf8>().toDartString();
+      return cacheKeyOutBuf.cast<Utf8>().toDartString();
     } finally {
       if (urlPtr != nullptr) calloc.free(urlPtr);
       calloc.free(srcPtr);
@@ -1279,7 +1279,7 @@ class MediaCache {
       if (namingPtr != null) calloc.free(namingPtr);
       if (filenamePtr != null) calloc.free(filenamePtr);
       if (versionPtr != null) calloc.free(versionPtr);
-      calloc.free(keyOutBuf);
+      calloc.free(cacheKeyOutBuf);
       _freeStrategy(optsPtr);
       calloc.free(optsPtr);
     }
@@ -1295,37 +1295,37 @@ class MediaCache {
   /// Existence only: an expired entry returns `true`, and so does a video with
   /// a single byte range cached. For "can I play this offline?" inspect the
   /// entry's coverage instead.
-  Future<bool> has(String urlOrKey) async {
+  Future<bool> has(String urlOrCacheKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.has(urlOrKey);
-    final keyPtr = urlOrKey.toNativeUtf8();
-    final result = _bindings!.has(_native, keyPtr) != 0;
-    calloc.free(keyPtr);
+    if (_useChannel) return _channel!.has(urlOrCacheKey);
+    final cacheKeyPtr = urlOrCacheKey.toNativeUtf8();
+    final result = _bindings!.has(_native, cacheKeyPtr) != 0;
+    calloc.free(cacheKeyPtr);
     return result;
   }
 
-  Future<void> invalidate(String key) async {
+  Future<void> invalidate(String cacheKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.invalidate(key);
-    final keyPtr = key.toNativeUtf8();
-    _bindings!.invalidate(_native, keyPtr);
-    calloc.free(keyPtr);
+    if (_useChannel) return _channel!.invalidate(cacheKey);
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
+    _bindings!.invalidate(_native, cacheKeyPtr);
+    calloc.free(cacheKeyPtr);
   }
 
-  Future<void> pin(String key) async {
+  Future<void> pin(String cacheKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.pin(key);
-    final keyPtr = key.toNativeUtf8();
-    _bindings!.pin(_native, keyPtr);
-    calloc.free(keyPtr);
+    if (_useChannel) return _channel!.pin(cacheKey);
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
+    _bindings!.pin(_native, cacheKeyPtr);
+    calloc.free(cacheKeyPtr);
   }
 
-  Future<void> unpin(String key) async {
+  Future<void> unpin(String cacheKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.unpin(key);
-    final keyPtr = key.toNativeUtf8();
-    _bindings!.unpin(_native, keyPtr);
-    calloc.free(keyPtr);
+    if (_useChannel) return _channel!.unpin(cacheKey);
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
+    _bindings!.unpin(_native, cacheKeyPtr);
+    calloc.free(cacheKeyPtr);
   }
 
   /// Invalidate a known set of keys in one call, returning how many of them
@@ -1335,17 +1335,17 @@ class MediaCache {
     _checkDisposed();
     if (keys.isEmpty) return 0;
     if (_useChannel) return _channel!.invalidateMany(keys);
-    final keyPtrs = <Pointer<Utf8>>[];
+    final cacheKeyPtrs = <Pointer<Utf8>>[];
     final array = calloc<Pointer<Utf8>>(keys.length);
     try {
       for (int i = 0; i < keys.length; i++) {
         final p = keys[i].toNativeUtf8();
-        keyPtrs.add(p);
+        cacheKeyPtrs.add(p);
         array[i] = p;
       }
       return _bindings!.invalidateMany(_native, array, keys.length);
     } finally {
-      for (final p in keyPtrs) {
+      for (final p in cacheKeyPtrs) {
         calloc.free(p);
       }
       calloc.free(array);
@@ -1412,19 +1412,19 @@ class MediaCache {
 
   /// The negative cache's record for a URL or key, or `null` if none is held.
   /// See [NegativeCacheConfig].
-  Future<FailureRecord?> getFailure(String urlOrKey) async {
+  Future<FailureRecord?> getFailure(String urlOrCacheKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.getFailure(urlOrKey);
-    final keyPtr = urlOrKey.toNativeUtf8();
+    if (_useChannel) return _channel!.getFailure(urlOrCacheKey);
+    final cacheKeyPtr = urlOrCacheKey.toNativeUtf8();
     Pointer<Utf8> json = nullptr;
     try {
-      json = _bindings!.getFailureJson(_native, keyPtr);
+      json = _bindings!.getFailureJson(_native, cacheKeyPtr);
       if (json == nullptr) return null;
       return FailureRecord.fromJson(
         jsonDecode(json.toDartString()) as Map<String, dynamic>,
       );
     } finally {
-      calloc.free(keyPtr);
+      calloc.free(cacheKeyPtr);
       // The core malloc'd it; only the core knows which allocator to give it
       // back to.
       if (json != nullptr) _bindings!.freeString(json);
@@ -1436,14 +1436,14 @@ class MediaCache {
   /// button calls; a single request that should ignore the window without
   /// erasing the history wants `GetOptions(negativeCache: ...consult: false)`
   /// instead.
-  Future<bool> clearFailure(String urlOrKey) async {
+  Future<bool> clearFailure(String urlOrCacheKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.clearFailure(urlOrKey);
-    final keyPtr = urlOrKey.toNativeUtf8();
+    if (_useChannel) return _channel!.clearFailure(urlOrCacheKey);
+    final cacheKeyPtr = urlOrCacheKey.toNativeUtf8();
     try {
-      return _bindings!.clearFailure(_native, keyPtr) != 0;
+      return _bindings!.clearFailure(_native, cacheKeyPtr) != 0;
     } finally {
-      calloc.free(keyPtr);
+      calloc.free(cacheKeyPtr);
     }
   }
 
@@ -1559,7 +1559,7 @@ class MediaCache {
   }
 
   CacheEntry _entryFromStruct(McEntry e) => CacheEntry(
-        key: e.key == nullptr ? '' : e.key.toDartString(),
+        cacheKey: e.cacheKey == nullptr ? '' : e.cacheKey.toDartString(),
         url: e.url == nullptr ? '' : e.url.toDartString(),
         totalSize: e.totalSize,
         cachedBytes: e.cachedBytes,
@@ -1662,15 +1662,15 @@ class MediaCache {
     return null;
   }
 
-  Future<CacheEntry?> getEntry(String key) async {
+  Future<CacheEntry?> getEntry(String cacheKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.getEntry(key);
+    if (_useChannel) return _channel!.getEntry(cacheKey);
 
     final b = _bindings!;
-    final keyPtr = key.toNativeUtf8();
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
     final entryPtr = calloc<McEntry>(1);
-    final found = b.getEntry(_native, keyPtr, entryPtr);
-    calloc.free(keyPtr);
+    final found = b.getEntry(_native, cacheKeyPtr, entryPtr);
+    calloc.free(cacheKeyPtr);
 
     if (found == 0) {
       calloc.free(entryPtr);
@@ -1681,11 +1681,11 @@ class MediaCache {
     return result;
   }
 
-  /// Lists the persisted chunks for a video entry keyed by [key]. Returns an
+  /// Lists the persisted chunks for a video entry keyed by [cacheKey]. Returns an
   /// empty list if the entry is not chunked or does not exist.
-  Future<List<CacheEntry>> listChunks(String key) async {
+  Future<List<CacheEntry>> listChunks(String cacheKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.listChunks(key);
+    if (_useChannel) return _channel!.listChunks(cacheKey);
     final fn = _bindings!.listChunks;
     if (fn == null) {
       throw StateError(
@@ -1694,10 +1694,10 @@ class MediaCache {
     // Video entries typically expose ≤ a few hundred chunks; 512 is a safe
     // upper bound that avoids a two-pass count+alloc.
     const maxEntries = 512;
-    final keyPtr = key.toNativeUtf8();
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
     final entriesPtr = calloc<McEntry>(maxEntries);
-    final actualCount = fn(_native, keyPtr, entriesPtr, maxEntries);
-    calloc.free(keyPtr);
+    final actualCount = fn(_native, cacheKeyPtr, entriesPtr, maxEntries);
+    calloc.free(cacheKeyPtr);
 
     final chunks = <CacheEntry>[];
     for (int i = 0; i < actualCount; i++) {
@@ -1707,25 +1707,25 @@ class MediaCache {
     return chunks;
   }
 
-  /// Change what unit an existing video [key] evicts by.
+  /// Change what unit an existing video [cacheKey] evicts by.
   ///
   /// Returns `false` when the entry cannot honour it: a video stored as one
   /// whole file has no chunks to reclaim, so [VideoShape.chunk] eviction is
   /// refused rather than silently recorded and never acted on. Decide the
   /// shape at stream time if you need chunk eviction.
-  Future<bool> setVideoEvictionMode(String key, VideoShape mode) async {
+  Future<bool> setVideoEvictionMode(String cacheKey, VideoShape mode) async {
     _checkDisposed();
     if (_useChannel) {
-      return _channel!.setVideoEvictionMode(key, mode);
+      return _channel!.setVideoEvictionMode(cacheKey, mode);
     }
     final fn = _bindings!.setVideoEvictionMode;
     if (fn == null) {
       throw StateError(
           'mc_set_video_eviction_mode is not available in the loaded native library');
     }
-    final keyPtr = key.toNativeUtf8();
-    final ok = fn(_native, keyPtr, _videoShapeAbi(mode));
-    calloc.free(keyPtr);
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
+    final ok = fn(_native, cacheKeyPtr, _videoShapeAbi(mode));
+    calloc.free(cacheKeyPtr);
     return ok != 0;
   }
 
@@ -1755,7 +1755,7 @@ class MediaCache {
   // ── Downloads ────────────────────────────────────────────────────────
 
   Future<void> enqueueDownload(
-    String key,
+    String cacheKey,
     String url, {
     int fromBytes = -1,
     int toBytes = -1,
@@ -1763,51 +1763,51 @@ class MediaCache {
   }) async {
     _checkDisposed();
     if (_useChannel) {
-      return _channel!.enqueueDownload(key, url,
+      return _channel!.enqueueDownload(cacheKey, url,
           fromBytes: fromBytes, toBytes: toBytes, priority: priority.value);
     }
-    final keyPtr = key.toNativeUtf8();
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
-    _bindings!.enqueueDownload(_native, keyPtr, urlPtr, fromBytes, toBytes, priority.value);
-    calloc.free(keyPtr);
+    _bindings!.enqueueDownload(_native, cacheKeyPtr, urlPtr, fromBytes, toBytes, priority.value);
+    calloc.free(cacheKeyPtr);
     calloc.free(urlPtr);
   }
 
-  /// Stop the download for [key] outright. The transfer is aborted and its
+  /// Stop the download for [cacheKey] outright. The transfer is aborted and its
   /// partial bytes discarded even if other `get()` calls were sharing it, and
   /// those callers get a cancelled result - this is an imperative statement about
   /// the download. [Handle.cancel] is the one that expresses a single
   /// caller's waning interest and leaves the download alone while others want it.
-  Future<void> cancelDownload(String key) async {
+  Future<void> cancelDownload(String cacheKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.cancelDownload(key);
-    final keyPtr = key.toNativeUtf8();
-    _bindings!.cancelDownload(_native, keyPtr);
-    calloc.free(keyPtr);
+    if (_useChannel) return _channel!.cancelDownload(cacheKey);
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
+    _bindings!.cancelDownload(_native, cacheKeyPtr);
+    calloc.free(cacheKeyPtr);
   }
 
   /// Withdraw one caller's interest, identified by the [requestId] its `get()`
   /// carried, stopping the download only if nobody else is waiting on it. Backs
   /// [Handle.cancel]; see [cancelDownload] for the unconditional form.
-  Future<void> _cancelDownloadRequest(String key, int requestId) async {
+  Future<void> _cancelDownloadRequest(String cacheKey, int requestId) async {
     _checkDisposed();
-    if (requestId == 0) return cancelDownload(key);
+    if (requestId == 0) return cancelDownload(cacheKey);
     if (_useChannel) {
-      return _channel!.cancelDownload(key, requestId: requestId);
+      return _channel!.cancelDownload(cacheKey, requestId: requestId);
     }
     final fn = _bindings!.cancelDownloadRequest;
     // An older embedded library without the symbol keeps the pre-refcount
     // behaviour rather than failing the cancel outright.
-    if (fn == null) return cancelDownload(key);
-    final keyPtr = key.toNativeUtf8();
-    fn(_native, keyPtr, requestId);
-    calloc.free(keyPtr);
+    if (fn == null) return cancelDownload(cacheKey);
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
+    fn(_native, cacheKeyPtr, requestId);
+    calloc.free(cacheKeyPtr);
   }
 
   // ── Streaming ────────────────────────────────────────────────────────
 
   Future<StreamingSession> createStreamingSession(
-    String key,
+    String cacheKey,
     String url, {
     StreamingSessionOptions? options,
   }) async {
@@ -1818,16 +1818,16 @@ class MediaCache {
       const downloadMode = VideoDownloadMode.progressive;
       final cacheStrategy = _strategy;
       if (_useChannel) {
-        final sessionHandle = await _channel!.createSession(key, url, downloadMode.value, cacheStrategy);
-        return StreamingSession._channel(this, sessionHandle, key);
+        final sessionHandle = await _channel!.createSession(cacheKey, url, downloadMode.value, cacheStrategy);
+        return StreamingSession._channel(this, sessionHandle, cacheKey);
       }
-      final keyPtr = key.toNativeUtf8();
+      final cacheKeyPtr = cacheKey.toNativeUtf8();
       final urlPtr = url.toNativeUtf8();
       // A null strategy is the cache level, which is what `_strategy` holds.
-      final session = _bindings!.createSession(_native, keyPtr, urlPtr, downloadMode.value, nullptr);
-      calloc.free(keyPtr);
+      final session = _bindings!.createSession(_native, cacheKeyPtr, urlPtr, downloadMode.value, nullptr);
+      calloc.free(cacheKeyPtr);
       calloc.free(urlPtr);
-      return StreamingSession._native(this, session, key);
+      return StreamingSession._native(this, session, cacheKey);
     }
 
     // Full per-request option bundle → first-class cache entry. Signed-URL
@@ -1840,16 +1840,16 @@ class MediaCache {
     final cacheStrategy = opts.strategy ?? _strategy;
     final resolver = opts.resolveSignedUrl ?? _configResolver;
     var fetchUrl = url;
-    final cacheKey = opts.cacheKey ?? key;
+    final resolvedCacheKey = opts.cacheKey ?? cacheKey;
     if (resolver != null) {
-      final resolved = await resolver(cacheKey);
+      final resolved = await resolver(resolvedCacheKey);
       if (resolved.url.isNotEmpty) fetchUrl = resolved.url;
     }
     final effectiveOpts = resolver != null || opts.strategy == null
         ? StreamingSessionOptions(
             strategy: cacheStrategy,
             ttl: opts.ttl,
-            cacheKey: cacheKey,
+            cacheKey: resolvedCacheKey,
             ignoreServerHeaders: opts.ignoreServerHeaders,
             tags: opts.tags,
             headers: opts.headers,
@@ -1871,26 +1871,26 @@ class MediaCache {
 
     if (_useChannel) {
       final sessionHandle = await _channel!.createSessionWithOptions(
-        key, fetchUrl, downloadMode.value, cacheStrategy, effectiveOpts);
-      return StreamingSession._channel(this, sessionHandle, key);
+        cacheKey, fetchUrl, downloadMode.value, cacheStrategy, effectiveOpts);
+      return StreamingSession._channel(this, sessionHandle, cacheKey);
     }
     final session =
-        _createSessionNative(key, fetchUrl, downloadMode.value, effectiveOpts);
-    return StreamingSession._native(this, session, key);
+        _createSessionNative(cacheKey, fetchUrl, downloadMode.value, effectiveOpts);
+    return StreamingSession._native(this, session, cacheKey);
   }
 
   /// `stream()` - the native counterpart of web `cache.stream()`. A thin,
   /// web-symmetric alias for [createStreamingSession]: creates a session
-  /// (registering [key] as a first-class cache entry and auto-warming the head
+  /// (registering [cacheKey] as a first-class cache entry and auto-warming the head
   /// from `options.prefetchBytes`/`prefetchSeconds`) and returns its
   /// [StreamingSession] handle. For feed warming without keeping a session open,
   /// prefer [prefetchStream].
   Future<StreamingSession> stream(
-    String key,
+    String cacheKey,
     String url, {
     StreamingSessionOptions? options,
   }) =>
-      createStreamingSession(key, url, options: options);
+      createStreamingSession(cacheKey, url, options: options);
 
   /// Feed-style stream prefetch - url-first: the cache key comes from
   /// `options.cacheKey` (falling back to the URL), matching `cache.get` and the
@@ -1904,8 +1904,7 @@ class MediaCache {
     final opts = options ?? const StreamingSessionOptions();
     final resolver = opts.resolveSignedUrl ?? _configResolver;
     var fetchUrl = url;
-    final key = opts.cacheKey ?? url;
-    final cacheKey = key;
+    final cacheKey = opts.cacheKey ?? url;
     if (resolver != null) {
       final resolved = await resolver(cacheKey);
       if (resolved.url.isNotEmpty) fetchUrl = resolved.url;
@@ -1936,23 +1935,23 @@ class MediaCache {
         : opts;
 
     if (_useChannel) {
-      await _channel!.prefetchStream(key, fetchUrl, effectiveOpts);
+      await _channel!.prefetchStream(cacheKey, fetchUrl, effectiveOpts);
       return;
     }
-    _prefetchStreamNative(key, fetchUrl, effectiveOpts);
+    _prefetchStreamNative(cacheKey, fetchUrl, effectiveOpts);
   }
 
-  Pointer<Void> _createSessionNative(String key, String url, int downloadMode,
+  Pointer<Void> _createSessionNative(String cacheKey, String url, int downloadMode,
       StreamingSessionOptions opts) {
     final b = _bindings!;
-    final keyPtr = key.toNativeUtf8();
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
     try {
       // The strategy travels in the options, which win over the positional one.
       return _withMarshalledOpts(opts, (optsPtr) =>
-          b.createSessionOpts(_native, keyPtr, urlPtr, downloadMode, nullptr, optsPtr));
+          b.createSessionOpts(_native, cacheKeyPtr, urlPtr, downloadMode, nullptr, optsPtr));
     } finally {
-      calloc.free(keyPtr);
+      calloc.free(cacheKeyPtr);
       calloc.free(urlPtr);
     }
   }
@@ -1962,22 +1961,22 @@ class MediaCache {
   /// `_createSessionNative`'s option marshalling but calls `mc_prefetch_stream`
   /// and returns nothing.
   void _prefetchStreamNative(
-      String key, String url, StreamingSessionOptions opts) {
+      String cacheKey, String url, StreamingSessionOptions opts) {
     final b = _bindings!;
-    final keyPtr = key.toNativeUtf8();
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
     // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap selects -
     // parse `bitrate` to the native wire pair. No-op for progressive URLs.
     final bitrate = BitrateWire.parse(opts.bitrate);
     try {
       _withMarshalledOpts(opts, (optsPtr) {
-        b.prefetchStream(_native, keyPtr, urlPtr, opts.prefetchBytes,
+        b.prefetchStream(_native, cacheKeyPtr, urlPtr, opts.prefetchBytes,
             opts.prefetchSeconds, optsPtr, bitrate.preference,
             bitrate.maxBitrate);
         return null;
       });
     } finally {
-      calloc.free(keyPtr);
+      calloc.free(cacheKeyPtr);
       calloc.free(urlPtr);
     }
   }
@@ -2089,17 +2088,17 @@ class MediaCache {
     }
   }
 
-  Future<Uint8List> readBlocking(String key, int fromBytes, int toBytes) async {
+  Future<Uint8List> readBlocking(String cacheKey, int fromBytes, int toBytes) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.readBlocking(key, fromBytes, toBytes);
+    if (_useChannel) return _channel!.readBlocking(cacheKey, fromBytes, toBytes);
 
     final size = toBytes - fromBytes;
     if (size <= 0) return Uint8List(0);
 
-    final keyPtr = key.toNativeUtf8();
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
     final buffer = calloc<Uint8>(size);
-    final bytesRead = _bindings!.readBlocking(_native, keyPtr, fromBytes, toBytes, buffer, size);
-    calloc.free(keyPtr);
+    final bytesRead = _bindings!.readBlocking(_native, cacheKeyPtr, fromBytes, toBytes, buffer, size);
+    calloc.free(cacheKeyPtr);
 
     if (bytesRead <= 0) {
       calloc.free(buffer);
@@ -2108,7 +2107,7 @@ class MediaCache {
       // so the distinction only survives if it is logged.
       if (bytesRead < 0) {
         _log.warn(LogEvents.storageReadFailed, () => {
-              LogFields.cacheKey: key,
+              LogFields.cacheKey: cacheKey,
               LogFields.fromBytes: fromBytes,
               LogFields.rangeLength: size,
               LogFields.reason: 'native-read-failed',
@@ -2123,24 +2122,24 @@ class MediaCache {
     return result;
   }
 
-  Future<int> getTotalSize(String key) async {
+  Future<int> getTotalSize(String cacheKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.getTotalSize(key);
-    final keyPtr = key.toNativeUtf8();
-    final result = _bindings!.getTotalSize(_native, keyPtr);
-    calloc.free(keyPtr);
+    if (_useChannel) return _channel!.getTotalSize(cacheKey);
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
+    final result = _bindings!.getTotalSize(_native, cacheKeyPtr);
+    calloc.free(cacheKeyPtr);
     return result;
   }
 
-  Future<List<ByteRange>> bufferedRanges(String key) async {
+  Future<List<ByteRange>> bufferedRanges(String cacheKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.bufferedRanges(key);
+    if (_useChannel) return _channel!.bufferedRanges(cacheKey);
 
     const maxRanges = 256;
-    final keyPtr = key.toNativeUtf8();
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
     final rangesPtr = calloc<Int64>(maxRanges * 2);
-    final count = _bindings!.getBufferedRanges(_native, keyPtr, rangesPtr, maxRanges);
-    calloc.free(keyPtr);
+    final count = _bindings!.getBufferedRanges(_native, cacheKeyPtr, rangesPtr, maxRanges);
+    calloc.free(cacheKeyPtr);
 
     final ranges = <ByteRange>[];
     for (int i = 0; i < count; i++) {
@@ -2153,12 +2152,12 @@ class MediaCache {
   // ── Composite / VideoMemberStore ───────────────────────────────────────
 
   /// "One cache entry, many parts" - id-addressed members + offset-addressed
-  /// Layer-1 chunks under a single [parentKey]. Mirrors the web
+  /// Layer-1 chunks under a single [parentCacheKey]. Mirrors the web
   /// `cache.composite(parentKey)` and the native SDKs' `CompositeEntry`.
   /// Control-plane verbs (`has`/`list`/`evict`, and warming via `get(range:)`)
   /// keep bytes native-side; bytes only cross the bridge on explicit
   /// `read`/`write`/`readChunk`/`writeChunk`.
-  CompositeEntry composite(String parentKey) => CompositeEntry._(this, parentKey);
+  CompositeEntry composite(String parentCacheKey) => CompositeEntry._(this, parentCacheKey);
 
   /// Canonical (Phase 4) explicit-window adaptive warm on the **cache** - the
   /// member store is implicit (auto-created from [options], used, and closed
@@ -2327,13 +2326,13 @@ class MediaCache {
   // ── Composite: Layer-2 members ─────────────────────────────────────────
 
   Future<void> compositeWriteMember(
-      String parentKey, String memberId, Uint8List data, int ttlSec) async {
+      String parentCacheKey, String memberId, Uint8List data, int ttlSec) async {
     _checkDisposed();
     if (_useChannel) {
-      return _channel!.compositeWriteMember(parentKey, memberId, data, ttlSec);
+      return _channel!.compositeWriteMember(parentCacheKey, memberId, data, ttlSec);
     }
     final fn = _b.compositeWriteMember ?? (throw _needsNewerLib());
-    final pk = parentKey.toNativeUtf8();
+    final pk = parentCacheKey.toNativeUtf8();
     final mid = memberId.toNativeUtf8();
     final buf = calloc<Uint8>(data.isEmpty ? 1 : data.length);
     if (data.isNotEmpty) buf.asTypedList(data.length).setAll(0, data);
@@ -2344,18 +2343,18 @@ class MediaCache {
   }
 
   Future<Uint8List?> compositeReadMember(
-      String parentKey, String memberId) async {
+      String parentCacheKey, String memberId) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeReadMember(parentKey, memberId);
+    if (_useChannel) return _channel!.compositeReadMember(parentCacheKey, memberId);
     final fn = _b.compositeReadMember ?? (throw _needsNewerLib());
     // The C-API read_member returns bytes-copied (not full length), so size the
     // buffer from the member's recorded length via the listing.
-    final members = await compositeListMembers(parentKey);
+    final members = await compositeListMembers(parentCacheKey);
     final info = members.where((m) => m.id == memberId).cast<CompositeMemberInfo?>().firstWhere(
         (m) => true,
         orElse: () => null);
     if (info == null || !info.present) return null;
-    final pk = parentKey.toNativeUtf8();
+    final pk = parentCacheKey.toNativeUtf8();
     final mid = memberId.toNativeUtf8();
     final cap = info.length <= 0 ? 1 : info.length;
     final buf = calloc<Uint8>(cap);
@@ -2371,11 +2370,11 @@ class MediaCache {
     return out;
   }
 
-  Future<bool> compositeHasMember(String parentKey, String memberId) async {
+  Future<bool> compositeHasMember(String parentCacheKey, String memberId) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeHasMember(parentKey, memberId);
+    if (_useChannel) return _channel!.compositeHasMember(parentCacheKey, memberId);
     final fn = _b.compositeHasMember ?? (throw _needsNewerLib());
-    final pk = parentKey.toNativeUtf8();
+    final pk = parentCacheKey.toNativeUtf8();
     final mid = memberId.toNativeUtf8();
     final r = fn(_native, pk, mid);
     calloc.free(mid);
@@ -2383,12 +2382,12 @@ class MediaCache {
     return r != 0;
   }
 
-  Future<List<CompositeMemberInfo>> compositeListMembers(String parentKey) async {
+  Future<List<CompositeMemberInfo>> compositeListMembers(String parentCacheKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeListMembers(parentKey);
+    if (_useChannel) return _channel!.compositeListMembers(parentCacheKey);
     final fn = _b.compositeListMembers ?? (throw _needsNewerLib());
     const maxMembers = 4096;
-    final pk = parentKey.toNativeUtf8();
+    final pk = parentCacheKey.toNativeUtf8();
     final out = calloc<McMember>(maxMembers);
     final count = fn(_native, pk, out, maxMembers);
     final list = <CompositeMemberInfo>[];
@@ -2406,11 +2405,11 @@ class MediaCache {
     return list;
   }
 
-  Future<void> compositeEvictMember(String parentKey, String memberId) async {
+  Future<void> compositeEvictMember(String parentCacheKey, String memberId) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeEvictMember(parentKey, memberId);
+    if (_useChannel) return _channel!.compositeEvictMember(parentCacheKey, memberId);
     final fn = _b.compositeEvictMember ?? (throw _needsNewerLib());
-    final pk = parentKey.toNativeUtf8();
+    final pk = parentCacheKey.toNativeUtf8();
     final mid = memberId.toNativeUtf8();
     fn(_native, pk, mid);
     calloc.free(mid);
@@ -2420,11 +2419,11 @@ class MediaCache {
   // ── Composite: Layer-1 offset chunks ───────────────────────────────────
 
   Future<void> compositeWriteChunk(
-      String key, int offset, Uint8List data) async {
+      String cacheKey, int offset, Uint8List data) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeWriteChunk(key, offset, data);
+    if (_useChannel) return _channel!.compositeWriteChunk(cacheKey, offset, data);
     final fn = _b.compositeWriteChunk ?? (throw _needsNewerLib());
-    final kp = key.toNativeUtf8();
+    final kp = cacheKey.toNativeUtf8();
     final buf = calloc<Uint8>(data.isEmpty ? 1 : data.length);
     if (data.isNotEmpty) buf.asTypedList(data.length).setAll(0, data);
     fn(_native, kp, offset, buf, data.length);
@@ -2433,12 +2432,12 @@ class MediaCache {
   }
 
   Future<Uint8List?> compositeReadChunk(
-      String key, int offset, int length) async {
+      String cacheKey, int offset, int length) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeReadChunk(key, offset, length);
+    if (_useChannel) return _channel!.compositeReadChunk(cacheKey, offset, length);
     final fn = _b.compositeReadChunk ?? (throw _needsNewerLib());
     if (length <= 0) return Uint8List(0);
-    final kp = key.toNativeUtf8();
+    final kp = cacheKey.toNativeUtf8();
     final buf = calloc<Uint8>(length);
     final n = fn(_native, kp, offset, length, buf, length);
     calloc.free(kp);
@@ -2451,12 +2450,12 @@ class MediaCache {
     return out;
   }
 
-  Future<List<ByteRange>> compositeRanges(String key) async {
+  Future<List<ByteRange>> compositeRanges(String cacheKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeRanges(key);
+    if (_useChannel) return _channel!.compositeRanges(cacheKey);
     final fn = _b.compositeGetRanges ?? (throw _needsNewerLib());
     const maxRanges = 256;
-    final kp = key.toNativeUtf8();
+    final kp = cacheKey.toNativeUtf8();
     final rangesPtr = calloc<Int64>(maxRanges * 2);
     final count = fn(_native, kp, rangesPtr, maxRanges);
     final ranges = <ByteRange>[];
@@ -2468,11 +2467,11 @@ class MediaCache {
     return ranges;
   }
 
-  Future<void> compositeEvictChunk(String key, int offset, int length) async {
+  Future<void> compositeEvictChunk(String cacheKey, int offset, int length) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeEvictChunk(key, offset, length);
+    if (_useChannel) return _channel!.compositeEvictChunk(cacheKey, offset, length);
     final fn = _b.compositeEvictChunk ?? (throw _needsNewerLib());
-    final kp = key.toNativeUtf8();
+    final kp = cacheKey.toNativeUtf8();
     fn(_native, kp, offset, length);
     calloc.free(kp);
   }
@@ -2487,9 +2486,9 @@ class MediaCache {
     calloc.free(up);
   }
 
-  Future<String> vmsParentKey(int handle) async {
-    if (_useChannel) return _channel!.videoMemberParentKey(handle);
-    final fn = _b.videoMemberParentKey ?? (throw _needsNewerLib());
+  Future<String> vmsParentCacheKey(int handle) async {
+    if (_useChannel) return _channel!.videoMemberParentCacheKey(handle);
+    final fn = _b.videoMemberParentCacheKey ?? (throw _needsNewerLib());
     return _ffiReadString((buf, cap) => fn(Pointer.fromAddress(handle), buf, cap));
   }
 
@@ -2698,7 +2697,7 @@ class MediaCache {
             typeIdx < EventType.values.length) {
           controller.add(CacheEvent(
             type: EventType.values[typeIdx],
-            key: e.key == nullptr ? '' : e.key.toDartString(),
+            cacheKey: e.cacheKey == nullptr ? '' : e.cacheKey.toDartString(),
             sizeBytes: e.sizeBytes,
             percent: e.percent,
             bytesReceived: e.bytesReceived,
@@ -2749,7 +2748,7 @@ class MediaCache {
     return controller.stream;
   }
 
-  /// Push subscription for **cache** progress on a streamed/cached [key],
+  /// Push subscription for **cache** progress on a streamed/cached [cacheKey],
   /// enriched with the cached byte [ranges]. Built on the first-class,
   /// emit-side-coalesced core [EventType.cacheProgress] event (no client
   /// polling): the core pushes cachedBytes (`bytesReceived`) + totalSize
@@ -2762,23 +2761,23 @@ class MediaCache {
   /// `mc_on_event_owned` FFI push bridge (both deliver [EventType.cacheProgress]
   /// as a real, coalesced core event - no polling).
   Stream<CacheProgress> cacheProgressStream(
-    String key, {
+    String cacheKey, {
     Duration interval = const Duration(milliseconds: 250),
   }) {
     _checkDisposed();
     return eventStream(interval: interval)
-        .where((e) => e.type == EventType.cacheProgress && e.key == key)
+        .where((e) => e.type == EventType.cacheProgress && e.cacheKey == cacheKey)
         .asyncMap<CacheProgress>((e) async {
           // CacheProgress payload: bytesReceived = cachedBytes,
           // totalBytes = totalSize (0 = unknown → fall back to the entry).
           final cached = e.bytesReceived;
-          final total = e.totalBytes > 0 ? e.totalBytes : await getTotalSize(key);
+          final total = e.totalBytes > 0 ? e.totalBytes : await getTotalSize(cacheKey);
           // Mobile plugins ride the merged ranges on the payload; only the
           // desktop FFI push path (which can't cheaply attach the full array
           // to the C ABI event) falls back to a lazy round-trip.
-          final ranges = e.ranges ?? await bufferedRanges(key);
+          final ranges = e.ranges ?? await bufferedRanges(cacheKey);
           return CacheProgress(
-            key: key,
+            cacheKey: cacheKey,
             cachedBytes: cached,
             totalSize: total,
             percent: total > 0 ? (cached / total) * 100.0 : 0.0,
@@ -2829,18 +2828,18 @@ class MediaCache {
         final p = prev!;
         if (m.cacheHits > p.cacheHits) {
           controller.add(CacheEvent(
-            type: EventType.cacheHit, key: '', sizeBytes: 0, percent: 0,
+            type: EventType.cacheHit, cacheKey: '', sizeBytes: 0, percent: 0,
           ));
         }
         if (m.cacheMisses > p.cacheMisses) {
           controller.add(CacheEvent(
-            type: EventType.cacheMiss, key: '',
+            type: EventType.cacheMiss, cacheKey: '',
             sizeBytes: m.totalBytesDownloaded - p.totalBytesDownloaded, percent: 0,
           ));
         }
         if (m.totalErrors > p.totalErrors) {
           controller.add(CacheEvent(
-            type: EventType.error, key: '', sizeBytes: 0, percent: 0,
+            type: EventType.error, cacheKey: '', sizeBytes: 0, percent: 0,
           ));
         }
         prev = m;
@@ -2903,12 +2902,12 @@ class StreamingSession {
   final MediaCache _cache;
   final Pointer<Void>? _session; // FFI (desktop)
   final int _sessionHandle; // MethodChannel (Android/iOS)
-  final String key;
+  final String cacheKey;
   bool _destroyed = false;
 
-  StreamingSession._native(this._cache, this._session, this.key) : _sessionHandle = 0;
+  StreamingSession._native(this._cache, this._session, this.cacheKey) : _sessionHandle = 0;
 
-  StreamingSession._channel(this._cache, this._sessionHandle, this.key) : _session = null;
+  StreamingSession._channel(this._cache, this._sessionHandle, this.cacheKey) : _session = null;
 
   Future<void> requestRange(int fromBytes, int toBytes) async {
     if (_destroyed) return;
@@ -2961,7 +2960,7 @@ class StreamingSession {
 
   Future<List<ByteRange>> bufferedRanges() async {
     if (_destroyed) return [];
-    return _cache.bufferedRanges(key);
+    return _cache.bufferedRanges(cacheKey);
   }
 
   Future<void> destroy() async {
@@ -3063,7 +3062,7 @@ void Function(CacheEvent) _makeThrottled(
 class Handle {
   /// Original URL passed to `cache.get(...)`. Useful for logging and
   /// for the rare consumer that wants to differentiate between two
-  /// handles whose `key` collapsed to the same canonical form.
+  /// handles whose `cacheKey` collapsed to the same canonical form.
   final String url;
 
   /// Resolved cache key. Used by [on] / [once] to filter cache-level
@@ -3073,7 +3072,7 @@ class Handle {
   /// the JS-side rules disagree with the C++ engine (e.g. exotic URL
   /// normalisation). For the common case the synchronous path is
   /// sufficient and avoids one bridge hop per `get()` call.
-  final String key;
+  final String cacheKey;
 
   // Internal - the cache instance that produced this handle. Stored as a
   // Dynamic ref to avoid a circular import from media_cache_io.dart.
@@ -3098,7 +3097,7 @@ class Handle {
   Handle._({
     required MediaCache cache,
     required this.url,
-    required this.key,
+    required this.cacheKey,
     required Future<CachedMedia?> future,
     int requestId = 0,
   })  : _cache = cache,
@@ -3232,14 +3231,14 @@ class Handle {
     // already finalised the download. There's no useful action from
     // Dart so we swallow the error.
     unawaited(
-        _cache._cancelDownloadRequest(key, _requestId).catchError((_) {}));
+        _cache._cancelDownloadRequest(cacheKey, _requestId).catchError((_) {}));
   }
 
   /// Reprioritise the in-flight download. No-op when the engine has
   /// already finalised it. `priority` uses the same int mapping as the
   /// rest of the SDK.
   void setPriority(DownloadPriority priority) {
-    unawaited(_cache.setPriority(key, priority).catchError((_) {}));
+    unawaited(_cache.setPriority(cacheKey, priority).catchError((_) {}));
   }
 
   /// Cleanup. Closes the broadcast controller - call from a
@@ -3254,7 +3253,7 @@ class Handle {
   // ─── Per-handle event subscription ──────────────────────────────────
 
   /// Per-key event subscription with optional throttling. Filters
-  /// cache-level events down to this handle's [key]. Listeners
+  /// cache-level events down to this handle's [cacheKey]. Listeners
   /// registered for terminal events (`downloadCompleted` /
   /// `downloadFailed` / `downloadCancelled`) are torn down right after
   /// they fire so short-lived handles don't accumulate dead
@@ -3268,7 +3267,7 @@ class Handle {
     StreamSubscription<CacheEvent>? sub;
     sub = _cache.eventStream().listen((event) {
       if (event.type != eventType) return;
-      if (event.key != key) return;
+      if (event.cacheKey != cacheKey) return;
       throttled(event);
       if (_terminalEvents.contains(event.type)) {
         sub?.cancel();
@@ -3280,7 +3279,7 @@ class Handle {
     // view on top - the producer just emits at the finest rate any live
     // observer of the key wants, and relaxes when they leave (design §10).
     final offCadence =
-        _cache.registerProgressCadence(eventType, key, options?.everyMs ?? 0);
+        _cache.registerProgressCadence(eventType, cacheKey, options?.everyMs ?? 0);
     return () {
       offCadence();
       sub?.cancel();
@@ -3289,7 +3288,7 @@ class Handle {
   }
 
   /// Promise-like companion to [on]. Resolves with the next event of
-  /// the given type for this handle's [key], or rejects after
+  /// the given type for this handle's [cacheKey], or rejects after
   /// [timeout] elapses (`Duration.zero` = no timeout). Mirrors `once`
   /// on every other binding.
   Future<CacheEvent> once(
@@ -3330,12 +3329,12 @@ class Handle {
   }
 
   /// Internal factory used by [MediaCache.getLive] / [MediaCache.get].
-  /// Builds a handle with a pre-resolved `key` so per-key listeners
+  /// Builds a handle with a pre-resolved `cacheKey` so per-key listeners
   /// can attach before the fetch starts.
   static Handle internalFromCacheGet({
     required MediaCache cache,
     required String url,
-    required String key,
+    required String cacheKey,
     required GetOptions options,
     required Future<CachedMedia?> future,
     int requestId = 0,
@@ -3346,7 +3345,7 @@ class Handle {
     return Handle._(
       cache: cache,
       url: url,
-      key: key,
+      cacheKey: cacheKey,
       future: future,
       requestId: requestId,
     );
@@ -3385,7 +3384,7 @@ extension CachedMediaBody on CachedMedia {
     final readStored = storedBodyReaderOf(this);
     if (readStored == null) return _srcAsFile().readAsBytes();
     return await readStored() ??
-        (throw MediaCacheException("'$key' is no longer stored"));
+        (throw MediaCacheException("'$cacheKey' is no longer stored"));
   }
 
   /// Read the body as a string (mirrors `Response.text()`), UTF-8 by default.
@@ -3408,47 +3407,47 @@ extension CachedMediaBody on CachedMedia {
 }
 
 /// Fluent handle for one composite entry - id-addressed Layer-2 members plus
-/// offset-addressed Layer-1 chunks under a single [parentKey]. Mirrors the web
+/// offset-addressed Layer-1 chunks under a single [parentCacheKey]. Mirrors the web
 /// `cache.composite(parent)` and the native SDKs' `CompositeEntry`. Obtain via
 /// [MediaCache.composite].
 class CompositeEntry {
   final MediaCache _cache;
-  final String parentKey;
-  CompositeEntry._(this._cache, this.parentKey);
+  final String parentCacheKey;
+  CompositeEntry._(this._cache, this.parentCacheKey);
 
   // ── Layer-2 members ────────────────────────────────────────────────────
   /// Persist a member's bytes. [ttlSec] `-1` = inherit cache default.
   Future<void> write(String memberId, Uint8List data, {int ttlSec = -1}) =>
-      _cache.compositeWriteMember(parentKey, memberId, data, ttlSec);
+      _cache.compositeWriteMember(parentCacheKey, memberId, data, ttlSec);
 
   /// Member bytes, or `null` if unknown / not fully present.
   Future<Uint8List?> read(String memberId) =>
-      _cache.compositeReadMember(parentKey, memberId);
+      _cache.compositeReadMember(parentCacheKey, memberId);
 
   Future<bool> has(String memberId) =>
-      _cache.compositeHasMember(parentKey, memberId);
+      _cache.compositeHasMember(parentCacheKey, memberId);
 
   Future<List<CompositeMemberInfo>> list() =>
-      _cache.compositeListMembers(parentKey);
+      _cache.compositeListMembers(parentCacheKey);
 
   Future<void> evict(String memberId) =>
-      _cache.compositeEvictMember(parentKey, memberId);
+      _cache.compositeEvictMember(parentCacheKey, memberId);
 
   // ── Layer-1 offset chunks ──────────────────────────────────────────────
   /// Write [data] at [offset] (half-open `[offset, offset+data.length)`).
   Future<void> writeChunk(int offset, Uint8List data) =>
-      _cache.compositeWriteChunk(parentKey, offset, data);
+      _cache.compositeWriteChunk(parentCacheKey, offset, data);
 
   /// Read the `[offset, offset+length)` slot, or `null` if not fully present.
   Future<Uint8List?> readChunk(int offset, int length) =>
-      _cache.compositeReadChunk(parentKey, offset, length);
+      _cache.compositeReadChunk(parentCacheKey, offset, length);
 
-  /// The cached byte ranges under [parentKey].
-  Future<List<ByteRange>> ranges() => _cache.compositeRanges(parentKey);
+  /// The cached byte ranges under [parentCacheKey].
+  Future<List<ByteRange>> ranges() => _cache.compositeRanges(parentCacheKey);
 
   /// Drop the bytes in the `[offset, offset+length)` slot.
   Future<void> evictChunk(int offset, int length) =>
-      _cache.compositeEvictChunk(parentKey, offset, length);
+      _cache.compositeEvictChunk(parentCacheKey, offset, length);
 
   /// The shared byte-range member-id convention (`"<url>#<fromBytes>-<toBytes>"`).
   static String byteRangeMemberId(String url, int fromBytes, int toBytes) =>
@@ -3481,9 +3480,9 @@ class VideoMemberStore {
   }
 
   /// Resolved parent key (empty until the first note/fetch).
-  Future<String> parentKey() {
+  Future<String> parentCacheKey() {
     _check();
-    return _cache.vmsParentKey(_handle);
+    return _cache.vmsParentCacheKey(_handle);
   }
 
   /// Member id for [url] (+ optional half-open byte [range]).

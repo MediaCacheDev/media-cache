@@ -211,7 +211,7 @@ final class McGetResult extends Struct {
   external int fromCache;
   @Int64()
   external int sizeBytes;
-  external Pointer<Utf8> key;
+  external Pointer<Utf8> cacheKey;
   external Pointer<Utf8> error;
   /// Stable failure code; NULL on success and for failures that only carry a
   /// message. `"REQUEST_SUPPRESSED"` means the negative cache answered from a
@@ -347,16 +347,16 @@ typedef McPutNative = Int32 Function(
     Pointer<Uint8> data,
     Int64 size,
     Pointer<McGetOptions> opts,
-    Pointer<Utf8> keyOut,
-    Int32 keyOutSize);
+    Pointer<Utf8> cacheKeyOut,
+    Int32 cacheKeyOutSize);
 typedef McPutDart = int Function(
     Pointer<Void> cache,
     Pointer<Utf8> url,
     Pointer<Uint8> data,
     int size,
     Pointer<McGetOptions> opts,
-    Pointer<Utf8> keyOut,
-    int keyOutSize);
+    Pointer<Utf8> cacheKeyOut,
+    int cacheKeyOutSize);
 
 // ── mc_put_from_path ──────────────────────────────────────────────────────
 typedef McPutFromPathNative = Int32 Function(
@@ -365,19 +365,19 @@ typedef McPutFromPathNative = Int32 Function(
     Pointer<Utf8> srcPath,
     Int32 move,
     Pointer<McGetOptions> opts,
-    Pointer<Utf8> keyOut,
-    Int32 keyOutSize);
+    Pointer<Utf8> cacheKeyOut,
+    Int32 cacheKeyOutSize);
 typedef McPutFromPathDart = int Function(
     Pointer<Void> cache,
     Pointer<Utf8> url,
     Pointer<Utf8> srcPath,
     int move,
     Pointer<McGetOptions> opts,
-    Pointer<Utf8> keyOut,
-    int keyOutSize);
+    Pointer<Utf8> cacheKeyOut,
+    int cacheKeyOutSize);
 
 typedef McResolveSignedUrlNative = Int64 Function(
-    Pointer<Utf8> key, Pointer<Utf8> urlOut, Int32 urlOutSize, Pointer<Void> ctx);
+    Pointer<Utf8> cacheKey, Pointer<Utf8> urlOut, Int32 urlOutSize, Pointer<Void> ctx);
 
 typedef McGetNative = McGetResult Function(
     Pointer<Void> cache, Pointer<Utf8> url, Pointer<McGetOptions> opts);
@@ -391,13 +391,13 @@ typedef McBodySizeDart = int Function(Pointer<Void> body);
 typedef McBodyReleaseNative = Void Function(Pointer<Void> body);
 typedef McBodyReleaseDart = void Function(Pointer<Void> body);
 
-typedef McHasNative = Int32 Function(Pointer<Void> cache, Pointer<Utf8> key);
-typedef McHasDart = int Function(Pointer<Void> cache, Pointer<Utf8> key);
+typedef McHasNative = Int32 Function(Pointer<Void> cache, Pointer<Utf8> cacheKey);
+typedef McHasDart = int Function(Pointer<Void> cache, Pointer<Utf8> cacheKey);
 
 typedef McInvalidateNative = Void Function(
-    Pointer<Void> cache, Pointer<Utf8> key);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey);
 typedef McInvalidateDart = void Function(
-    Pointer<Void> cache, Pointer<Utf8> key);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey);
 
 typedef McInvalidateManyNative = Int32 Function(
     Pointer<Void> cache, Pointer<Pointer<Utf8>> keys, Int32 count);
@@ -482,14 +482,14 @@ typedef McResetMetricsDart = void Function(Pointer<Void> cache);
 // `mc_get_failure_json` returns a malloc'd string the caller owns; free it
 // with `mcFreeString`. NULL = no record held for that key.
 typedef McGetFailureJsonNative = Pointer<Utf8> Function(
-    Pointer<Void> cache, Pointer<Utf8> urlOrKey);
+    Pointer<Void> cache, Pointer<Utf8> urlOrCacheKey);
 typedef McGetFailureJsonDart = Pointer<Utf8> Function(
-    Pointer<Void> cache, Pointer<Utf8> urlOrKey);
+    Pointer<Void> cache, Pointer<Utf8> urlOrCacheKey);
 
 typedef McClearFailureNative = Int32 Function(
-    Pointer<Void> cache, Pointer<Utf8> urlOrKey);
+    Pointer<Void> cache, Pointer<Utf8> urlOrCacheKey);
 typedef McClearFailureDart = int Function(
-    Pointer<Void> cache, Pointer<Utf8> urlOrKey);
+    Pointer<Void> cache, Pointer<Utf8> urlOrCacheKey);
 
 typedef McClearFailuresNative = Int32 Function(Pointer<Void> cache);
 typedef McClearFailuresDart = int Function(Pointer<Void> cache);
@@ -504,7 +504,7 @@ typedef McFreeStringDart = void Function(Pointer<Utf8> s);
 // so an undersized Dart struct would corrupt adjacent memory in the
 // calloc<McEntry>(count) buffer.
 final class McEntry extends Struct {
-  external Pointer<Utf8> key;
+  external Pointer<Utf8> cacheKey;
   external Pointer<Utf8> url;
   @Int64()
   external int totalSize;
@@ -554,8 +554,8 @@ final class McEntry extends Struct {
   external Pointer<Utf8> tagsJson;
 }
 
-typedef McPinNative = Void Function(Pointer<Void> cache, Pointer<Utf8> key);
-typedef McPinDart = void Function(Pointer<Void> cache, Pointer<Utf8> key);
+typedef McPinNative = Void Function(Pointer<Void> cache, Pointer<Utf8> cacheKey);
+typedef McPinDart = void Function(Pointer<Void> cache, Pointer<Utf8> cacheKey);
 
 typedef McEntryCountNative = Int32 Function(Pointer<Void> cache);
 typedef McEntryCountDart = int Function(Pointer<Void> cache);
@@ -566,21 +566,21 @@ typedef McListAllDart = int Function(
     Pointer<Void> cache, Pointer<McEntry> entries, int maxEntries);
 
 typedef McGetEntryNative = Int32 Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<McEntry> entry);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, Pointer<McEntry> entry);
 typedef McGetEntryDart = int Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<McEntry> entry);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, Pointer<McEntry> entry);
 
 typedef McListChunksNative = Int32 Function(Pointer<Void> cache,
-    Pointer<Utf8> key, Pointer<McEntry> entries, Int32 maxEntries);
-typedef McListChunksDart = int Function(Pointer<Void> cache, Pointer<Utf8> key,
+    Pointer<Utf8> cacheKey, Pointer<McEntry> entries, Int32 maxEntries);
+typedef McListChunksDart = int Function(Pointer<Void> cache, Pointer<Utf8> cacheKey,
     Pointer<McEntry> entries, int maxEntries);
 
 // Returns 0 when the entry is missing, or when chunk eviction is asked for on
 // an entry whose bytes are stored whole.
 typedef McSetVideoEvictionModeNative = Int32 Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Int32 mode);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, Int32 mode);
 typedef McSetVideoEvictionModeDart = int Function(
-    Pointer<Void> cache, Pointer<Utf8> key, int mode);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, int mode);
 
 // ── mc_sync_result_t ─────────────────────────────────────────────────────
 final class McSyncResult extends Struct {
@@ -602,37 +602,37 @@ typedef McSyncDart = McSyncResult Function(
 // ── Downloads ────────────────────────────────────────────────────────────
 typedef McEnqueueDownloadNative = Void Function(
     Pointer<Void> cache,
-    Pointer<Utf8> key,
+    Pointer<Utf8> cacheKey,
     Pointer<Utf8> url,
     Int64 fromBytes,
     Int64 toBytes,
     Int32 priority);
 typedef McEnqueueDownloadDart = void Function(Pointer<Void> cache,
-    Pointer<Utf8> key, Pointer<Utf8> url, int fromBytes, int toBytes, int priority);
+    Pointer<Utf8> cacheKey, Pointer<Utf8> url, int fromBytes, int toBytes, int priority);
 
 typedef McCancelDownloadNative = Void Function(
-    Pointer<Void> cache, Pointer<Utf8> key);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey);
 typedef McCancelDownloadDart = void Function(
-    Pointer<Void> cache, Pointer<Utf8> key);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey);
 
 // Withdraw one caller's interest (the `requestId` its `mc_get` carried) and stop
 // the download only if nobody else is waiting on it.
 typedef McCancelDownloadRequestNative = Void Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Uint64 requestId);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, Uint64 requestId);
 typedef McCancelDownloadRequestDart = void Function(
-    Pointer<Void> cache, Pointer<Utf8> key, int requestId);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, int requestId);
 
 // Subscription-driven producer cadence (design §10). kind: 0=downloadProgress,
 // 1=cacheProgress; key = cache key or "*" for a global floor; a negative
 // interval/minBytes inherits the configured default.
 typedef McSetProgressCadenceNative = Void Function(Pointer<Void> cache, Int32 kind,
-    Pointer<Utf8> key, Int32 intervalMs, Int64 minBytes);
+    Pointer<Utf8> cacheKey, Int32 intervalMs, Int64 minBytes);
 typedef McSetProgressCadenceDart = void Function(Pointer<Void> cache, int kind,
-    Pointer<Utf8> key, int intervalMs, int minBytes);
+    Pointer<Utf8> cacheKey, int intervalMs, int minBytes);
 typedef McClearProgressCadenceNative = Void Function(
-    Pointer<Void> cache, Int32 kind, Pointer<Utf8> key);
+    Pointer<Void> cache, Int32 kind, Pointer<Utf8> cacheKey);
 typedef McClearProgressCadenceDart = void Function(
-    Pointer<Void> cache, int kind, Pointer<Utf8> key);
+    Pointer<Void> cache, int kind, Pointer<Utf8> cacheKey);
 
 typedef McGetStrategyNative = Int32 Function(
     Pointer<Void> cache, Pointer<Utf8> buffer, Size bufferSize);
@@ -641,29 +641,29 @@ typedef McGetStrategyDart = int Function(
 
 // ── Streaming ────────────────────────────────────────────────────────────
 typedef McCreateSessionNative = Pointer<Void> Function(Pointer<Void> cache,
-    Pointer<Utf8> key, Pointer<Utf8> url, Int32 downloadMode, Pointer<Utf8> cacheStrategy);
+    Pointer<Utf8> cacheKey, Pointer<Utf8> url, Int32 downloadMode, Pointer<Utf8> cacheStrategy);
 typedef McCreateSessionDart = Pointer<Void> Function(Pointer<Void> cache,
-    Pointer<Utf8> key, Pointer<Utf8> url, int downloadMode, Pointer<Utf8> cacheStrategy);
+    Pointer<Utf8> cacheKey, Pointer<Utf8> url, int downloadMode, Pointer<Utf8> cacheStrategy);
 
 // Streaming with the full per-request option bundle (mc_get_options_t), which
 // also carries the video shape - makes the streamed video a first-class cache
 // entry honouring ttl/tags/headers/priority/retry/pinned/signed-URL/version.
 typedef McCreateSessionOptsNative = Pointer<Void> Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, Int32 downloadMode,
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, Pointer<Utf8> url, Int32 downloadMode,
     Pointer<Utf8> cacheStrategy, Pointer<McGetOptions> options);
 typedef McCreateSessionOptsDart = Pointer<Void> Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int downloadMode,
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, Pointer<Utf8> url, int downloadMode,
     Pointer<Utf8> cacheStrategy, Pointer<McGetOptions> options);
 
 // Detached feed-warm: registers the entry + warms the head (bytes/seconds),
 // then forgets it - no session handle returned.
 typedef McPrefetchStreamNative = Void Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url,
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, Pointer<Utf8> url,
     Int64 prefetchBytes, Int64 prefetchSeconds,
     Pointer<McGetOptions> options,
     Int32 variantPreference, Int64 maxBitrate);
 typedef McPrefetchStreamDart = void Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url,
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, Pointer<Utf8> url,
     int prefetchBytes, int prefetchSeconds,
     Pointer<McGetOptions> options,
     int variantPreference, int maxBitrate);
@@ -672,9 +672,9 @@ typedef McDestroySessionNative = Void Function(Pointer<Void> session);
 typedef McDestroySessionDart = void Function(Pointer<Void> session);
 
 typedef McReadBlockingNative = Int32 Function(Pointer<Void> cache,
-    Pointer<Utf8> key, Int64 fromBytes, Int64 toBytes, Pointer<Uint8> buffer, Size bufferSize);
+    Pointer<Utf8> cacheKey, Int64 fromBytes, Int64 toBytes, Pointer<Uint8> buffer, Size bufferSize);
 typedef McReadBlockingDart = int Function(Pointer<Void> cache,
-    Pointer<Utf8> key, int fromBytes, int toBytes, Pointer<Uint8> buffer, int bufferSize);
+    Pointer<Utf8> cacheKey, int fromBytes, int toBytes, Pointer<Uint8> buffer, int bufferSize);
 
 typedef McRequestRangeNative = Void Function(
     Pointer<Void> session, Int64 fromBytes, Int64 toBytes);
@@ -694,15 +694,15 @@ typedef McSessionTotalSizeDart = int Function(Pointer<Void> session);
 
 // ── Total size ───────────────────────────────────────────────────────────
 typedef McGetTotalSizeNative = Int64 Function(
-    Pointer<Void> cache, Pointer<Utf8> key);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey);
 typedef McGetTotalSizeDart = int Function(
-    Pointer<Void> cache, Pointer<Utf8> key);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey);
 
 // ── Buffered ranges ──────────────────────────────────────────────────────
 typedef McGetBufferedRangesNative = Int32 Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Int64> outRanges, Int32 maxRanges);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, Pointer<Int64> outRanges, Int32 maxRanges);
 typedef McGetBufferedRangesDart = int Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Int64> outRanges, int maxRanges);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, Pointer<Int64> outRanges, int maxRanges);
 
 // ── Events ───────────────────────────────────────────────────────────────
 // Full event payload - mirrors the C `mc_event_t` struct (mediacache.h). One
@@ -712,7 +712,7 @@ typedef McGetBufferedRangesDart = int Function(
 final class McEvent extends Struct {
   @Int32()
   external int eventType;
-  external Pointer<Utf8> key;
+  external Pointer<Utf8> cacheKey;
   @Int64()
   external int sizeBytes;
   @Double()
@@ -870,33 +870,33 @@ final class McMember extends Struct {
 }
 
 typedef McCompositeWriteMemberNative = Void Function(Pointer<Void> cache,
-    Pointer<Utf8> parentKey, Pointer<Utf8> memberId, Pointer<Uint8> data,
+    Pointer<Utf8> parentCacheKey, Pointer<Utf8> memberId, Pointer<Uint8> data,
     Int64 size, Int64 ttlSec);
 typedef McCompositeWriteMemberDart = void Function(Pointer<Void> cache,
-    Pointer<Utf8> parentKey, Pointer<Utf8> memberId, Pointer<Uint8> data,
+    Pointer<Utf8> parentCacheKey, Pointer<Utf8> memberId, Pointer<Uint8> data,
     int size, int ttlSec);
 
 typedef McCompositeReadMemberNative = Int32 Function(Pointer<Void> cache,
-    Pointer<Utf8> parentKey, Pointer<Utf8> memberId, Pointer<Uint8> buffer,
+    Pointer<Utf8> parentCacheKey, Pointer<Utf8> memberId, Pointer<Uint8> buffer,
     Size bufferSize);
 typedef McCompositeReadMemberDart = int Function(Pointer<Void> cache,
-    Pointer<Utf8> parentKey, Pointer<Utf8> memberId, Pointer<Uint8> buffer,
+    Pointer<Utf8> parentCacheKey, Pointer<Utf8> memberId, Pointer<Uint8> buffer,
     int bufferSize);
 
 typedef McCompositeHasMemberNative = Int32 Function(
-    Pointer<Void> cache, Pointer<Utf8> parentKey, Pointer<Utf8> memberId);
+    Pointer<Void> cache, Pointer<Utf8> parentCacheKey, Pointer<Utf8> memberId);
 typedef McCompositeHasMemberDart = int Function(
-    Pointer<Void> cache, Pointer<Utf8> parentKey, Pointer<Utf8> memberId);
+    Pointer<Void> cache, Pointer<Utf8> parentCacheKey, Pointer<Utf8> memberId);
 
 typedef McCompositeListMembersNative = Int32 Function(Pointer<Void> cache,
-    Pointer<Utf8> parentKey, Pointer<McMember> out, Int32 max);
+    Pointer<Utf8> parentCacheKey, Pointer<McMember> out, Int32 max);
 typedef McCompositeListMembersDart = int Function(Pointer<Void> cache,
-    Pointer<Utf8> parentKey, Pointer<McMember> out, int max);
+    Pointer<Utf8> parentCacheKey, Pointer<McMember> out, int max);
 
 typedef McCompositeEvictMemberNative = Void Function(
-    Pointer<Void> cache, Pointer<Utf8> parentKey, Pointer<Utf8> memberId);
+    Pointer<Void> cache, Pointer<Utf8> parentCacheKey, Pointer<Utf8> memberId);
 typedef McCompositeEvictMemberDart = void Function(
-    Pointer<Void> cache, Pointer<Utf8> parentKey, Pointer<Utf8> memberId);
+    Pointer<Void> cache, Pointer<Utf8> parentCacheKey, Pointer<Utf8> memberId);
 
 typedef McCompositeByteRangeMemberIdNative = Int32 Function(Pointer<Utf8> url,
     Int64 fromBytes, Int64 toBytes, Pointer<Utf8> buffer, Size bufferSize);
@@ -905,26 +905,26 @@ typedef McCompositeByteRangeMemberIdDart = int Function(Pointer<Utf8> url,
 
 // ── Composite Layer-1 offset chunks ──────────────────────────────────────
 typedef McCompositeWriteChunkNative = Void Function(Pointer<Void> cache,
-    Pointer<Utf8> key, Int64 offset, Pointer<Uint8> data, Int64 size);
+    Pointer<Utf8> cacheKey, Int64 offset, Pointer<Uint8> data, Int64 size);
 typedef McCompositeWriteChunkDart = void Function(Pointer<Void> cache,
-    Pointer<Utf8> key, int offset, Pointer<Uint8> data, int size);
+    Pointer<Utf8> cacheKey, int offset, Pointer<Uint8> data, int size);
 
 typedef McCompositeReadChunkNative = Int32 Function(Pointer<Void> cache,
-    Pointer<Utf8> key, Int64 offset, Int64 length, Pointer<Uint8> buffer,
+    Pointer<Utf8> cacheKey, Int64 offset, Int64 length, Pointer<Uint8> buffer,
     Size bufferSize);
 typedef McCompositeReadChunkDart = int Function(Pointer<Void> cache,
-    Pointer<Utf8> key, int offset, int length, Pointer<Uint8> buffer,
+    Pointer<Utf8> cacheKey, int offset, int length, Pointer<Uint8> buffer,
     int bufferSize);
 
 typedef McCompositeGetRangesNative = Int32 Function(Pointer<Void> cache,
-    Pointer<Utf8> key, Pointer<Int64> outRanges, Int32 maxRanges);
+    Pointer<Utf8> cacheKey, Pointer<Int64> outRanges, Int32 maxRanges);
 typedef McCompositeGetRangesDart = int Function(Pointer<Void> cache,
-    Pointer<Utf8> key, Pointer<Int64> outRanges, int maxRanges);
+    Pointer<Utf8> cacheKey, Pointer<Int64> outRanges, int maxRanges);
 
 typedef McCompositeEvictChunkNative = Void Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Int64 offset, Int64 length);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, Int64 offset, Int64 length);
 typedef McCompositeEvictChunkDart = void Function(
-    Pointer<Void> cache, Pointer<Utf8> key, int offset, int length);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, int offset, int length);
 
 // ── VideoMemberStore (per-video Layer 2) ─────────────────────────────────
 // Mirrors `mc_video_member_config_t`. The signed-URL resolver callback +
@@ -993,9 +993,9 @@ typedef McVideoMemberNoteNative = Void Function(
 typedef McVideoMemberNoteDart = void Function(
     Pointer<Void> vms, Pointer<Utf8> url, int isManifest);
 
-typedef McVideoMemberParentKeyNative = Int32 Function(
+typedef McVideoMemberParentCacheKeyNative = Int32 Function(
     Pointer<Void> vms, Pointer<Utf8> buffer, Size bufferSize);
-typedef McVideoMemberParentKeyDart = int Function(
+typedef McVideoMemberParentCacheKeyDart = int Function(
     Pointer<Void> vms, Pointer<Utf8> buffer, int bufferSize);
 
 typedef McVideoMemberIdNative = Int32 Function(Pointer<Void> vms,
@@ -1167,7 +1167,7 @@ class MediaCacheBindings {
   McVideoMemberCreateDart? videoMemberCreate;
   McVideoMemberDestroyDart? videoMemberDestroy;
   McVideoMemberNoteDart? videoMemberNote;
-  McVideoMemberParentKeyDart? videoMemberParentKey;
+  McVideoMemberParentCacheKeyDart? videoMemberParentCacheKey;
   McVideoMemberIdDart? videoMemberId;
   McVideoMemberReadDart? videoMemberRead;
   McVideoMemberWriteDart? videoMemberWrite;
@@ -1397,8 +1397,8 @@ class MediaCacheBindings {
           McVideoMemberDestroyDart>('mc_video_member_destroy');
       videoMemberNote = _lib.lookupFunction<McVideoMemberNoteNative,
           McVideoMemberNoteDart>('mc_video_member_note');
-      videoMemberParentKey = _lib.lookupFunction<McVideoMemberParentKeyNative,
-          McVideoMemberParentKeyDart>('mc_video_member_parent_cache_key');
+      videoMemberParentCacheKey = _lib.lookupFunction<McVideoMemberParentCacheKeyNative,
+          McVideoMemberParentCacheKeyDart>('mc_video_member_parent_cache_key');
       videoMemberId = _lib.lookupFunction<McVideoMemberIdNative,
           McVideoMemberIdDart>('mc_video_member_id');
       videoMemberRead = _lib.lookupFunction<McVideoMemberReadNative,

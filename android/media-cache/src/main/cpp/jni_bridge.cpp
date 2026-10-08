@@ -514,7 +514,7 @@ Java_dev_mediacache_NativeBridge_listChunksJSON(
     json arr = json::array();
     for (const auto& e : chunks) {
         json obj;
-        obj["key"] = e.cacheKey;
+        obj["cacheKey"] = e.cacheKey;
         obj["url"] = e.url;
         obj["totalSize"] = e.totalSize;
         obj["cachedBytes"] = e.cachedBytes;
@@ -803,7 +803,7 @@ Java_dev_mediacache_NativeBridge_getIndexJSON(JNIEnv* env, jobject, jlong ptr) {
     json arr = json::array();
     for (const auto& e : entries) {
         json obj;
-        obj["key"] = e.cacheKey;
+        obj["cacheKey"] = e.cacheKey;
         obj["url"] = e.url;
         obj["totalSize"] = e.totalSize;
         obj["cachedBytes"] = e.cachedBytes;
@@ -846,7 +846,7 @@ Java_dev_mediacache_NativeBridge_getEntryJSON(JNIEnv* env, jobject, jlong ptr, j
 
     const auto& e = *opt;
     json obj;
-    obj["key"] = e.cacheKey;
+    obj["cacheKey"] = e.cacheKey;
     obj["url"] = e.url;
     obj["totalSize"] = e.totalSize;
     obj["cachedBytes"] = e.cachedBytes;
@@ -1065,7 +1065,7 @@ static jstring resultToJson(JNIEnv* env, const mediacache::GetResult& result) {
     obj["src"] = result.uri;
     obj["fromCache"] = result.fromCache;
     obj["sizeBytes"] = result.sizeBytes;
-    obj["key"] = result.cacheKey;
+    obj["cacheKey"] = result.cacheKey;
     if (!result.error.empty()) {
         obj["error"] = result.error;
     }

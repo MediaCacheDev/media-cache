@@ -257,7 +257,7 @@ void main() {
       await cache.get(testUrlA);
       final entry = await cache.getEntry(testUrlA);
       expect(entry, isNotNull);
-      expect(entry!.key, equals(testUrlA));
+      expect(entry!.cacheKey, equals(testUrlA));
       expect(entry.totalSize, greaterThan(0));
       final missing = await cache.getEntry('https://example.com/no-such-thing.bin');
       expect(missing, isNull);
@@ -561,16 +561,16 @@ void main() {
     testWidgets('custom cacheKey groups distinct URLs under one entry',
         (tester) async {
       await cache.clear();
-      const key = 'custom-logical-key-flutter';
-      final r1 = await cache.get(testUrlA, options: GetOptions(cacheKey: key));
-      final r2 = await cache.get(testUrlB, options: GetOptions(cacheKey: key));
-      final hasByKey = await cache.has(key);
+      const cacheKey = 'custom-logical-key-flutter';
+      final r1 = await cache.get(testUrlA, options: GetOptions(cacheKey: cacheKey));
+      final r2 = await cache.get(testUrlB, options: GetOptions(cacheKey: cacheKey));
+      final hasByCacheKey = await cache.has(cacheKey);
       final hasByUrlA = await cache.has(testUrlA);
       final entries = await cache.listAll();
       expect(r1!.fromCache, isFalse);
       expect(r2!.fromCache, isTrue,
           reason: 'second URL sharing cacheKey should hit the cache');
-      expect(hasByKey, isTrue);
+      expect(hasByCacheKey, isTrue);
       expect(hasByUrlA, isFalse,
           reason: 'has() by URL should not match when cacheKey is set');
       expect(entries.length, equals(1),
@@ -696,7 +696,7 @@ void main() {
       final received = <String>[];
       final sub = cache.eventStream().listen((e) {
         counters[e.type] = (counters[e.type] ?? 0) + 1;
-        received.add('${e.type.name}:${e.key.hashCode}');
+        received.add('${e.type.name}:${e.cacheKey.hashCode}');
       });
 
       try {
@@ -981,7 +981,7 @@ void main() {
         '$_testServerBase/signed/asset.bin?token=valid',
         options: GetOptions(
           cacheKey: 'signed-flutter-1',
-          resolveSignedUrl: (key) async => SignedUrlResult(
+          resolveSignedUrl: (cacheKey) async => SignedUrlResult(
             url: '$_testServerBase/signed/asset.bin?token=valid',
             expiresAt: DateTime.now().millisecondsSinceEpoch + 600000,
           ),
@@ -995,7 +995,7 @@ void main() {
     testWidgets('second request is a cache hit by logical key', (tester) async {
       await cache.clear();
       var callCount = 0;
-      Future<SignedUrlResult> resolver(String key) async {
+      Future<SignedUrlResult> resolver(String cacheKey) async {
         callCount++;
         return SignedUrlResult(
           url: '$_testServerBase/signed/asset.bin?token=tok-$callCount',
@@ -1017,7 +1017,7 @@ void main() {
     testWidgets('403 triggers re-resolution with fresh token', (tester) async {
       await cache.clear();
       var callCount = 0;
-      Future<SignedUrlResult> resolver(String key) async {
+      Future<SignedUrlResult> resolver(String cacheKey) async {
         callCount++;
         final token = callCount == 1 ? 'expired' : 'fresh';
         return SignedUrlResult(
@@ -1042,7 +1042,7 @@ void main() {
         CacheConfig(
           basePath: '$basePath/signed_config',
           maxSizeBytes: 10 * 1024 * 1024,
-          resolveSignedUrl: (key) async {
+          resolveSignedUrl: (cacheKey) async {
             configCalls++;
             return SignedUrlResult(
               url: '$_testServerBase/signed/config.bin?token=cfg-$configCalls',
@@ -1072,7 +1072,7 @@ void main() {
         CacheConfig(
           basePath: '$basePath/signed_override',
           maxSizeBytes: 10 * 1024 * 1024,
-          resolveSignedUrl: (key) async {
+          resolveSignedUrl: (cacheKey) async {
             configCalls++;
             return SignedUrlResult(
               url: '$_testServerBase/signed/wrong.bin?token=cfg',
@@ -1086,7 +1086,7 @@ void main() {
           'signed-override-flutter',
           options: GetOptions(
             cacheKey: 'signed-override-flutter',
-            resolveSignedUrl: (key) async {
+            resolveSignedUrl: (cacheKey) async {
               perReqCalls++;
               return SignedUrlResult(
                 url: '$_testServerBase/signed/right.bin?token=req-$perReqCalls',
@@ -1111,7 +1111,7 @@ void main() {
         CacheConfig(
           basePath: '$basePath/signed_config_403',
           maxSizeBytes: 10 * 1024 * 1024,
-          resolveSignedUrl: (key) async {
+          resolveSignedUrl: (cacheKey) async {
             configCalls++;
             final token = configCalls == 1 ? 'expired' : 'fresh';
             return SignedUrlResult(

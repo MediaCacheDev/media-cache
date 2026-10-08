@@ -268,7 +268,7 @@ class MediaCacheChannel {
       if (controller.isClosed) return;
       controller.add(CacheEvent(
         type: EventType.values[typeIdx],
-        key: (raw['key'] as String?) ?? '',
+        cacheKey: (raw['cacheKey'] as String?) ?? '',
         sizeBytes: (raw['sizeBytes'] as num?)?.toInt() ?? 0,
         percent: (raw['percent'] as num?)?.toDouble() ?? 0.0,
         // `bytesReceived` / `totalBytes` come through on every native
@@ -392,7 +392,7 @@ class MediaCacheChannel {
   }
 
   Future<CachedMedia?> get(String url, GetOptions opts,
-      {int requestId = 0, void Function(String key)? onEmptySrcRead}) async {
+      {int requestId = 0, void Function(String cacheKey)? onEmptySrcRead}) async {
     _checkDisposed();
     final reply = await _channel.invokeMapMethod<String, Object?>('get', {
       'cachePtr': _cachePtr,
@@ -460,14 +460,14 @@ class MediaCacheChannel {
       // Soft miss (no error) - e.g. an unresolvable seconds-range window.
       return null;
     }
-    final key = map['key'] as String? ?? '';
+    final cacheKey = map['cacheKey'] as String? ?? '';
     return CachedMedia(
       src: src,
       fromCache: fromCache,
       sizeBytes: sizeBytes,
-      key: key,
+      cacheKey: cacheKey,
       body: body,
-      onEmptySrcRead: onEmptySrcRead == null ? null : () => onEmptySrcRead(key),
+      onEmptySrcRead: onEmptySrcRead == null ? null : () => onEmptySrcRead(cacheKey),
     );
   }
 
@@ -582,43 +582,43 @@ class MediaCacheChannel {
   }
 
   /// See `MediaCache.has` - accepts a URL or a cache key.
-  Future<bool> has(String urlOrKey) async {
+  Future<bool> has(String urlOrCacheKey) async {
     _checkDisposed();
     return await _channel.invokeMethod<bool>('has', {
       'cachePtr': _cachePtr,
-      'key': urlOrKey,
+      'cacheKey': urlOrCacheKey,
     }) ?? false;
   }
 
-  Future<void> invalidate(String key) async {
+  Future<void> invalidate(String cacheKey) async {
     _checkDisposed();
     await _channel.invokeMethod('invalidate', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
     });
   }
 
-  Future<void> pin(String key) async {
+  Future<void> pin(String cacheKey) async {
     _checkDisposed();
     await _channel.invokeMethod('pin', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
     });
   }
 
-  Future<void> unpin(String key) async {
+  Future<void> unpin(String cacheKey) async {
     _checkDisposed();
     await _channel.invokeMethod('unpin', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
     });
   }
 
-  Future<List<CacheEntry>> listChunks(String key) async {
+  Future<List<CacheEntry>> listChunks(String cacheKey) async {
     _checkDisposed();
     final result = await _channel.invokeMethod('listChunks', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
     });
     final arr = (result is String ? jsonDecode(result) : result) as List;
     return arr.map((e) => _entryFromMap(e as Map<String, dynamic>)).toList();
@@ -634,7 +634,7 @@ class MediaCacheChannel {
         ? RequestDefaults.fromMap(Map<String, dynamic>.from(rawDefaults))
         : const RequestDefaults();
     return CacheEntry(
-      key: m['key'] as String? ?? '',
+      cacheKey: m['cacheKey'] as String? ?? '',
       url: m['url'] as String? ?? '',
       totalSize: (m['totalSize'] as num?)?.toInt() ?? 0,
       cachedBytes: (m['cachedBytes'] as num?)?.toInt() ?? 0,
@@ -654,11 +654,11 @@ class MediaCacheChannel {
     );
   }
 
-  Future<bool> setVideoEvictionMode(String key, VideoShape mode) async {
+  Future<bool> setVideoEvictionMode(String cacheKey, VideoShape mode) async {
     _checkDisposed();
     return await _channel.invokeMethod<bool>('setVideoEvictionMode', {
           'cachePtr': _cachePtr,
-          'key': key,
+          'cacheKey': cacheKey,
           'mode': mode.wireValue,
         }) ??
         false;
@@ -787,11 +787,11 @@ class MediaCacheChannel {
     await _channel.invokeMethod('resetMetrics', {'cachePtr': _cachePtr});
   }
 
-  Future<FailureRecord?> getFailure(String urlOrKey) async {
+  Future<FailureRecord?> getFailure(String urlOrCacheKey) async {
     _checkDisposed();
     final json = await _channel.invokeMethod<String>('getFailure', {
       'cachePtr': _cachePtr,
-      'urlOrKey': urlOrKey,
+      'urlOrCacheKey': urlOrCacheKey,
     });
     if (json == null || json.isEmpty) return null;
     return FailureRecord.fromJson(
@@ -799,11 +799,11 @@ class MediaCacheChannel {
     );
   }
 
-  Future<bool> clearFailure(String urlOrKey) async {
+  Future<bool> clearFailure(String urlOrCacheKey) async {
     _checkDisposed();
     final cleared = await _channel.invokeMethod<bool>('clearFailure', {
       'cachePtr': _cachePtr,
-      'urlOrKey': urlOrKey,
+      'urlOrCacheKey': urlOrCacheKey,
     });
     return cleared ?? false;
   }
@@ -827,11 +827,11 @@ class MediaCacheChannel {
         .toList();
   }
 
-  Future<CacheEntry?> getEntry(String key) async {
+  Future<CacheEntry?> getEntry(String cacheKey) async {
     _checkDisposed();
     final json = await _channel.invokeMethod<String?>('getEntry', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
     });
     if (json == null) return null;
     final m = jsonDecode(json) as Map<String, dynamic>;
@@ -855,12 +855,12 @@ class MediaCacheChannel {
     );
   }
 
-  Future<void> enqueueDownload(String key, String url,
+  Future<void> enqueueDownload(String cacheKey, String url,
       {int fromBytes = -1, int toBytes = -1, int priority = 1}) async {
     _checkDisposed();
     await _channel.invokeMethod('enqueueDownload', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
       'url': url,
       'fromBytes': fromBytes,
       'toBytes': toBytes,
@@ -870,11 +870,11 @@ class MediaCacheChannel {
 
   /// [requestId] withdraws just that caller, stopping the download only if
   /// nobody else is waiting on it. Omitted / 0 = stop it regardless.
-  Future<void> cancelDownload(String key, {int requestId = 0}) async {
+  Future<void> cancelDownload(String cacheKey, {int requestId = 0}) async {
     _checkDisposed();
     await _channel.invokeMethod('cancelDownload', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
       if (requestId != 0) 'requestId': requestId,
     });
   }
@@ -883,11 +883,11 @@ class MediaCacheChannel {
   /// mapping as [DownloadPriority.value] (0=high, 1=normal, 2=low,
   /// 3=background). No-op when the key has no in-flight download
   /// (engine-side guard) so the channel call is always safe.
-  Future<void> setPriority(String key, DownloadPriority priority) async {
+  Future<void> setPriority(String cacheKey, DownloadPriority priority) async {
     _checkDisposed();
     await _channel.invokeMethod('setPriority', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
       'priority': priority.value,
     });
   }
@@ -896,27 +896,27 @@ class MediaCacheChannel {
   /// (`ProgressCadence`) computed the finest `everyMs` across live subscribers
   /// of `(kind, key)` and pushes the resolved value here; the native plugin
   /// forwards it to the C++ coalescer. `kind`: 0=downloadProgress,
-  /// 1=cacheProgress; `key` = cache key or `"*"`; a negative `intervalMs` /
+  /// 1=cacheProgress; `cacheKey` = cache key or `"*"`; a negative `intervalMs` /
   /// `minBytes` inherits the configured default. Fire-and-forget.
   Future<void> setProgressCadence(
-      int kind, String key, int intervalMs, int minBytes) async {
+      int kind, String cacheKey, int intervalMs, int minBytes) async {
     _checkDisposed();
     await _channel.invokeMethod('setProgressCadence', {
       'cachePtr': _cachePtr,
       'kind': kind,
-      'key': key,
+      'cacheKey': cacheKey,
       'intervalMs': intervalMs,
       'minBytes': minBytes,
     });
   }
 
   /// Relax a cadence override set via [setProgressCadence] back to the default.
-  Future<void> clearProgressCadence(int kind, String key) async {
+  Future<void> clearProgressCadence(int kind, String cacheKey) async {
     _checkDisposed();
     await _channel.invokeMethod('clearProgressCadence', {
       'cachePtr': _cachePtr,
       'kind': kind,
-      'key': key,
+      'cacheKey': cacheKey,
     });
   }
 
@@ -953,26 +953,26 @@ class MediaCacheChannel {
   }
 
   Future<int> createSession(
-      String key, String url, int downloadMode, CacheStrategy cacheStrategy) async {
+      String cacheKey, String url, int downloadMode, CacheStrategy cacheStrategy) async {
     _checkDisposed();
     final ptr = await _channel.invokeMethod<int>('createSession', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
       'url': url,
       'downloadMode': downloadMode,
       'cacheStrategy': cacheStrategy.type,
     });
-    return _checkedSessionPtr(ptr, key, 'createSession');
+    return _checkedSessionPtr(ptr, cacheKey, 'createSession');
   }
 
   /// A session handle of 0 is a failed `createSession` that every later call
   /// will quietly no-op against, which is a hard thing to diagnose from the
   /// symptom (a video that simply never buffers).
-  int _checkedSessionPtr(int? ptr, String key, String method) {
+  int _checkedSessionPtr(int? ptr, String cacheKey, String method) {
     if (ptr == null || ptr == 0) {
       _log.error(LogEvents.bridgeCallFailed, () => {
             LogFields.method: method,
-            LogFields.cacheKey: key,
+            LogFields.cacheKey: cacheKey,
             LogFields.reason: ptr == null ? 'null-result' : 'null-session',
           });
       return 0;
@@ -986,17 +986,17 @@ class MediaCacheChannel {
   /// knobs (the video shape, prefetch, `fetchAheadSeconds`) all live on
   /// [StreamingSessionOptions].
   Future<int> createSessionWithOptions(
-      String key, String url, int downloadMode, CacheStrategy cacheStrategy,
+      String cacheKey, String url, int downloadMode, CacheStrategy cacheStrategy,
       StreamingSessionOptions opts) async {
     _checkDisposed();
     final ptr = await _channel.invokeMethod<int>('createSessionWithOptions', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
       'url': url,
       'downloadMode': downloadMode,
       ..._strategyArgs(opts.strategy ?? cacheStrategy),
       'ttl': opts.ttl ?? -1,
-      'cacheKey': opts.cacheKey,
+      'optionsCacheKey': opts.cacheKey,
       'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
       'tags': opts.tags,
       'headerKeys': opts.headers.keys.toList(),
@@ -1019,7 +1019,7 @@ class MediaCacheChannel {
         'videoEvictionMode': opts.videoEvictionMode!.wireValue,
       if (opts.chunkSizeBytes != 0) 'chunkSizeBytes': opts.chunkSizeBytes,
     });
-    return _checkedSessionPtr(ptr, key, 'createSessionWithOptions');
+    return _checkedSessionPtr(ptr, cacheKey, 'createSessionWithOptions');
   }
 
   /// Detached feed-warm - registers the entry + warms the head
@@ -1027,17 +1027,17 @@ class MediaCacheChannel {
   /// [createSessionWithOptions] minus the download mode (always progressive for
   /// a feed warm); returns nothing.
   Future<void> prefetchStream(
-      String key, String url, StreamingSessionOptions opts) async {
+      String cacheKey, String url, StreamingSessionOptions opts) async {
     _checkDisposed();
     await _channel.invokeMethod('prefetchStream', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
       'url': url,
       'bytes': opts.prefetchBytes,
       'seconds': opts.prefetchSeconds,
       ..._strategyArgs(opts.strategy),
       'ttl': opts.ttl ?? -1,
-      'cacheKey': opts.cacheKey,
+      'optionsCacheKey': opts.cacheKey,
       'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
       'tags': opts.tags,
       'headerKeys': opts.headers.keys.toList(),
@@ -1071,13 +1071,13 @@ class MediaCacheChannel {
     });
   }
 
-  Future<Uint8List> readBlocking(String key, int fromBytes, int toBytes) async {
+  Future<Uint8List> readBlocking(String cacheKey, int fromBytes, int toBytes) async {
     _checkDisposed();
     final size = toBytes - fromBytes;
     if (size <= 0) return Uint8List(0);
     final result = await _channel.invokeMethod<Uint8List>('readBlocking', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
       'offset': fromBytes,
       'length': size,
     });
@@ -1085,7 +1085,7 @@ class MediaCacheChannel {
       // Zero bytes is how this reports both "read failed" and "nothing there",
       // and a player treats the second as end-of-stream. Say which it was.
       _log.warn(LogEvents.storageReadFailed, () => {
-            LogFields.cacheKey: key,
+            LogFields.cacheKey: cacheKey,
             LogFields.fromBytes: fromBytes,
             LogFields.rangeLength: size,
             LogFields.reason: 'null-result',
@@ -1094,7 +1094,7 @@ class MediaCacheChannel {
     }
     if (result.length < size) {
       _log.debug(LogEvents.storageReadFailed, () => {
-            LogFields.cacheKey: key,
+            LogFields.cacheKey: cacheKey,
             LogFields.fromBytes: fromBytes,
             LogFields.rangeLength: size,
             LogFields.bytes: result.length,
@@ -1147,19 +1147,19 @@ class MediaCacheChannel {
     }) ?? -1;
   }
 
-  Future<int> getTotalSize(String key) async {
+  Future<int> getTotalSize(String cacheKey) async {
     _checkDisposed();
     return await _channel.invokeMethod<int>('getTotalSize', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
     }) ?? 0;
   }
 
-  Future<List<ByteRange>> bufferedRanges(String key) async {
+  Future<List<ByteRange>> bufferedRanges(String cacheKey) async {
     _checkDisposed();
     final result = await _channel.invokeMethod<List>('getBufferedRanges', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
     });
     if (result == null || result.isEmpty) return [];
     final ranges = <ByteRange>[];
@@ -1175,11 +1175,11 @@ class MediaCacheChannel {
   // ── Composite / members (Layer 2) ──────────────────────────────────────
 
   Future<void> compositeWriteMember(
-      String parentKey, String memberId, Uint8List data, int ttlSec) async {
+      String parentCacheKey, String memberId, Uint8List data, int ttlSec) async {
     _checkDisposed();
     await _channel.invokeMethod('compositeWriteMember', {
       'cachePtr': _cachePtr,
-      'parentKey': parentKey,
+      'parentCacheKey': parentCacheKey,
       'memberId': memberId,
       'data': data,
       'ttlSec': ttlSec,
@@ -1187,29 +1187,29 @@ class MediaCacheChannel {
   }
 
   Future<Uint8List?> compositeReadMember(
-      String parentKey, String memberId) async {
+      String parentCacheKey, String memberId) async {
     _checkDisposed();
     return _channel.invokeMethod<Uint8List>('compositeReadMember', {
       'cachePtr': _cachePtr,
-      'parentKey': parentKey,
+      'parentCacheKey': parentCacheKey,
       'memberId': memberId,
     });
   }
 
-  Future<bool> compositeHasMember(String parentKey, String memberId) async {
+  Future<bool> compositeHasMember(String parentCacheKey, String memberId) async {
     _checkDisposed();
     return await _channel.invokeMethod<bool>('compositeHasMember', {
       'cachePtr': _cachePtr,
-      'parentKey': parentKey,
+      'parentCacheKey': parentCacheKey,
       'memberId': memberId,
     }) ?? false;
   }
 
-  Future<List<CompositeMemberInfo>> compositeListMembers(String parentKey) async {
+  Future<List<CompositeMemberInfo>> compositeListMembers(String parentCacheKey) async {
     _checkDisposed();
     final json = await _channel.invokeMethod<String>('compositeListMembers', {
       'cachePtr': _cachePtr,
-      'parentKey': parentKey,
+      'parentCacheKey': parentCacheKey,
     });
     if (json == null || json.isEmpty) return [];
     final arr = jsonDecode(json) as List<dynamic>;
@@ -1224,11 +1224,11 @@ class MediaCacheChannel {
     }).toList();
   }
 
-  Future<void> compositeEvictMember(String parentKey, String memberId) async {
+  Future<void> compositeEvictMember(String parentCacheKey, String memberId) async {
     _checkDisposed();
     await _channel.invokeMethod('compositeEvictMember', {
       'cachePtr': _cachePtr,
-      'parentKey': parentKey,
+      'parentCacheKey': parentCacheKey,
       'memberId': memberId,
     });
   }
@@ -1236,32 +1236,32 @@ class MediaCacheChannel {
   // ── Composite Layer-1 offset chunks ────────────────────────────────────
 
   Future<void> compositeWriteChunk(
-      String key, int offset, Uint8List data) async {
+      String cacheKey, int offset, Uint8List data) async {
     _checkDisposed();
     await _channel.invokeMethod('compositeWriteChunk', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
       'offset': offset,
       'data': data,
     });
   }
 
   Future<Uint8List?> compositeReadChunk(
-      String key, int offset, int length) async {
+      String cacheKey, int offset, int length) async {
     _checkDisposed();
     return _channel.invokeMethod<Uint8List>('compositeReadChunk', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
       'offset': offset,
       'length': length,
     });
   }
 
-  Future<List<ByteRange>> compositeRanges(String key) async {
+  Future<List<ByteRange>> compositeRanges(String cacheKey) async {
     _checkDisposed();
     final result = await _channel.invokeMethod<List>('compositeGetRanges', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
     });
     if (result == null || result.isEmpty) return [];
     final ranges = <ByteRange>[];
@@ -1274,11 +1274,11 @@ class MediaCacheChannel {
     return ranges;
   }
 
-  Future<void> compositeEvictChunk(String key, int offset, int length) async {
+  Future<void> compositeEvictChunk(String cacheKey, int offset, int length) async {
     _checkDisposed();
     await _channel.invokeMethod('compositeEvictChunk', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'cacheKey': cacheKey,
       'offset': offset,
       'length': length,
     });
@@ -1328,8 +1328,8 @@ class MediaCacheChannel {
     });
   }
 
-  Future<String> videoMemberParentKey(int storePtr) async {
-    return await _channel.invokeMethod<String>('videoMemberParentKey', {
+  Future<String> videoMemberParentCacheKey(int storePtr) async {
+    return await _channel.invokeMethod<String>('videoMemberParentCacheKey', {
       'storePtr': storePtr,
     }) ?? '';
   }

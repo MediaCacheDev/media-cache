@@ -107,7 +107,7 @@ void main() {
           reason: 'every caller should receive an entry');
       expect(results.every((r) => (r?.sizeBytes ?? 0) > 0), isTrue,
           reason: 'every caller should receive bytes');
-      expect(results.map((r) => r!.key).toSet().length, equals(n),
+      expect(results.map((r) => r!.cacheKey).toSet().length, equals(n),
           reason: 'each distinct URL should land as its own entry');
     }, timeout: const Timeout(Duration(seconds: 120)));
 

@@ -146,12 +146,12 @@ Future<int> _ctlCountContains(String needle) async {
   }
 }
 
-/// The composite (per-video) member ids cached under `parentKey` - the Dart
+/// The composite (per-video) member ids cached under `parentCacheKey` - the Dart
 /// equivalent of the native `cache.composite(parentKey).list()`. Proves HLS/DASH
 /// segments land as members of ONE entry.
-Future<List<String>> _compositeMemberIds(MediaCache cache, String parentKey) async {
+Future<List<String>> _compositeMemberIds(MediaCache cache, String parentCacheKey) async {
   try {
-    final members = await cache.compositeListMembers(parentKey);
+    final members = await cache.compositeListMembers(parentCacheKey);
     return members.where((m) => m.present).map((m) => m.id).toList();
   } catch (_) {
     return const [];
@@ -250,14 +250,14 @@ Future<List<int>> _ctlRangeStarts(String prefix) async {
 /// Poll `getEntry(key).cachedBytes` until it reaches `min` (or times out).
 Future<int> _waitCachedBytes(
   MediaCache cache,
-  String key,
+  String cacheKey,
   int min, {
   Duration timeout = const Duration(seconds: 30),
 }) async {
   final sw = Stopwatch()..start();
   var last = 0;
   while (sw.elapsed < timeout) {
-    final entry = await cache.getEntry(key);
+    final entry = await cache.getEntry(cacheKey);
     last = entry?.cachedBytes ?? 0;
     if (last >= min) return last;
     await Future.delayed(const Duration(milliseconds: 150));
@@ -807,26 +807,26 @@ void main() {
       await cache.clear();
       await _ctlReset();
       final url = _mediaUrl(_hls);
-      final key = 'logical-hls-${DateTime.now().millisecondsSinceEpoch}';
+      final cacheKey = 'logical-hls-${DateTime.now().millisecondsSinceEpoch}';
       await _withVideo(
         cache,
         url: url,
         format: 'hls',
-        getOptions: StreamingSessionOptions(cacheKey: key),
+        getOptions: StreamingSessionOptions(cacheKey: cacheKey),
         driver: (events, c) async {
           final live = await _waitFor(
               () => events.loaded && events.maxTimeSec >= 1,
               const Duration(seconds: 45));
-          final underKey = await _compositeMemberIds(cache, key);
+          final underCacheKey = await _compositeMemberIds(cache, cacheKey);
           final underUrl = await _compositeMemberIds(cache, url);
           final hasPlaylist =
-              underKey.any((i) => i.contains('.m3u8') || i == 'manifest');
-          final hasSegment = underKey.any((i) => i.contains('.ts'));
+              underCacheKey.any((i) => i.contains('.m3u8') || i == 'manifest');
+          final hasSegment = underCacheKey.any((i) => i.contains('.ts'));
           expect(live, isTrue, reason: 'HLS playback did not advance');
           expect(hasPlaylist, isTrue,
-              reason: 'no media-playlist member under key, got $underKey');
+              reason: 'no media-playlist member under key, got $underCacheKey');
           expect(hasSegment, isTrue,
-              reason: 'no TS segment members under key, got $underKey');
+              reason: 'no TS segment members under key, got $underCacheKey');
           expect(underUrl, isEmpty,
               reason: 'members must not land under the URL, got $underUrl');
         },
@@ -841,18 +841,18 @@ void main() {
       await cache.clear();
       await _ctlReset();
       final url = _mediaUrl(_hls);
-      final key = 'shared-hls-${DateTime.now().millisecondsSinceEpoch}';
+      final cacheKey = 'shared-hls-${DateTime.now().millisecondsSinceEpoch}';
       // Cold: play manifest A until the pinned variant's segments are cached.
       var cachedSegs = 0;
       await _withVideo(
         cache,
         url: '$url?sig=a',
         format: 'hls',
-        getOptions: StreamingSessionOptions(cacheKey: key, bitrate: 'highest'),
+        getOptions: StreamingSessionOptions(cacheKey: cacheKey, bitrate: 'highest'),
         driver: (events, c) async {
           final sw = Stopwatch()..start();
           while (sw.elapsed < const Duration(seconds: 45)) {
-            final ids = await _compositeMemberIds(cache, key);
+            final ids = await _compositeMemberIds(cache, cacheKey);
             cachedSegs = ids.where((i) => i.contains('.ts')).length;
             if (cachedSegs >= 5) break;
             await Future.delayed(const Duration(milliseconds: 500));
@@ -867,7 +867,7 @@ void main() {
         cache,
         url: '$url?sig=b',
         format: 'hls',
-        getOptions: StreamingSessionOptions(cacheKey: key, bitrate: 'highest'),
+        getOptions: StreamingSessionOptions(cacheKey: cacheKey, bitrate: 'highest'),
         driver: (events, c) async {
           final live = await _waitFor(
               () => events.loaded && events.maxTimeSec >= 1,

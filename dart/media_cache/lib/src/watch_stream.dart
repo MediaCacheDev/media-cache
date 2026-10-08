@@ -29,13 +29,13 @@ Stream<CachedMediaState> buildWatchStream({
   required String url,
   required GetOptions initialOpts,
   required Future<CachedMedia?> Function(String url, GetOptions opts) getFn,
-  required Future<CacheEntry?> Function(String key) getEntryFn,
+  required Future<CacheEntry?> Function(String cacheKey) getEntryFn,
   required Stream<CacheEvent> Function() eventStreamFn,
   Log log = Log.silent,
 }) {
   late StreamController<CachedMediaState> controller;
   StreamSubscription<CacheEvent>? eventSub;
-  String? observedKey;
+  String? observedCacheKey;
   String? lastSrc;
   String? lastVersion;
   CachedMedia? lastEntry;
@@ -58,7 +58,7 @@ Stream<CachedMediaState> buildWatchStream({
         return;
       }
 
-      observedKey = result.key;
+      observedCacheKey = result.cacheKey;
       lastSrc = rawSrcOf(result);
 
       // Pull mutable metadata so the version reflects entry-level state.
@@ -66,12 +66,12 @@ Stream<CachedMediaState> buildWatchStream({
       // so consumers never get stuck loading.
       CacheEntry? entry;
       try {
-        entry = await getEntryFn(result.key);
+        entry = await getEntryFn(result.cacheKey);
       } catch (e) {
         // Tolerated, but it downgrades the version stamp to size-only, which
         // makes a later revalidation look like "nothing changed".
         log.debug(LogEvents.indexRefreshFailed, () => {
-              LogFields.cacheKey: result.key,
+              LogFields.cacheKey: result.cacheKey,
               LogFields.error: e,
             });
         entry = null;
@@ -114,7 +114,7 @@ Stream<CachedMediaState> buildWatchStream({
   Future<void> emitRevalidated() async {
     if (cancelled || controller.isClosed) return;
     if (emitting) return;
-    if (observedKey == null) return;
+    if (observedCacheKey == null) return;
     emitting = true;
     try {
       // Surface the "in flight" phase so consumers can render a subtle
@@ -134,13 +134,13 @@ Stream<CachedMediaState> buildWatchStream({
 
       CacheEntry? entry;
       try {
-        entry = await getEntryFn(observedKey!);
+        entry = await getEntryFn(observedCacheKey!);
       } catch (e) {
         // Here the cost is higher than above: a null entry is reported to the
         // consumer as "gone", so a metadata read that merely failed presents as
         // an invalidation.
         log.warn(LogEvents.indexRefreshFailed, () => {
-              LogFields.cacheKey: observedKey,
+              LogFields.cacheKey: observedCacheKey,
               LogFields.error: e,
             });
         entry = null;
@@ -177,7 +177,7 @@ Stream<CachedMediaState> buildWatchStream({
         src: lastSrc!,
         fromCache: true,
         sizeBytes: entry.cachedBytes,
-        key: observedKey!,
+        cacheKey: observedCacheKey!,
         readStored: previous == null ? null : storedBodyReaderOf(previous),
       );
       controller.add(CachedMediaState(
@@ -206,8 +206,8 @@ Stream<CachedMediaState> buildWatchStream({
         eventSub = eventStreamFn()
             .where((e) =>
                 e.type == EventType.entryRevalidated &&
-                observedKey != null &&
-                e.key == observedKey)
+                observedCacheKey != null &&
+                e.cacheKey == observedCacheKey)
             .listen((_) {
           emitRevalidated();
         });

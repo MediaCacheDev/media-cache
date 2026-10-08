@@ -158,14 +158,14 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     _tearDown();
 
     final url = _url;
-    final key = _cacheKey;
+    final cacheKey = _cacheKey;
 
     final VideoPlayerController controller;
     if (_effectiveDownload) {
       controller = VideoPlayerController.cachedDownload(
         widget.cache,
         Uri.parse(url),
-        getOptions: GetOptions(cacheKey: key),
+        getOptions: GetOptions(cacheKey: cacheKey),
       );
     } else {
       controller = VideoPlayerController.cached(
@@ -178,7 +178,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
           _ => null,
         },
         getOptions: StreamingSessionOptions(
-          cacheKey: key,
+          cacheKey: cacheKey,
           bitrate: _hls && _bitrate != 'auto' ? _bitrate : null,
           prefetchBytes:
               !_hls && _prefetch == _Prefetch.bytes ? _kPrefetchBytes : 0,

@@ -3184,7 +3184,7 @@ class MediaCache private constructor(nativePtr: Long) {
             // Soft miss (no error) - e.g. an unresolvable seconds-range window.
             return null
         }
-        val cacheKey = json.optString("key", "")
+        val cacheKey = json.optString("cacheKey", "")
         // A ranged result is a window into the entry, so only a whole-file
         // result can stand for "the body" when there is no file.
         val storedBody = if (src.isEmpty() && body == null && wholeFile) {
@@ -3249,7 +3249,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 emptyList()
             }
             return CacheEntry(
-                cacheKey = obj.optString("key", ""),
+                cacheKey = obj.optString("cacheKey", ""),
                 url = obj.optString("url", ""),
                 totalSize = obj.optLong("totalSize", -1),
                 cachedBytes = obj.optLong("cachedBytes", 0),

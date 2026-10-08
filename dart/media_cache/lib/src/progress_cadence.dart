@@ -11,12 +11,12 @@
 // filters its own view via the client-side throttle on top; this only governs
 // how often the *source* emits.
 
-/// Push a resolved interval for `(kind, key)` to native. `key` is a cache key
+/// Push a resolved interval for `(kind, key)` to native. `cacheKey` is a cache key
 /// or `"*"` for a global floor.
-typedef ProgressCadencePush = void Function(int kind, String key, int intervalMs);
+typedef ProgressCadencePush = void Function(int kind, String cacheKey, int intervalMs);
 
 /// Relax a `(kind, key)` cadence override back to the configured default.
-typedef ProgressCadenceClear = void Function(int kind, String key);
+typedef ProgressCadenceClear = void Function(int kind, String cacheKey);
 
 int? _minOf(List<int>? arr) {
   if (arr == null || arr.isEmpty) return null;
@@ -39,7 +39,7 @@ class ProgressCadence {
   // kind -> global everyMs multiset
   final Map<int, List<int>> _global = {};
   // kind -> key -> everyMs multiset
-  final Map<int, Map<String, List<int>>> _perKey = {};
+  final Map<int, Map<String, List<int>>> _perCacheKey = {};
   // kind -> (key|"*") -> last value pushed to native (diff suppression)
   final Map<int, Map<String, int>> _lastPushed = {};
 
@@ -47,9 +47,9 @@ class ProgressCadence {
   /// registers a global (keyless) floor. No-op (inert disposer) for a
   /// non-positive [everyMs]. The returned disposer removes exactly this request
   /// and relaxes the producer if it was the finest.
-  void Function() register(int kind, String? key, int everyMs) {
+  void Function() register(int kind, String? cacheKey, int everyMs) {
     if (everyMs <= 0) return () {};
-    final arr = key == null ? _globalBucket(kind) : _perKeyBucket(kind, key);
+    final arr = cacheKey == null ? _globalBucket(kind) : _perCacheKeyBucket(kind, cacheKey);
     arr.add(everyMs);
     _recompute(kind);
     var disposed = false;
@@ -57,15 +57,15 @@ class ProgressCadence {
       if (disposed) return;
       disposed = true;
       arr.remove(everyMs);
-      if (key != null && arr.isEmpty) _perKey[kind]?.remove(key);
+      if (cacheKey != null && arr.isEmpty) _perCacheKey[kind]?.remove(cacheKey);
       _recompute(kind);
     };
   }
 
   List<int> _globalBucket(int kind) => _global.putIfAbsent(kind, () => <int>[]);
 
-  List<int> _perKeyBucket(int kind, String key) =>
-      _perKey.putIfAbsent(kind, () => {}).putIfAbsent(key, () => <int>[]);
+  List<int> _perCacheKeyBucket(int kind, String cacheKey) =>
+      _perCacheKey.putIfAbsent(kind, () => {}).putIfAbsent(cacheKey, () => <int>[]);
 
   /// Recompute the desired per-key resolved intervals for [kind] and push only
   /// the diffs. A per-key interval is the min of that key's own subscribers and
@@ -75,33 +75,33 @@ class ProgressCadence {
     final globalMin = _minOf(_global[kind]);
     final desired = <String, int>{};
     if (globalMin != null) desired['*'] = globalMin;
-    final byKey = _perKey[kind];
-    if (byKey != null) {
-      byKey.forEach((key, arr) {
-        final keyMin = _minOf(arr);
-        if (keyMin == null && globalMin == null) return;
+    final byCacheKey = _perCacheKey[kind];
+    if (byCacheKey != null) {
+      byCacheKey.forEach((cacheKey, arr) {
+        final cacheKeyMin = _minOf(arr);
+        if (cacheKeyMin == null && globalMin == null) return;
         final int m;
         if (globalMin == null) {
-          m = keyMin!;
-        } else if (keyMin == null) {
+          m = cacheKeyMin!;
+        } else if (cacheKeyMin == null) {
           m = globalMin;
         } else {
-          m = globalMin < keyMin ? globalMin : keyMin;
+          m = globalMin < cacheKeyMin ? globalMin : cacheKeyMin;
         }
-        desired[key] = m;
+        desired[cacheKey] = m;
       });
     }
     final last = _lastPushed.putIfAbsent(kind, () => {});
-    desired.forEach((key, val) {
-      if (last[key] != val) {
-        _push(kind, key, val);
-        last[key] = val;
+    desired.forEach((cacheKey, val) {
+      if (last[cacheKey] != val) {
+        _push(kind, cacheKey, val);
+        last[cacheKey] = val;
       }
     });
-    for (final key in last.keys.toList()) {
-      if (!desired.containsKey(key)) {
-        _clear(kind, key);
-        last.remove(key);
+    for (final cacheKey in last.keys.toList()) {
+      if (!desired.containsKey(cacheKey)) {
+        _clear(kind, cacheKey);
+        last.remove(cacheKey);
       }
     }
   }

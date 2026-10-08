@@ -57,9 +57,9 @@ void main() {
       try {
         final url = '$_testServerBase/put/a';
         final data = Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8]);
-        final key = await cache.put(url, data);
+        final cacheKey = await cache.put(url, data);
 
-        final entry = await cache.getEntry(key);
+        final entry = await cache.getEntry(cacheKey);
         expect(entry, isNotNull,
             reason: 'put() should produce a retrievable CacheEntry');
         expect(entry!.complete, isTrue,
@@ -83,13 +83,13 @@ void main() {
       final cache = await makeCache();
       try {
         final data = Uint8List.fromList([10, 20, 30, 40]);
-        final key = await cache.put(
+        final cacheKey = await cache.put(
           null,
           data,
           options: const PutOptions(cacheKey: 'put-keyless'),
         );
 
-        final entry = await cache.getEntry(key);
+        final entry = await cache.getEntry(cacheKey);
         expect(entry, isNotNull);
         expect(entry!.complete, isTrue);
         expect(entry.totalSize, 4);
@@ -133,7 +133,7 @@ void main() {
       try {
         final url = '$_testServerBase/put/with-defaults';
         final data = Uint8List.fromList([1, 2, 3]);
-        final key = await cache.put(
+        final cacheKey = await cache.put(
           url,
           data,
           options: const PutOptions(
@@ -145,7 +145,7 @@ void main() {
           ),
         );
 
-        final entry = await cache.getEntry(key);
+        final entry = await cache.getEntry(cacheKey);
         expect(entry, isNotNull);
         final rd = entry!.requestDefaults;
         expect(rd.strategy, CacheStrategy.staleWhileRevalidate,
@@ -168,7 +168,7 @@ void main() {
       final cache = await makeCache();
       try {
         final data = Uint8List.fromList([99, 98, 97, 96, 95]);
-        final key = await cache.put(
+        final cacheKey = await cache.put(
           null,
           data,
           options: const PutOptions(cacheKey: 'put-then-get'),
@@ -191,7 +191,7 @@ void main() {
             reason: 'cache-only must never fall back to network');
         expect(r.sizeBytes, 5,
             reason: 'sizeBytes should match the put payload');
-        expect(r.key, key);
+        expect(r.cacheKey, cacheKey);
       } finally {
         await cache.dispose();
       }

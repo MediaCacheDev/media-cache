@@ -157,16 +157,16 @@ void main() {
     final result = await cache.get('$_testServerBase/image/b');
     expect(result, isNotNull);
     expect(
-      result!.key.startsWith('demo/'),
+      result!.cacheKey.startsWith('demo/'),
       isTrue,
       reason:
-          "expected key to start with 'demo/' but got '${result.key}'",
+          "expected key to start with 'demo/' but got '${result.cacheKey}'",
     );
     expect(
       await DemoPluginCounters.getCounter('cacheKeyWillResolve'),
       greaterThanOrEqualTo(1),
     );
-    expect(await cache.has(result.key), isTrue);
+    expect(await cache.has(result.cacheKey), isTrue);
   });
 
   // ── Eviction veto (cacheWillEvict) ──────────────────────────────────

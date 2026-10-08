@@ -11,14 +11,14 @@ class DownloadsScreen extends StatefulWidget {
 }
 
 class _DownloadTask {
-  final String key;
+  final String cacheKey;
   final String url;
   final String label;
   DownloadPriority priority;
   bool enqueued;
 
   _DownloadTask({
-    required this.key,
+    required this.cacheKey,
     required this.url,
     required this.label,
     this.priority = DownloadPriority.normal,
@@ -46,7 +46,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     super.initState();
     _tasks = [
       _DownloadTask(
-        key: 'dl-video',
+        cacheKey: 'dl-video',
         url: DemoConfig.videoUrl,
         label: 'Big Buck Bunny (video)',
         priority: DownloadPriority.high,
@@ -54,7 +54,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       ...List.generate(
         DemoConfig.imageUrls.length,
         (i) => _DownloadTask(
-          key: 'dl-img-$i',
+          cacheKey: 'dl-img-$i',
           url: DemoConfig.imageUrls[i],
           label: 'Image ${i + 1}',
         ),
@@ -70,10 +70,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
   void _onEvent(CacheEvent e) {
     if (e.type == EventType.downloadProgress) {
-      if (!mounted || e.key.isEmpty) return;
+      if (!mounted || e.cacheKey.isEmpty) return;
       setState(() {
-        _liveCached[e.key] = e.bytesReceived;
-        if (e.totalBytes > 0) _liveTotal[e.key] = e.totalBytes;
+        _liveCached[e.cacheKey] = e.bytesReceived;
+        if (e.totalBytes > 0) _liveTotal[e.cacheKey] = e.totalBytes;
       });
       return;
     }
@@ -81,8 +81,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     if (e.type == EventType.downloadCompleted ||
         e.type == EventType.downloadFailed ||
         e.type == EventType.downloadCancelled) {
-      _liveCached.remove(e.key);
-      _liveTotal.remove(e.key);
+      _liveCached.remove(e.cacheKey);
+      _liveTotal.remove(e.cacheKey);
     }
     _scheduleRefresh();
   }
@@ -114,15 +114,15 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     });
   }
 
-  CacheEntry? _entryForKey(String key) {
+  CacheEntry? _entryForKey(String cacheKey) {
     for (final e in _entries) {
-      if (e.key == key) return e;
+      if (e.cacheKey == cacheKey) return e;
     }
     return null;
   }
 
   Future<void> _enqueue(_DownloadTask task) async {
-    await widget.cache.enqueueDownload(task.key, task.url, priority: task.priority);
+    await widget.cache.enqueueDownload(task.cacheKey, task.url, priority: task.priority);
     setState(() => task.enqueued = true);
     _refresh();
   }
@@ -130,7 +130,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   Future<void> _enqueueAll() async {
     for (final task in _tasks) {
       if (!task.enqueued) {
-        await widget.cache.enqueueDownload(task.key, task.url,
+        await widget.cache.enqueueDownload(task.cacheKey, task.url,
             priority: task.priority);
         task.enqueued = true;
       }
@@ -139,7 +139,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   }
 
   Future<void> _cancel(_DownloadTask task) async {
-    await widget.cache.cancelDownload(task.key);
+    await widget.cache.cancelDownload(task.cacheKey);
     _refresh();
   }
 
@@ -289,12 +289,12 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           const SizedBox(height: 8),
 
           ..._tasks.map((task) {
-            final entry = _entryForKey(task.key);
+            final entry = _entryForKey(task.cacheKey);
             // Prefer the live overlay (patched from the downloadProgress
             // payload) over the last snapshot so the bar tracks in real time.
-            final liveCached = _liveCached[task.key];
+            final liveCached = _liveCached[task.cacheKey];
             final cachedBytes = liveCached ?? entry?.cachedBytes ?? 0;
-            final totalSize = _liveTotal[task.key] ?? entry?.totalSize ?? 0;
+            final totalSize = _liveTotal[task.cacheKey] ?? entry?.totalSize ?? 0;
             final progress = totalSize > 0 ? cachedBytes / totalSize : 0.0;
             final isComplete = entry?.complete ?? false;
             final hasEntry = entry != null || liveCached != null;
@@ -383,7 +383,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                           const SizedBox(width: 8),
                           OutlinedButton.icon(
                             onPressed: () async {
-                              await widget.cache.invalidate(task.key);
+                              await widget.cache.invalidate(task.cacheKey);
                               task.enqueued = false;
                               _refresh();
                             },

@@ -18,8 +18,8 @@ class _Recorder {
   final List<List<Object>> pushed = [];
   final List<List<Object>> cleared = [];
   late final ProgressCadence cadence = ProgressCadence(
-    (kind, key, intervalMs) => pushed.add([kind, key, intervalMs]),
-    (kind, key) => cleared.add([kind, key]),
+    (kind, cacheKey, intervalMs) => pushed.add([kind, cacheKey, intervalMs]),
+    (kind, cacheKey) => cleared.add([kind, cacheKey]),
   );
 }
 
@@ -129,8 +129,8 @@ void main() {
       () {
     final r = _Recorder();
     r.cadence.register(kindDownload, null, 200);
-    final offKey = r.cadence.register(kindDownload, 'a.mp4', 50);
-    offKey();
+    final offCacheKey = r.cadence.register(kindDownload, 'a.mp4', 50);
+    offCacheKey();
     expect(r.pushed, contains(equals([kindDownload, '*', 200])));
     expect(r.cleared, contains(equals([kindDownload, 'a.mp4'])));
   });

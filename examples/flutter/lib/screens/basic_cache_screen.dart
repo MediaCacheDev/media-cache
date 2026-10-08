@@ -89,7 +89,7 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
       final media = result;
       if (media == null) continue;
 
-      final hasCached = await widget.cache.has(media.key);
+      final hasCached = await widget.cache.has(media.cacheKey);
 
       setState(() {
         _results.add(_FetchResult(
@@ -112,8 +112,8 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
     });
 
     for (final url in DemoConfig.imageUrls) {
-      final key = Uri.parse(url).toString();
-      final hasCached = await widget.cache.has(key);
+      final cacheKey = Uri.parse(url).toString();
+      final hasCached = await widget.cache.has(cacheKey);
 
       setState(() {
         _results.add(_FetchResult(
@@ -297,7 +297,7 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
                           : cs.primary,
                     ),
                     title: Text(
-                      e.key,
+                      e.cacheKey,
                       style: tt.bodyMedium,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -322,7 +322,7 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
                     trailing: IconButton(
                       icon: const Icon(Icons.delete_outline, size: 20),
                       onPressed: () async {
-                        await widget.cache.invalidate(e.key);
+                        await widget.cache.invalidate(e.cacheKey);
                         _refreshStats();
                       },
                     ),

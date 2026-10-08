@@ -167,11 +167,11 @@ void main() {
 
     // All four must still be there - the engine MUST honour an empty
     // candidate list even when over budget.
-    for (final key in const ['a', 'b', 'c', 'd']) {
+    for (final cacheKey in const ['a', 'b', 'c', 'd']) {
       expect(
-        await cache.has(key),
+        await cache.has(cacheKey),
         isTrue,
-        reason: "expected key '$key' to survive (evict-none returned no "
+        reason: "expected key '$cacheKey' to survive (evict-none returned no "
             'candidates)',
       );
     }

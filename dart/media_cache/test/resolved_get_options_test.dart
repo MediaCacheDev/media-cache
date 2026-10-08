@@ -3,8 +3,8 @@ import 'package:media_cache/src/types.dart';
 
 void main() {
   group('resolvedGetOptions', () {
-    Future<SignedUrlResult> resolver(String key) async =>
-        SignedUrlResult(url: 'https://signed.example/$key');
+    Future<SignedUrlResult> resolver(String cacheKey) async =>
+        SignedUrlResult(url: 'https://signed.example/$cacheKey');
 
     const retry = RetryConfig();
     const timeouts = TransportTimeouts(connectMs: 1000, stallMs: 2000);

@@ -141,16 +141,16 @@ class _EventsScreenState extends State<EventsScreen> {
   }
 
   String _messageFor(CacheEvent e) {
-    final key = e.key.isEmpty
+    final cacheKey = e.cacheKey.isEmpty
         ? '-'
-        : (e.key.length > 40 ? '…${e.key.substring(e.key.length - 38)}' : e.key);
+        : (e.cacheKey.length > 40 ? '…${e.cacheKey.substring(e.cacheKey.length - 38)}' : e.cacheKey);
     if (e.type == EventType.downloadProgress || e.type == EventType.cacheProgress) {
       final total = e.totalBytes > 0 ? _formatBytes(e.totalBytes) : '?';
       final got = e.bytesReceived > 0 ? e.bytesReceived : e.sizeBytes;
-      return '$key · ${_formatBytes(got)}/$total (${e.percent.toStringAsFixed(0)}%)';
+      return '$cacheKey · ${_formatBytes(got)}/$total (${e.percent.toStringAsFixed(0)}%)';
     }
-    if (e.sizeBytes > 0) return '$key · ${_formatBytes(e.sizeBytes)}';
-    return key;
+    if (e.sizeBytes > 0) return '$cacheKey · ${_formatBytes(e.sizeBytes)}';
+    return cacheKey;
   }
 
   Future<void> _triggerFetches() async {

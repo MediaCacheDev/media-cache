@@ -85,25 +85,25 @@ void main() {
         (tester) async {
       final handle = cache.getLive(urlA());
       expect(handle, isA<Handle>());
-      // `key` is sync and stable from the moment the handle is
+      // `cacheKey` is sync and stable from the moment the handle is
       // created - used for per-key event filtering before the fetch
       // resolves.
-      expect(handle.key, isNotEmpty);
+      expect(handle.cacheKey, isNotEmpty);
       final entry = await handle.asFuture;
       expect(entry, isNotNull);
       // The resolved entry's key matches the synchronous key.
-      expect(entry!.key, equals(handle.key));
+      expect(entry!.cacheKey, equals(handle.cacheKey));
       handle.dispose();
     });
 
     testWidgets('cache.getHandle is an alias for cache.getLive',
         (tester) async {
-      // Pin the alias contract: same `key` for the same input,
+      // Pin the alias contract: same `cacheKey` for the same input,
       // independent of which entry point you call. Keeps the
       // configurator's "you can call either" promise honest.
       final h1 = cache.getLive(urlA());
       final h2 = cache.getHandle(urlA());
-      expect(h1.key, equals(h2.key));
+      expect(h1.cacheKey, equals(h2.cacheKey));
       h1.dispose();
       h2.dispose();
     });
@@ -130,7 +130,7 @@ void main() {
       // payload carries `bytesReceived` / `totalBytes` (added
       // 2026-05-05 across iOS, Android, web - see TEST_MATRIX §15c).
       for (final e in events) {
-        expect(e.key, equals(handle.key));
+        expect(e.cacheKey, equals(handle.cacheKey));
         expect(e.type, equals(EventType.downloadProgress));
       }
       // If we got at least one event, at least one of them should
@@ -157,8 +157,8 @@ void main() {
 
       expect(entry, isNotNull);
       expect(completedEvent.type, equals(EventType.downloadCompleted));
-      expect(completedEvent.key, equals(handle.key));
-      expect(completedEvent.key, equals(entry!.key));
+      expect(completedEvent.cacheKey, equals(handle.cacheKey));
+      expect(completedEvent.cacheKey, equals(entry!.cacheKey));
 
       handle.dispose();
     });
@@ -187,12 +187,12 @@ void main() {
       // either listener sees a foreign key, the per-key filter has
       // regressed.
       expect(
-        eventsA.every((e) => e.key == hA.key),
+        eventsA.every((e) => e.cacheKey == hA.cacheKey),
         isTrue,
         reason: 'handle A leaked events for other keys',
       );
       expect(
-        eventsC.every((e) => e.key == hC.key),
+        eventsC.every((e) => e.cacheKey == hC.cacheKey),
         isTrue,
         reason: 'handle C leaked events for other keys',
       );

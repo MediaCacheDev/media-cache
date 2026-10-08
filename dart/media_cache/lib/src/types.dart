@@ -878,7 +878,7 @@ class SignedUrlResult {
   const SignedUrlResult({required this.url, this.expiresAt = 0});
 }
 
-typedef SignedUrlResolver = Future<SignedUrlResult> Function(String key);
+typedef SignedUrlResolver = Future<SignedUrlResult> Function(String cacheKey);
 
 class CacheConfig {
   /// Absolute filesystem path for the cache root.
@@ -1722,7 +1722,7 @@ class CachedMedia {
   final String _src;
   final bool fromCache;
   final int sizeBytes;
-  final String key;
+  final String cacheKey;
   final String? error;
   final Uint8List? _body;
   final Future<Uint8List?> Function()? _readStored;
@@ -1732,7 +1732,7 @@ class CachedMedia {
     required String src,
     required this.fromCache,
     required this.sizeBytes,
-    required this.key,
+    required this.cacheKey,
     this.error,
     Uint8List? body,
     Future<Uint8List?> Function()? readStored,
@@ -1781,7 +1781,7 @@ class CacheStats {
 /// Swift / Kotlin bindings. Surfaces from `listChunks`, `listAll`,
 /// `getEntry`, and the SWR revalidation events.
 class CacheEntry {
-  final String key;
+  final String cacheKey;
   final String url;
   final int totalSize;
   final int cachedBytes;
@@ -1814,7 +1814,7 @@ class CacheEntry {
   final RequestDefaults requestDefaults;
 
   const CacheEntry({
-    required this.key,
+    required this.cacheKey,
     required this.url,
     required this.totalSize,
     required this.cachedBytes,
@@ -1909,7 +1909,7 @@ class SyncResult {
 
 class CacheEvent {
   final EventType type;
-  final String key;
+  final String cacheKey;
   final int sizeBytes;
   final double percent;
 
@@ -1951,7 +1951,7 @@ class CacheEvent {
 
   const CacheEvent({
     required this.type,
-    required this.key,
+    required this.cacheKey,
     required this.sizeBytes,
     required this.percent,
     this.bytesReceived = 0,
@@ -2319,7 +2319,7 @@ class BitrateWire {
 /// cached byte [ranges] plus totals, mirroring the web `cacheProgress` event so
 /// a buffer bar can be driven identically across platforms.
 class CacheProgress {
-  final String key;
+  final String cacheKey;
   final int cachedBytes;
   final int totalSize;
 
@@ -2328,7 +2328,7 @@ class CacheProgress {
   final List<ByteRange> ranges;
 
   const CacheProgress({
-    required this.key,
+    required this.cacheKey,
     required this.cachedBytes,
     required this.totalSize,
     required this.percent,

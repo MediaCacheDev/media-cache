@@ -246,7 +246,7 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
                         color: _lastResult!.fromCache
                             ? Colors.greenAccent
                             : Colors.orangeAccent),
-                    _ResultRow(label: 'Key', value: _lastResult!.key),
+                    _ResultRow(label: 'Key', value: _lastResult!.cacheKey),
                     _ResultRow(
                         label: 'Size',
                         value: _formatBytes(_lastResult!.sizeBytes)),

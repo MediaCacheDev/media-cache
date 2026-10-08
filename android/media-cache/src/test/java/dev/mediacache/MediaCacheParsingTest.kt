@@ -20,7 +20,7 @@ class MediaCacheParsingTest {
             put("src", "/cache/file.jpg")
             put("fromCache", true)
             put("sizeBytes", 12345L)
-            put("key", "https://cdn.example.com/file.jpg")
+            put("cacheKey", "https://cdn.example.com/file.jpg")
         }
 
         val result = parseGetResult(json.toString())
@@ -38,7 +38,7 @@ class MediaCacheParsingTest {
             put("src", "")
             put("fromCache", false)
             put("sizeBytes", 0)
-            put("key", "")
+            put("cacheKey", "")
         }
 
         val result = parseGetResult(json.toString())
@@ -122,7 +122,7 @@ class MediaCacheParsingTest {
     @Test
     fun `CacheEntry parsed with all fields`() {
         val json = JSONObject().apply {
-            put("key", "https://cdn.example.com/video.mp4")
+            put("cacheKey", "https://cdn.example.com/video.mp4")
             put("url", "https://cdn.example.com/video.mp4")
             put("totalSize", 5000000L)
             put("cachedBytes", 2500000L)
@@ -154,7 +154,7 @@ class MediaCacheParsingTest {
     @Test
     fun `CacheEntry with missing tags defaults to empty list`() {
         val json = JSONObject().apply {
-            put("key", "k")
+            put("cacheKey", "k")
             put("url", "u")
         }
 
@@ -190,8 +190,8 @@ class MediaCacheParsingTest {
     @Test
     fun `listAll parses JSON array of entries`() {
         val arr = JSONArray().apply {
-            put(JSONObject().apply { put("key", "a"); put("url", "ua") })
-            put(JSONObject().apply { put("key", "b"); put("url", "ub") })
+            put(JSONObject().apply { put("cacheKey", "a"); put("url", "ua") })
+            put(JSONObject().apply { put("cacheKey", "b"); put("url", "ub") })
         }
 
         val entries = parseEntryList(arr.toString())
@@ -373,7 +373,7 @@ class MediaCacheParsingTest {
         val fromCache = json.optBoolean("fromCache", false)
         val sizeBytes = json.optLong("sizeBytes", 0)
         if (src.isEmpty() && !fromCache && sizeBytes == 0L) return null
-        return CachedMedia(src, fromCache, sizeBytes, json.optString("key", ""))
+        return CachedMedia(src, fromCache, sizeBytes, json.optString("cacheKey", ""))
     }
 
     private fun parseStats(json: JSONObject) = CacheStats(
@@ -410,7 +410,7 @@ class MediaCacheParsingTest {
             (0 until tagsArr.length()).map { tagsArr.getString(it) }
         } else emptyList()
         return CacheEntry(
-            cacheKey = obj.optString("key", ""),
+            cacheKey = obj.optString("cacheKey", ""),
             url = obj.optString("url", ""),
             totalSize = obj.optLong("totalSize", -1),
             cachedBytes = obj.optLong("cachedBytes", 0),

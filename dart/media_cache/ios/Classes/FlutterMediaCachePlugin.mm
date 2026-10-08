@@ -253,7 +253,7 @@ static inline NSData* nsDataArg(NSDictionary *args, NSString *key) {
 
 static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const mediacache::CacheEntry& e) {
     NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithDictionary:@{
-        @"key":            [NSString stringWithUTF8String:e.cacheKey.c_str()],
+        @"cacheKey":       [NSString stringWithUTF8String:e.cacheKey.c_str()],
         @"url":            [NSString stringWithUTF8String:e.url.c_str()],
         @"totalSize":      @(e.totalSize),
         @"cachedBytes":    @(e.cachedBytes),
@@ -379,40 +379,40 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"putFromPath"])             { [self handlePutFromPath:args result:result]; }
         else if ([m isEqualToString:@"has"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
-            result(@(cache->has(std::string([strArg(args, @"key") UTF8String]))));
+            result(@(cache->has(std::string([strArg(args, @"cacheKey") UTF8String]))));
         }
         else if ([m isEqualToString:@"invalidate"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
-            cache->invalidate(std::string([strArg(args, @"key") UTF8String]));
+            cache->invalidate(std::string([strArg(args, @"cacheKey") UTF8String]));
             result(nil);
         }
         else if ([m isEqualToString:@"pin"]) {
-            NSString *key = args[@"key"];
-            if (!key) {
-                result([FlutterError errorWithCode:@"ARG" message:@"key required" details:nil]);
+            NSString *cacheKey = args[@"cacheKey"];
+            if (!cacheKey) {
+                result([FlutterError errorWithCode:@"ARG" message:@"cacheKey required" details:nil]);
                 return;
             }
-            toCache(llArg(args, @"cachePtr"))->pin(std::string(key.UTF8String));
+            toCache(llArg(args, @"cachePtr"))->pin(std::string(cacheKey.UTF8String));
             result(nil);
         }
         else if ([m isEqualToString:@"unpin"]) {
-            NSString *key = args[@"key"];
-            if (!key) {
-                result([FlutterError errorWithCode:@"ARG" message:@"key required" details:nil]);
+            NSString *cacheKey = args[@"cacheKey"];
+            if (!cacheKey) {
+                result([FlutterError errorWithCode:@"ARG" message:@"cacheKey required" details:nil]);
                 return;
             }
-            toCache(llArg(args, @"cachePtr"))->unpin(std::string(key.UTF8String));
+            toCache(llArg(args, @"cachePtr"))->unpin(std::string(cacheKey.UTF8String));
             result(nil);
         }
         else if ([m isEqualToString:@"setVideoEvictionMode"]) {
-            NSString *key = args[@"key"];
+            NSString *cacheKey = args[@"cacheKey"];
             auto mode = videoShapeFromWire(args[@"mode"]);
-            if (!key || !mode) {
-                result([FlutterError errorWithCode:@"ARG" message:@"key + mode required" details:nil]);
+            if (!cacheKey || !mode) {
+                result([FlutterError errorWithCode:@"ARG" message:@"cacheKey + mode required" details:nil]);
                 return;
             }
             result(@(toCache(llArg(args, @"cachePtr"))->setVideoEvictionMode(
-                std::string(key.UTF8String), *mode)));
+                std::string(cacheKey.UTF8String), *mode)));
         }
         else if ([m isEqualToString:@"markActive"]) {
             toCache(llArg(args, @"cachePtr"))->markActive();
@@ -444,13 +444,13 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             result(@(toCache(llArg(args, @"cachePtr"))->runBackgroundSweep()));
         }
         else if ([m isEqualToString:@"listChunks"]) {
-            NSString *key = args[@"key"];
+            NSString *cacheKey = args[@"cacheKey"];
             auto* cache = toCache(llArg(args, @"cachePtr"));
-            auto chunks = cache->listChunks(std::string(key.UTF8String));
+            auto chunks = cache->listChunks(std::string(cacheKey.UTF8String));
             NSMutableArray *arr = [NSMutableArray arrayWithCapacity:chunks.size()];
             for (const auto& e : chunks) {
                 NSMutableDictionary *dict = [NSMutableDictionary dictionary];
-                dict[@"key"] = [NSString stringWithUTF8String:e.cacheKey.c_str()];
+                dict[@"cacheKey"] = [NSString stringWithUTF8String:e.cacheKey.c_str()];
                 dict[@"url"] = [NSString stringWithUTF8String:e.url.c_str()];
                 dict[@"totalSize"] = @(e.totalSize);
                 dict[@"cachedBytes"] = @(e.cachedBytes);
@@ -470,8 +470,8 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             std::vector<std::string> keys;
             id raw = args[@"keys"];
             if ([raw isKindOfClass:[NSArray class]]) {
-                for (NSString *key in (NSArray *)raw) {
-                    if ([key isKindOfClass:[NSString class]]) keys.emplace_back(key.UTF8String);
+                for (NSString *cacheKey in (NSArray *)raw) {
+                    if ([cacheKey isKindOfClass:[NSString class]]) keys.emplace_back(cacheKey.UTF8String);
                 }
             }
             result(@(cache->invalidateMany(keys)));
@@ -493,13 +493,13 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"entryCount"]) {
             result(@((int)toCache(llArg(args, @"cachePtr"))->listAll().size()));
         }
-        // Negative cache (docs/negative-caching-design.md). `urlOrKey` takes
+        // Negative cache (docs/negative-caching-design.md). `urlOrCacheKey` takes
         // either form - the core normalises before lookup.
         else if ([m isEqualToString:@"getFailure"])              { [self handleGetFailure:args result:result]; }
         else if ([m isEqualToString:@"clearFailure"]) {
-            NSString *urlOrKey = args[@"urlOrKey"];
-            if (!urlOrKey) { result([FlutterError errorWithCode:@"ARG" message:@"urlOrKey required" details:nil]); return; }
-            result(@(toCache(llArg(args, @"cachePtr"))->clearFailure(std::string(urlOrKey.UTF8String))));
+            NSString *urlOrCacheKey = args[@"urlOrCacheKey"];
+            if (!urlOrCacheKey) { result([FlutterError errorWithCode:@"ARG" message:@"urlOrCacheKey required" details:nil]); return; }
+            result(@(toCache(llArg(args, @"cachePtr"))->clearFailure(std::string(urlOrCacheKey.UTF8String))));
         }
         else if ([m isEqualToString:@"clearFailures"]) {
             result(@(toCache(llArg(args, @"cachePtr"))->clearFailures()));
@@ -507,9 +507,9 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"listAll"])                 { [self handleListAll:args result:result]; }
         else if ([m isEqualToString:@"getEntry"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
-            NSString *key = args[@"key"];
-            if (!key) { result([FlutterError errorWithCode:@"ARG" message:@"key required" details:nil]); return; }
-            auto opt = cache->getMetadata(std::string(key.UTF8String));
+            NSString *cacheKey = args[@"cacheKey"];
+            if (!cacheKey) { result([FlutterError errorWithCode:@"ARG" message:@"cacheKey required" details:nil]); return; }
+            auto opt = cache->getMetadata(std::string(cacheKey.UTF8String));
             if (!opt.has_value()) { result(nil); return; }
             result(toJSON(entryToDictWithChunks(cache, *opt)));
         }
@@ -517,7 +517,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"enqueueDownload"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             mediacache::DownloadRequest req;
-            req.cacheKey = [strArg(args, @"key") UTF8String];
+            req.cacheKey = [strArg(args, @"cacheKey") UTF8String];
             req.url = [strArg(args, @"url") UTF8String];
             req.fromBytes = llArg(args, @"fromBytes");
             req.toBytes = llArg(args, @"toBytes");
@@ -527,43 +527,43 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
         // `requestId` present ⇒ one caller withdrawing (a handle's `cancel()`),
         // which stops the download only if nobody else is waiting on it. Absent
-        // or 0 ⇒ the unconditional `cancelDownload(key)`.
+        // or 0 ⇒ the unconditional `cancelDownload(cacheKey)`.
         else if ([m isEqualToString:@"cancelDownload"]) {
             auto *cache = toCache(llArg(args, @"cachePtr"));
-            std::string key = std::string([strArg(args, @"key") UTF8String]);
+            std::string cacheKey = std::string([strArg(args, @"cacheKey") UTF8String]);
             id ridVal = args[@"requestId"];
             uint64_t requestId = (ridVal && ridVal != [NSNull null])
                 ? static_cast<uint64_t>([ridVal unsignedLongLongValue]) : 0;
             if (requestId != 0) {
-                cache->cancelDownload(key, requestId);
+                cache->cancelDownload(cacheKey, requestId);
             } else {
-                cache->cancelDownload(key);
+                cache->cancelDownload(cacheKey);
             }
             result(nil);
         }
         else if ([m isEqualToString:@"setPriority"]) {
             // Reprioritise an in-flight download. Args:
             //   cachePtr - Long
-            //   key      - String
+            //   cacheKey - String
             //   priority - Int (high=0, normal=1, low=2, background=3)
             // No-op when the key has no in-flight download (engine-side guard).
             toCache(llArg(args, @"cachePtr"))->setPriority(
-                std::string([strArg(args, @"key") UTF8String]),
+                std::string([strArg(args, @"cacheKey") UTF8String]),
                 static_cast<mediacache::DownloadPriority>(intArg(args, @"priority", 1)));
             result(nil);
         }
         else if ([m isEqualToString:@"setProgressCadence"]) {
             // Subscription-driven producer cadence (design §10). The Dart
             // aggregator computed the finest everyMs across live subscribers
-            // of (kind, key); forward the resolved value to the C++ coalescer.
-            // kind: 0=downloadProgress, 1=cacheProgress; key = cache key or
+            // of (kind, cacheKey); forward the resolved value to the C++ coalescer.
+            // kind: 0=downloadProgress, 1=cacheProgress; cacheKey = cache key or
             // "*"; a negative interval/minBytes inherits the configured default.
             auto kind = (intArg(args, @"kind", 0) == 1)
                             ? mediacache::MediaCache::ProgressKind::Cache
                             : mediacache::MediaCache::ProgressKind::Download;
             toCache(llArg(args, @"cachePtr"))->setProgressCadence(
                 kind,
-                std::string([strArg(args, @"key") UTF8String]),
+                std::string([strArg(args, @"cacheKey") UTF8String]),
                 intArg(args, @"intervalMs", -1),
                 (int64_t)llArg(args, @"minBytes"));
             result(nil);
@@ -573,7 +573,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                             ? mediacache::MediaCache::ProgressKind::Cache
                             : mediacache::MediaCache::ProgressKind::Download;
             toCache(llArg(args, @"cachePtr"))->clearProgressCadence(
-                kind, std::string([strArg(args, @"key") UTF8String]));
+                kind, std::string([strArg(args, @"cacheKey") UTF8String]));
             result(nil);
         }
         else if ([m isEqualToString:@"resolveCacheKey"]) {
@@ -602,7 +602,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             sc.downloadMode = static_cast<mediacache::DownloadMode>(intArg(args, @"downloadMode", 0));
             sc.cacheStrategy = [strArg(args, @"cacheStrategy") UTF8String];
             auto session = cache->createStreamingSession(
-                std::string([strArg(args, @"key") UTF8String]),
+                std::string([strArg(args, @"cacheKey") UTF8String]),
                 std::string([strArg(args, @"url") UTF8String]), sc);
             auto* ptr = new std::shared_ptr<mediacache::StreamingSession>(session);
             result(@((long long)(intptr_t)ptr));
@@ -623,7 +623,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 opts.ttl = (ttlVal && ttlVal != [NSNull null]) ? [ttlVal longLongValue] : -1;
             }
             opts.ignoreServerHeaders = intArg(args, @"ignoreServerHeaders", 0) != 0;
-            id ckVal = args[@"cacheKey"];
+            id ckVal = args[@"optionsCacheKey"];
             if (ckVal && ckVal != [NSNull null]) opts.cacheKey = [ckVal UTF8String];
             NSArray *tags = args[@"tags"];
             if ([tags isKindOfClass:[NSArray class]]) {
@@ -678,7 +678,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             }
 
             auto session = cache->createStreamingSession(
-                std::string([strArg(args, @"key") UTF8String]),
+                std::string([strArg(args, @"cacheKey") UTF8String]),
                 std::string([strArg(args, @"url") UTF8String]), sc);
             auto* ptr = new std::shared_ptr<mediacache::StreamingSession>(session);
             result(@((long long)(intptr_t)ptr));
@@ -697,7 +697,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 opts.ttl = (ttlVal && ttlVal != [NSNull null]) ? [ttlVal longLongValue] : -1;
             }
             opts.ignoreServerHeaders = intArg(args, @"ignoreServerHeaders", 0) != 0;
-            id ckVal = args[@"cacheKey"];
+            id ckVal = args[@"optionsCacheKey"];
             if (ckVal && ckVal != [NSNull null]) opts.cacheKey = [ckVal UTF8String];
             NSArray *tags = args[@"tags"];
             if ([tags isKindOfClass:[NSArray class]]) {
@@ -781,7 +781,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             }
 
             cache->prefetchStream(
-                std::string([strArg(args, @"key") UTF8String]),
+                std::string([strArg(args, @"cacheKey") UTF8String]),
                 std::string([strArg(args, @"url") UTF8String]),
                 bytes, seconds, sc, variantPreference, maxBitrate);
             result(nil);
@@ -813,7 +813,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
         else if ([m isEqualToString:@"getTotalSize"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
-            result(@(cache->getTotalSize(std::string([strArg(args, @"key") UTF8String]))));
+            result(@(cache->getTotalSize(std::string([strArg(args, @"cacheKey") UTF8String]))));
         }
         else if ([m isEqualToString:@"getBufferedRanges"])       { [self handleGetBufferedRanges:args result:result]; }
         else if ([m isEqualToString:@"onEvent"])                 { [self handleOnEvent:args result:result]; }
@@ -835,7 +835,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             auto* cache = toCache(llArg(args, @"cachePtr"));
             NSData *bytes = nsDataArg(args, @"data");
             cache->compositeStore().writeMember(
-                std::string(strArg(args, @"parentKey").UTF8String),
+                std::string(strArg(args, @"parentCacheKey").UTF8String),
                 std::string(strArg(args, @"memberId").UTF8String),
                 static_cast<const uint8_t*>(bytes.bytes),
                 static_cast<size_t>(bytes.length),
@@ -845,7 +845,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"compositeReadMember"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             auto b = cache->compositeStore().readMember(
-                std::string(strArg(args, @"parentKey").UTF8String),
+                std::string(strArg(args, @"parentCacheKey").UTF8String),
                 std::string(strArg(args, @"memberId").UTF8String));
             if (!b) { result(nil); }
             else {
@@ -856,13 +856,13 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"compositeHasMember"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             result(@(cache->compositeStore().hasMember(
-                std::string(strArg(args, @"parentKey").UTF8String),
+                std::string(strArg(args, @"parentCacheKey").UTF8String),
                 std::string(strArg(args, @"memberId").UTF8String))));
         }
         else if ([m isEqualToString:@"compositeListMembers"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             auto members = cache->compositeStore().listMembers(
-                std::string(strArg(args, @"parentKey").UTF8String));
+                std::string(strArg(args, @"parentCacheKey").UTF8String));
             NSMutableArray *arr = [NSMutableArray arrayWithCapacity:members.size()];
             for (const auto& mem : members) {
                 [arr addObject:@{
@@ -877,7 +877,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"compositeEvictMember"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             cache->compositeStore().evictMember(
-                std::string(strArg(args, @"parentKey").UTF8String),
+                std::string(strArg(args, @"parentCacheKey").UTF8String),
                 std::string(strArg(args, @"memberId").UTF8String));
             result(nil);
         }
@@ -888,7 +888,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             NSData *bytes = nsDataArg(args, @"data");
             int64_t offset = llArg(args, @"offset");
             if (bytes.length > 0 && offset >= 0) {
-                std::string k = strArg(args, @"key").UTF8String;
+                std::string k = strArg(args, @"cacheKey").UTF8String;
                 cache->rangeStore().writeRange(k, offset,
                     static_cast<const uint8_t*>(bytes.bytes),
                     static_cast<size_t>(bytes.length));
@@ -903,7 +903,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             if (offset < 0 || length <= 0) { result(nil); }
             else {
                 auto b = cache->rangeStore().readRange(
-                    std::string(strArg(args, @"key").UTF8String), offset, offset + length);
+                    std::string(strArg(args, @"cacheKey").UTF8String), offset, offset + length);
                 if (!b) { result(nil); }
                 else {
                     result([FlutterStandardTypedData typedDataWithBytes:
@@ -914,7 +914,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"compositeGetRanges"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             auto ranges = cache->getBufferedRanges(
-                std::string(strArg(args, @"key").UTF8String));
+                std::string(strArg(args, @"cacheKey").UTF8String));
             NSMutableArray *arr = [NSMutableArray arrayWithCapacity:ranges.size() * 2];
             for (const auto& r : ranges) { [arr addObject:@(r.fromBytes)]; [arr addObject:@(r.toBytes)]; }
             result(arr);
@@ -924,7 +924,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             int64_t offset = llArg(args, @"offset");
             int64_t length = llArg(args, @"length");
             if (offset >= 0 && length > 0) {
-                std::string k = strArg(args, @"key").UTF8String;
+                std::string k = strArg(args, @"cacheKey").UTF8String;
                 cache->rangeStore().deleteRange(k, offset, offset + length);
                 cache->rangeStore().persistIndex(k);
             }
@@ -1022,7 +1022,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 boolArg(args, @"isManifest", NO));
             result(nil);
         }
-        else if ([m isEqualToString:@"videoMemberParentKey"]) {
+        else if ([m isEqualToString:@"videoMemberParentCacheKey"]) {
             result([NSString stringWithUTF8String:
                 (*toVms(llArg(args, @"storePtr")))->parentCacheKey().c_str()]);
         }
@@ -1472,7 +1472,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 @"src":       [NSString stringWithUTF8String:r.uri.c_str()],
                 @"fromCache": @(r.fromCache),
                 @"sizeBytes": @(r.sizeBytes),
-                @"key":       [NSString stringWithUTF8String:r.cacheKey.c_str()],
+                @"cacheKey":       [NSString stringWithUTF8String:r.cacheKey.c_str()],
                 @"error":     r.error.empty() ? (id)[NSNull null] : [NSString stringWithUTF8String:r.error.c_str()],
             };
             // `{json, body}`: a network-only body crosses as a Uint8List
@@ -1618,18 +1618,18 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
     // serialising on Flutter's main thread.
     [self.getLane addOperationWithBlock:^{
         @try {
-            std::string key = cache->put(
+            std::string resolvedCacheKey = cache->put(
                 urlCxx,
                 static_cast<const uint8_t*>(bytes.bytes),
                 static_cast<size_t>(bytes.length),
                 opts);
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (key.empty()) {
+                if (resolvedCacheKey.empty()) {
                     result([FlutterError errorWithCode:@"PUT_FAILED"
                                                message:@"put() returned empty key"
                                                details:nil]);
                 } else {
-                    result([NSString stringWithUTF8String:key.c_str()]);
+                    result([NSString stringWithUTF8String:resolvedCacheKey.c_str()]);
                 }
             });
         } @catch (NSException *ex) {
@@ -1676,15 +1676,15 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
 
     [self.getLane addOperationWithBlock:^{
         @try {
-            std::string key = cache->putFromPath(urlCxx, srcCxx, opts, move ? true : false);
+            std::string resolvedCacheKey = cache->putFromPath(urlCxx, srcCxx, opts, move ? true : false);
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (key.empty()) {
+                if (resolvedCacheKey.empty()) {
                     result([FlutterError errorWithCode:@"PUT_FAILED"
                                                message:@"putFromPath() failed (source missing/unreadable, "
                                                        "inside cache tree, or write error)"
                                                details:nil]);
                 } else {
-                    result([NSString stringWithUTF8String:key.c_str()]);
+                    result([NSString stringWithUTF8String:resolvedCacheKey.c_str()]);
                 }
             });
         } @catch (NSException *ex) {
@@ -1736,13 +1736,13 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
 // Keys match `FailureRecord.fromJson` on the Dart side and the same
 // serialisation in `MCNativeCache.failureJSONFor:`.
 - (void)handleGetFailure:(NSDictionary *)args result:(FlutterResult)result {
-    NSString *urlOrKey = args[@"urlOrKey"];
-    if (!urlOrKey) {
-        result([FlutterError errorWithCode:@"ARG" message:@"urlOrKey required" details:nil]);
+    NSString *urlOrCacheKey = args[@"urlOrCacheKey"];
+    if (!urlOrCacheKey) {
+        result([FlutterError errorWithCode:@"ARG" message:@"urlOrCacheKey required" details:nil]);
         return;
     }
     auto record = toCache(llArg(args, @"cachePtr"))
-                      ->getFailure(std::string(urlOrKey.UTF8String));
+                      ->getFailure(std::string(urlOrCacheKey.UTF8String));
     if (!record) { result(nil); return; }
     result(toJSON(@{
         @"status":         @(record->status),
@@ -1789,7 +1789,7 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
 
 - (void)handleReadBlocking:(NSDictionary *)args result:(FlutterResult)result {
     auto* cache = toCache(llArg(args, @"cachePtr"));
-    NSString *key    = strArg(args, @"key");
+    NSString *cacheKey    = strArg(args, @"cacheKey");
     int64_t offset   = llArg(args, @"offset");
     int length       = intArg(args, @"length", 0);
 
@@ -1800,7 +1800,7 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
 
     uint8_t *buf = (uint8_t*)malloc((size_t)length);
     int bytesRead = cache->readBlockingInto(
-        std::string(key.UTF8String), offset, offset + length, buf, (size_t)length);
+        std::string(cacheKey.UTF8String), offset, offset + length, buf, (size_t)length);
     if (bytesRead > 0) {
         NSData *data = [NSData dataWithBytes:buf length:(NSUInteger)bytesRead];
         free(buf);
@@ -1838,8 +1838,8 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
 
 - (void)handleGetBufferedRanges:(NSDictionary *)args result:(FlutterResult)result {
     auto* cache = toCache(llArg(args, @"cachePtr"));
-    NSString *key = strArg(args, @"key");
-    auto ranges = cache->getBufferedRanges(std::string(key.UTF8String));
+    NSString *cacheKey = strArg(args, @"cacheKey");
+    auto ranges = cache->getBufferedRanges(std::string(cacheKey.UTF8String));
     NSMutableArray *arr = [NSMutableArray arrayWithCapacity:ranges.size() * 2];
     for (const auto& r : ranges) {
         [arr addObject:@(r.fromBytes)];
@@ -1872,7 +1872,7 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
             NSMutableDictionary *evt = [@{
                 @"cachePtr":      @(capturedCachePtr),
                 @"type":          @(static_cast<int>(event.type)),
-                @"key":           k,
+                @"cacheKey":           k,
                 @"sizeBytes":     @(event.sizeBytes),
                 @"percent":       @(event.percent),
                 // `bytesReceived` / `totalBytes` are populated for
