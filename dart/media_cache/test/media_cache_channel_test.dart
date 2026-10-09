@@ -569,6 +569,91 @@ void main() {
       expect(log[0].arguments['tag'], 'video');
     });
 
+    test('invalidation is hard unless soft is asked for', () async {
+      await initWithDefaults();
+      await cache.invalidate('key1');
+      await cache.invalidate('key1', mode: InvalidationMode.soft);
+      await cache.invalidateMany(['key1'], mode: InvalidationMode.soft);
+      await cache.invalidateByTag('video', mode: InvalidationMode.soft);
+      expect(log.map((c) => c.arguments['soft']), [false, true, true, true]);
+    });
+
+    test('revalidate sends the key and force, then reads the entry back', () async {
+      await initWithDefaults();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+        const MethodChannel('media_cache'),
+        (MethodCall call) async {
+          log.add(call);
+          if (call.method == 'revalidate') {
+            return jsonEncode({
+              'status': 'not-modified',
+              'cacheKey': 'key1',
+              'sizeBytes': 3,
+              'uri': '/c/key1',
+            });
+          }
+          return null;
+        },
+      );
+
+      final r = await cache.revalidate('key1', force: true);
+
+      expect(r.status, RevalidateStatus.notModified);
+      expect(r.cacheKey, 'key1');
+      expect(r.error, isNull);
+      expect(log[0].method, 'revalidate');
+      expect(log[0].arguments['cacheKey'], 'key1');
+      expect(log[0].arguments['force'], true);
+      expect(log[1].method, 'getEntry');
+    });
+
+    test('a failed revalidate carries its code and skips the entry read', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({
+        'status': 'failed',
+        'cacheKey': 'gone',
+        'sizeBytes': 0,
+        'uri': '',
+        'error': 'no cached entry for this key',
+        'errorCode': 'ENTRY_NOT_FOUND',
+      });
+
+      final r = await cache.revalidate('gone');
+
+      expect(r.status, RevalidateStatus.failed);
+      expect(r.errorCode, 'ENTRY_NOT_FOUND');
+      expect(r.error, 'no cached entry for this key');
+      expect(r.entry, isNull);
+      expect(log.single.arguments['force'], false);
+    });
+
+    test('an unsupported revalidate carries its reason', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({
+        'status': 'unsupported',
+        'cacheKey': 'clip',
+        'sizeBytes': 0,
+        'uri': '',
+        'reason': 'video',
+      });
+
+      final r = await cache.revalidate('clip');
+
+      expect(r.status, RevalidateStatus.unsupported);
+      expect(r.reason, 'video');
+      expect(log, hasLength(1));
+    });
+
+    test('revalidate status wire names round-trip', () {
+      for (final s in RevalidateStatus.values) {
+        expect(RevalidateStatus.fromWireName(s.wireName), s);
+        expect(RevalidateStatus.fromNative(s.index), s);
+      }
+      expect(RevalidateStatus.fromWireName('bogus'), RevalidateStatus.failed);
+      expect(RevalidateStatus.fromNative(99), RevalidateStatus.failed);
+    });
+
     test('clear sends deleteAll', () async {
       await initWithDefaults();
       await cache.clear();

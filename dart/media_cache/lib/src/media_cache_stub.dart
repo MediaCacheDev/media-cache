@@ -47,14 +47,19 @@ class MediaCache {
       throw UnsupportedError(_kUnsupported);
   Future<bool> has(String urlOrCacheKey) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<void> invalidate(String cacheKey) async =>
+  Future<void> invalidate(String cacheKey,
+          {InvalidationMode mode = InvalidationMode.hard}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> pin(String cacheKey) async => throw UnsupportedError(_kUnsupported);
   Future<void> unpin(String cacheKey) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<int> invalidateMany(List<String> cacheKeys) async =>
+  Future<int> invalidateMany(List<String> cacheKeys,
+          {InvalidationMode mode = InvalidationMode.hard}) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<int> invalidateByTag(String tag) async =>
+  Future<int> invalidateByTag(String tag,
+          {InvalidationMode mode = InvalidationMode.hard}) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<RevalidateResult> revalidate(String cacheKey, {bool force = false}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> clear() async => throw UnsupportedError(_kUnsupported);
   Future<CacheStats> stats() async => throw UnsupportedError(_kUnsupported);
@@ -235,6 +240,8 @@ class Handle {
   Future<CachedMedia?> get asFuture => throw UnsupportedError(_kUnsupported);
   Future<String?> srcAsync() async => throw UnsupportedError(_kUnsupported);
   Future<CachedMedia?> entryAsync() async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<RevalidateResult> revalidate({bool force = false}) async =>
       throw UnsupportedError(_kUnsupported);
 
   void Function() onChange(void Function(HandleState) listener) =>

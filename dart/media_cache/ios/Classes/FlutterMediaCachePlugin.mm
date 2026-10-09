@@ -186,6 +186,11 @@ static inline BOOL boolArg(NSDictionary *args, NSString *key, BOOL fallback) {
     return [val boolValue];
 }
 
+static inline mediacache::InvalidationMode invalidationModeArg(NSDictionary *args) {
+    return boolArg(args, @"soft", NO) ? mediacache::InvalidationMode::Soft
+                                      : mediacache::InvalidationMode::Hard;
+}
+
 // Dart sends video shapes as their wire strings and omits the key entirely when
 // the caller did not choose - which the core must be able to tell apart from an
 // explicit "whole", since only that one refuses chunk eviction.
@@ -383,9 +388,11 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
         else if ([m isEqualToString:@"invalidate"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
-            cache->invalidate(std::string([strArg(args, @"cacheKey") UTF8String]));
+            cache->invalidate(std::string([strArg(args, @"cacheKey") UTF8String]),
+                              invalidationModeArg(args));
             result(nil);
         }
+        else if ([m isEqualToString:@"revalidate"]) { [self handleRevalidate:args result:result]; }
         else if ([m isEqualToString:@"pin"]) {
             NSString *cacheKey = args[@"cacheKey"];
             if (!cacheKey) {
@@ -474,11 +481,12 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                     if ([cacheKey isKindOfClass:[NSString class]]) cacheKeys.emplace_back(cacheKey.UTF8String);
                 }
             }
-            result(@(cache->invalidateMany(cacheKeys)));
+            result(@(cache->invalidateMany(cacheKeys, invalidationModeArg(args))));
         }
         else if ([m isEqualToString:@"invalidateByTag"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
-            result(@(cache->invalidateByTag(std::string([strArg(args, @"tag") UTF8String]))));
+            result(@(cache->invalidateByTag(std::string([strArg(args, @"tag") UTF8String]),
+                                            invalidationModeArg(args))));
         }
         else if ([m isEqualToString:@"clear"]) {
             toCache(llArg(args, @"cachePtr"))->clear();
@@ -1497,6 +1505,35 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                                            details:nil]);
             });
         }
+    }];
+}
+
+#pragma mark - revalidate
+
+// Blocks for as long as the fetch it may start, so it takes the same lane as `get`.
+- (void)handleRevalidate:(NSDictionary *)args result:(FlutterResult)result {
+    auto* cache = toCache(llArg(args, @"cachePtr"));
+    std::string cacheKey = std::string([strArg(args, @"cacheKey") UTF8String]);
+    mediacache::RevalidateOptions opts;
+    opts.force = boolArg(args, @"force", NO) == YES;
+
+    [self.getLane addOperationWithBlock:^{
+        auto r = cache->revalidate(cacheKey, opts);
+        NSMutableDictionary *dict = [@{
+            @"status":    @(mediacache::revalidateStatusName(r.status)),
+            @"cacheKey":  [NSString stringWithUTF8String:r.cacheKey.c_str()],
+            @"sizeBytes": @(r.sizeBytes),
+            @"uri":       [NSString stringWithUTF8String:r.uri.c_str()],
+        } mutableCopy];
+        if (r.status == mediacache::RevalidateStatus::Failed) {
+            dict[@"error"] = [NSString stringWithUTF8String:r.error.c_str()];
+        }
+        if (!r.errorCode.empty()) dict[@"errorCode"] = [NSString stringWithUTF8String:r.errorCode.c_str()];
+        if (!r.reason.empty()) dict[@"reason"] = [NSString stringWithUTF8String:r.reason.c_str()];
+        NSString *json = toJSON(dict);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            result(json);
+        });
     }];
 }
 

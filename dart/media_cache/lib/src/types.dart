@@ -1907,6 +1907,79 @@ class SyncResult {
   });
 }
 
+/// How [MediaCache.invalidate] and its batch forms treat an entry.
+enum InvalidationMode {
+  /// Delete the bytes and the entry.
+  hard(0),
+
+  /// Keep the bytes and mark the entry expired: a stale-while-revalidate read
+  /// serves it once more while it refreshes, and stale-if-error can still fall
+  /// back to it.
+  soft(1);
+
+  final int value;
+  const InvalidationMode(this.value);
+}
+
+/// What [MediaCache.revalidate] did.
+enum RevalidateStatus {
+  /// The origin sent a new body; it replaced the cached one.
+  updated('updated'),
+
+  /// 304: the cached bytes stand and their freshness was renewed.
+  notModified('not-modified'),
+
+  /// See [RevalidateResult.error] and [RevalidateResult.errorCode].
+  failed('failed'),
+
+  /// A partial, video or composite entry; nothing was fetched.
+  unsupported('unsupported');
+
+  final String wireName;
+  const RevalidateStatus(this.wireName);
+
+  static RevalidateStatus fromWireName(String? name) => RevalidateStatus.values
+      .firstWhere((s) => s.wireName == name, orElse: () => RevalidateStatus.failed);
+
+  /// From the C API's `MC_REVALIDATE_*`, which follow declaration order.
+  static RevalidateStatus fromNative(int status) =>
+      status >= 0 && status < RevalidateStatus.values.length
+          ? RevalidateStatus.values[status]
+          : RevalidateStatus.failed;
+}
+
+class RevalidateResult {
+  final RevalidateStatus status;
+  final String cacheKey;
+
+  /// The entry as it now stands, for [RevalidateStatus.updated] and
+  /// [RevalidateStatus.notModified].
+  final CacheEntry? entry;
+
+  /// Why it failed, for [RevalidateStatus.failed].
+  final String? error;
+
+  /// `ENTRY_NOT_FOUND`, `NO_SOURCE_URL`, `REQUEST_SUPPRESSED`, ... for
+  /// [RevalidateStatus.failed].
+  final String? errorCode;
+
+  /// `partial`, `video`, `composite` or `member`, for
+  /// [RevalidateStatus.unsupported].
+  final String? reason;
+
+  const RevalidateResult({
+    required this.status,
+    required this.cacheKey,
+    this.entry,
+    this.error,
+    this.errorCode,
+    this.reason,
+  });
+
+  bool get settled =>
+      status == RevalidateStatus.updated || status == RevalidateStatus.notModified;
+}
+
 class CacheEvent {
   final EventType type;
   final String cacheKey;

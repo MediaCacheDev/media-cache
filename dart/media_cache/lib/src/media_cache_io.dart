@@ -1304,11 +1304,12 @@ class MediaCache {
     return result;
   }
 
-  Future<void> invalidate(String cacheKey) async {
+  Future<void> invalidate(String cacheKey,
+      {InvalidationMode mode = InvalidationMode.hard}) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.invalidate(cacheKey);
+    if (_useChannel) return _channel!.invalidate(cacheKey, mode: mode);
     final cacheKeyPtr = cacheKey.toNativeUtf8();
-    _bindings!.invalidate(_native, cacheKeyPtr);
+    _bindings!.invalidate(_native, cacheKeyPtr, mode.value);
     calloc.free(cacheKeyPtr);
   }
 
@@ -1331,10 +1332,11 @@ class MediaCache {
   /// Invalidate a known set of keys in one call, returning how many of them
   /// had an entry. The bytes go one file at a time, but the index rows drop
   /// together, so a reader never sees half a batch.
-  Future<int> invalidateMany(List<String> cacheKeys) async {
+  Future<int> invalidateMany(List<String> cacheKeys,
+      {InvalidationMode mode = InvalidationMode.hard}) async {
     _checkDisposed();
     if (cacheKeys.isEmpty) return 0;
-    if (_useChannel) return _channel!.invalidateMany(cacheKeys);
+    if (_useChannel) return _channel!.invalidateMany(cacheKeys, mode: mode);
     final cacheKeyPtrs = <Pointer<Utf8>>[];
     final array = calloc<Pointer<Utf8>>(cacheKeys.length);
     try {
@@ -1343,7 +1345,7 @@ class MediaCache {
         cacheKeyPtrs.add(p);
         array[i] = p;
       }
-      return _bindings!.invalidateMany(_native, array, cacheKeys.length);
+      return _bindings!.invalidateMany(_native, array, cacheKeys.length, mode.value);
     } finally {
       for (final p in cacheKeyPtrs) {
         calloc.free(p);
@@ -1352,13 +1354,50 @@ class MediaCache {
     }
   }
 
-  Future<int> invalidateByTag(String tag) async {
+  Future<int> invalidateByTag(String tag,
+      {InvalidationMode mode = InvalidationMode.hard}) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.invalidateByTag(tag);
+    if (_useChannel) return _channel!.invalidateByTag(tag, mode: mode);
     final tagPtr = tag.toNativeUtf8();
-    final count = _bindings!.invalidateByTag(_native, tagPtr);
+    final count = _bindings!.invalidateByTag(_native, tagPtr, mode.value);
     calloc.free(tagPtr);
     return count;
+  }
+
+  /// Fetch the most recent version of a cached entry now, whatever its
+  /// strategy or TTL. Sends the entry's ETag / Last-Modified unless [force], so
+  /// a 304 renews the entry and a 200 replaces it. Partial, video and composite
+  /// entries come back [RevalidateStatus.unsupported].
+  ///
+  /// Never throws for a failed fetch: that is a [RevalidateStatus.failed]
+  /// result. The old bytes are kept unless a new body broke off mid-download,
+  /// which drops the entry as a failed `get()` refetch does.
+  Future<RevalidateResult> revalidate(String cacheKey, {bool force = false}) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.revalidate(cacheKey, force: force);
+    final cacheKeyPtr = cacheKey.toNativeUtf8();
+    final out = calloc<McRevalidateResult>();
+    final RevalidateResult result;
+    try {
+      _bindings!.revalidate(_native, cacheKeyPtr, force ? 1 : 0, out);
+      String? read(Pointer<Utf8> p) => p == nullptr ? null : p.toDartString();
+      result = RevalidateResult(
+        status: RevalidateStatus.fromNative(out.ref.status),
+        cacheKey: cacheKey,
+        error: read(out.ref.error),
+        errorCode: read(out.ref.errorCode),
+        reason: read(out.ref.reason),
+      );
+    } finally {
+      calloc.free(cacheKeyPtr);
+      calloc.free(out);
+    }
+    if (!result.settled) return result;
+    return RevalidateResult(
+      status: result.status,
+      cacheKey: cacheKey,
+      entry: await getEntry(cacheKey),
+    );
   }
 
   Future<void> clear() async {
@@ -3237,6 +3276,11 @@ class Handle {
   /// Reprioritise the in-flight download. No-op when the engine has
   /// already finalised it. `priority` uses the same int mapping as the
   /// rest of the SDK.
+  /// Fetch the most recent version of this handle's entry now - see
+  /// [MediaCache.revalidate].
+  Future<RevalidateResult> revalidate({bool force = false}) =>
+      _cache.revalidate(cacheKey, force: force);
+
   void setPriority(DownloadPriority priority) {
     unawaited(_cache.setPriority(cacheKey, priority).catchError((_) {}));
   }

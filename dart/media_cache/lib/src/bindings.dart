@@ -222,6 +222,21 @@ final class McGetResult extends Struct {
   external Pointer<Void> body;
 }
 
+// ── mc_revalidate_result_t ───────────────────────────────────────────────
+/// Strings are owned by the core and valid until the next `mc_revalidate` on
+/// the same thread - copy them out before anything else runs.
+final class McRevalidateResult extends Struct {
+  /// `MC_REVALIDATE_*`: updated, not-modified, failed, unsupported.
+  @Int32()
+  external int status;
+  @Int64()
+  external int sizeBytes;
+  external Pointer<Utf8> uri;
+  external Pointer<Utf8> error;
+  external Pointer<Utf8> errorCode;
+  external Pointer<Utf8> reason;
+}
+
 // ── mc_get_options_t ─────────────────────────────────────────────────────
 final class McGetOptions extends Struct {
   /// Strategy type; null = unset (entry's stored type, then cache level).
@@ -394,20 +409,26 @@ typedef McBodyReleaseDart = void Function(Pointer<Void> body);
 typedef McHasNative = Int32 Function(Pointer<Void> cache, Pointer<Utf8> cacheKey);
 typedef McHasDart = int Function(Pointer<Void> cache, Pointer<Utf8> cacheKey);
 
+// The `_mode` variants: `mode` is MC_INVALIDATE_HARD (0) or MC_INVALIDATE_SOFT (1).
 typedef McInvalidateNative = Void Function(
-    Pointer<Void> cache, Pointer<Utf8> cacheKey);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, Int32 mode);
 typedef McInvalidateDart = void Function(
-    Pointer<Void> cache, Pointer<Utf8> cacheKey);
+    Pointer<Void> cache, Pointer<Utf8> cacheKey, int mode);
 
 typedef McInvalidateManyNative = Int32 Function(
-    Pointer<Void> cache, Pointer<Pointer<Utf8>> cacheKeys, Int32 count);
+    Pointer<Void> cache, Pointer<Pointer<Utf8>> cacheKeys, Int32 count, Int32 mode);
 typedef McInvalidateManyDart = int Function(
-    Pointer<Void> cache, Pointer<Pointer<Utf8>> cacheKeys, int count);
+    Pointer<Void> cache, Pointer<Pointer<Utf8>> cacheKeys, int count, int mode);
 
 typedef McInvalidateByTagNative = Int32 Function(
-    Pointer<Void> cache, Pointer<Utf8> tag);
+    Pointer<Void> cache, Pointer<Utf8> tag, Int32 mode);
 typedef McInvalidateByTagDart = int Function(
-    Pointer<Void> cache, Pointer<Utf8> tag);
+    Pointer<Void> cache, Pointer<Utf8> tag, int mode);
+
+typedef McRevalidateNative = Int32 Function(Pointer<Void> cache,
+    Pointer<Utf8> cacheKey, Int32 force, Pointer<McRevalidateResult> out);
+typedef McRevalidateDart = int Function(Pointer<Void> cache,
+    Pointer<Utf8> cacheKey, int force, Pointer<McRevalidateResult> out);
 
 typedef McClearNative = Void Function(Pointer<Void> cache);
 typedef McClearDart = void Function(Pointer<Void> cache);
@@ -1084,6 +1105,7 @@ class MediaCacheBindings {
   late final McInvalidateDart invalidate;
   late final McInvalidateManyDart invalidateMany;
   late final McInvalidateByTagDart invalidateByTag;
+  late final McRevalidateDart revalidate;
   late final McClearDart clear;
   late final McGetStatsDart getStats;
   late final McGetMetricsDart getMetrics;
@@ -1210,13 +1232,15 @@ class MediaCacheBindings {
       putFromPath = null;
     }
     invalidate = _lib
-        .lookupFunction<McInvalidateNative, McInvalidateDart>('mc_invalidate');
+        .lookupFunction<McInvalidateNative, McInvalidateDart>('mc_invalidate_mode');
     invalidateMany =
         _lib.lookupFunction<McInvalidateManyNative, McInvalidateManyDart>(
-            'mc_invalidate_many');
+            'mc_invalidate_many_mode');
     invalidateByTag =
         _lib.lookupFunction<McInvalidateByTagNative, McInvalidateByTagDart>(
-            'mc_invalidate_by_tag');
+            'mc_invalidate_by_tag_mode');
+    revalidate =
+        _lib.lookupFunction<McRevalidateNative, McRevalidateDart>('mc_revalidate');
     clear = _lib.lookupFunction<McClearNative, McClearDart>('mc_clear');
     getStats =
         _lib.lookupFunction<McGetStatsNative, McGetStatsDart>('mc_get_stats');

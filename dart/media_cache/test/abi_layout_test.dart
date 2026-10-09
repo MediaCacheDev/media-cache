@@ -28,5 +28,7 @@ void main() {
     test('mc_get_result_t', () => expect(sizeOf<McGetResult>(), 56));
     test('mc_metrics_t', () => expect(sizeOf<McMetrics>(), 136));
     test('mc_event_t', () => expect(sizeOf<McEvent>(), 96));
+    test('mc_revalidate_result_t',
+        () => expect(sizeOf<McRevalidateResult>(), 48));
   });
 }

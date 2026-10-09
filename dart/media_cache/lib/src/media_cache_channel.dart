@@ -590,11 +590,13 @@ class MediaCacheChannel {
     }) ?? false;
   }
 
-  Future<void> invalidate(String cacheKey) async {
+  Future<void> invalidate(String cacheKey,
+      {InvalidationMode mode = InvalidationMode.hard}) async {
     _checkDisposed();
     await _channel.invokeMethod('invalidate', {
       'cachePtr': _cachePtr,
       'cacheKey': cacheKey,
+      'soft': mode == InvalidationMode.soft,
     });
   }
 
@@ -716,21 +718,51 @@ class MediaCacheChannel {
         0;
   }
 
-  Future<int> invalidateMany(List<String> cacheKeys) async {
+  Future<int> invalidateMany(List<String> cacheKeys,
+      {InvalidationMode mode = InvalidationMode.hard}) async {
     _checkDisposed();
     if (cacheKeys.isEmpty) return 0;
     return await _channel.invokeMethod<int>('invalidateMany', {
       'cachePtr': _cachePtr,
       'cacheKeys': cacheKeys,
+      'soft': mode == InvalidationMode.soft,
     }) ?? 0;
   }
 
-  Future<int> invalidateByTag(String tag) async {
+  Future<int> invalidateByTag(String tag,
+      {InvalidationMode mode = InvalidationMode.hard}) async {
     _checkDisposed();
     return await _channel.invokeMethod<int>('invalidateByTag', {
       'cachePtr': _cachePtr,
       'tag': tag,
+      'soft': mode == InvalidationMode.soft,
     }) ?? 0;
+  }
+
+  /// The native side answers with the core's result as JSON - see
+  /// `NativeBridge.revalidate` / `revalidate` in the iOS plugin.
+  Future<RevalidateResult> revalidate(String cacheKey, {bool force = false}) async {
+    _checkDisposed();
+    final json = await _channel.invokeMethod<String>('revalidate', {
+      'cachePtr': _cachePtr,
+      'cacheKey': cacheKey,
+      'force': force,
+    });
+    final r = jsonDecode(json!) as Map<String, dynamic>;
+    final status = RevalidateStatus.fromWireName(r['status'] as String?);
+    final result = RevalidateResult(
+      status: status,
+      cacheKey: r['cacheKey'] as String? ?? cacheKey,
+      error: r['error'] as String?,
+      errorCode: r['errorCode'] as String?,
+      reason: r['reason'] as String?,
+    );
+    if (!result.settled) return result;
+    return RevalidateResult(
+      status: status,
+      cacheKey: result.cacheKey,
+      entry: await getEntry(result.cacheKey),
+    );
   }
 
   Future<void> clear() async {

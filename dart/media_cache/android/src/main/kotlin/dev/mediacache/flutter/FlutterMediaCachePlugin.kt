@@ -281,8 +281,19 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(NativeBridge.has(call.long("cachePtr"), call.string("cacheKey")))
                 }
                 "invalidate" -> {
-                    NativeBridge.invalidate(call.long("cachePtr"), call.string("cacheKey"))
+                    NativeBridge.invalidate(
+                        call.long("cachePtr"), call.string("cacheKey"),
+                        call.argument<Boolean>("soft") ?: false,
+                    )
                     result.success(null)
+                }
+                "revalidate" -> {
+                    val cachePtr = call.long("cachePtr")
+                    val cacheKey = call.string("cacheKey")
+                    val force = call.argument<Boolean>("force") ?: false
+                    runOffThread(result, logFor(call), call.method, getLane) {
+                        NativeBridge.revalidate(cachePtr, cacheKey, force)
+                    }
                 }
                 "pin" -> {
                     val cacheKey = call.argument<String>("cacheKey") ?: return result.error("ARG", "cacheKey required", null)
@@ -342,11 +353,17 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         NativeBridge.invalidateMany(
                             call.long("cachePtr"),
                             call.strings("cacheKeys").toTypedArray(),
+                            call.argument<Boolean>("soft") ?: false,
                         )
                     )
                 }
                 "invalidateByTag" -> {
-                    result.success(NativeBridge.invalidateByTag(call.long("cachePtr"), call.string("tag")))
+                    result.success(
+                        NativeBridge.invalidateByTag(
+                            call.long("cachePtr"), call.string("tag"),
+                            call.argument<Boolean>("soft") ?: false,
+                        )
+                    )
                 }
                 "clear" -> {
                     NativeBridge.deleteAll(call.long("cachePtr"))
