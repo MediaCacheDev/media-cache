@@ -243,6 +243,71 @@ class MediaCacheInstrumentedTest {
         assertTrue(cache.has(url("/u1.txt")))
     }
 
+    @Test
+    fun softInvalidateKeepsTheBytes() {
+        server.enqueue(MockResponse().setBody("soft-one").setResponseCode(200))
+        server.enqueue(MockResponse().setBody("soft-two").setResponseCode(200))
+        fetchAssertOk("/s1.txt", GetOptions(tags = listOf("soft")))
+        fetchAssertOk("/s2.txt")
+
+        cache.invalidate(url("/s2.txt"), InvalidationMode.SOFT)
+        assertEquals(1, cache.invalidateByTag("soft", InvalidationMode.SOFT))
+        assertTrue(cache.has(url("/s1.txt")))
+        assertTrue(cache.has(url("/s2.txt")))
+    }
+
+    // ─── revalidate ─────────────────────────────────────────────
+
+    @Test
+    fun revalidateNotModifiedKeepsTheEntry() = runBlocking {
+        server.enqueue(MockResponse().setBody("v1").setHeader("ETag", "\"v1\"").setResponseCode(200))
+        server.enqueue(MockResponse().setHeader("ETag", "\"v1\"").setResponseCode(304))
+        fetchAssertOk("/rv-304.txt")
+
+        val r = cache.revalidate(url("/rv-304.txt"))
+
+        assertEquals(RevalidateStatus.NOT_MODIFIED, r.status)
+        assertEquals(2L, r.entry?.cachedBytes)
+        assertNull(r.error)
+        server.takeRequest()  // the seeding get
+        assertEquals("\"v1\"", server.takeRequest().getHeader("If-None-Match"))
+    }
+
+    @Test
+    fun revalidateReplacesAChangedBody() = runBlocking {
+        server.enqueue(MockResponse().setBody("v1").setHeader("ETag", "\"v1\"").setResponseCode(200))
+        server.enqueue(MockResponse().setBody("version-2").setHeader("ETag", "\"v2\"").setResponseCode(200))
+        fetchAssertOk("/rv-200.txt")
+
+        val r = cache.revalidate(url("/rv-200.txt"))
+
+        assertEquals(RevalidateStatus.UPDATED, r.status)
+        assertEquals(9L, r.entry?.cachedBytes)
+    }
+
+    @Test
+    fun revalidateForceSkipsTheConditionalRequest() = runBlocking {
+        server.enqueue(MockResponse().setBody("v1").setHeader("ETag", "\"v1\"").setResponseCode(200))
+        server.enqueue(MockResponse().setBody("v1-again").setHeader("ETag", "\"v1\"").setResponseCode(200))
+        fetchAssertOk("/rv-force.txt")
+
+        val r = cache.revalidate(url("/rv-force.txt"), force = true)
+
+        assertEquals(RevalidateStatus.UPDATED, r.status)
+        server.takeRequest()  // the seeding get
+        assertNull(server.takeRequest().getHeader("If-None-Match"))
+    }
+
+    @Test
+    fun revalidateUnknownKeyFails() = runBlocking {
+        val r = cache.revalidate("https://example.com/never-cached")
+
+        assertEquals(RevalidateStatus.FAILED, r.status)
+        assertEquals("ENTRY_NOT_FOUND", r.errorCode)
+        assertNotNull(r.error)
+        assertNull(r.entry)
+    }
+
     // ─── clear ──────────────────────────────────────────────────
 
     @Test

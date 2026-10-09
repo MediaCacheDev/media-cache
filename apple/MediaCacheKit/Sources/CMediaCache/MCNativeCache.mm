@@ -428,6 +428,28 @@ static NSData *bodyAsData(const std::shared_ptr<const std::vector<uint8_t>>& bod
 }
 @end
 
+@implementation MCRevalidateResult
+- (instancetype)initWithResult:(const mediacache::RevalidateResult&)r {
+    self = [super init];
+    if (self) {
+        switch (r.status) {
+            case mediacache::RevalidateStatus::Updated: _status = MCRevalidateStatusUpdated; break;
+            case mediacache::RevalidateStatus::NotModified: _status = MCRevalidateStatusNotModified; break;
+            case mediacache::RevalidateStatus::Failed: _status = MCRevalidateStatusFailed; break;
+            case mediacache::RevalidateStatus::Unsupported: _status = MCRevalidateStatusUnsupported; break;
+        }
+        _cacheKey = [NSString stringWithUTF8String:r.cacheKey.c_str()] ?: @"";
+        _sizeBytes = r.sizeBytes;
+        _uri = [NSString stringWithUTF8String:r.uri.c_str()] ?: @"";
+        _error = r.status == mediacache::RevalidateStatus::Failed
+            ? ([NSString stringWithUTF8String:r.error.c_str()] ?: @"") : nil;
+        _errorCode = r.errorCode.empty() ? nil : [NSString stringWithUTF8String:r.errorCode.c_str()];
+        _reason = r.reason.empty() ? nil : [NSString stringWithUTF8String:r.reason.c_str()];
+    }
+    return self;
+}
+@end
+
 @implementation MCByteRange
 - (instancetype)initWithFromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes {
     self = [super init];
@@ -1187,6 +1209,33 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
 
 - (int)invalidateByTag:(NSString *)tag {
     return _cache->invalidateByTag(std::string(tag.UTF8String));
+}
+
+static mediacache::InvalidationMode invalidationMode(BOOL soft) {
+    return soft ? mediacache::InvalidationMode::Soft : mediacache::InvalidationMode::Hard;
+}
+
+- (void)invalidate:(NSString *)cacheKey soft:(BOOL)soft {
+    _cache->invalidate(std::string(cacheKey.UTF8String), invalidationMode(soft));
+}
+
+- (int)invalidateMany:(NSArray<NSString *> *)cacheKeys soft:(BOOL)soft {
+    std::vector<std::string> list;
+    list.reserve(cacheKeys.count);
+    for (NSString *cacheKey in cacheKeys) {
+        list.emplace_back(cacheKey.UTF8String);
+    }
+    return _cache->invalidateMany(list, invalidationMode(soft));
+}
+
+- (int)invalidateByTag:(NSString *)tag soft:(BOOL)soft {
+    return _cache->invalidateByTag(std::string(tag.UTF8String), invalidationMode(soft));
+}
+
+- (MCRevalidateResult *)revalidate:(NSString *)cacheKey force:(BOOL)force {
+    mediacache::RevalidateOptions opts;
+    opts.force = force;
+    return [[MCRevalidateResult alloc] initWithResult:_cache->revalidate(std::string(cacheKey.UTF8String), opts)];
 }
 
 - (void)clear {

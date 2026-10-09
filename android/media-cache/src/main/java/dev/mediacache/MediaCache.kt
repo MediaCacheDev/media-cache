@@ -81,7 +81,42 @@ data class PrefetchItem(
     val options: GetOptions? = null,
 )
 
+/**
+ * How [MediaCache.invalidate] and its batch forms treat an entry. [SOFT] keeps
+ * the bytes and marks the entry expired: a stale-while-revalidate read serves
+ * it once more while it refreshes, and stale-if-error can still fall back to it.
+ */
 enum class InvalidationMode { HARD, SOFT }
+
+/** What [MediaCache.revalidate] did. */
+enum class RevalidateStatus(val wireName: String) {
+    /** The origin sent a new body; it replaced the cached one. */
+    UPDATED("updated"),
+    /** 304: the cached bytes stand and their freshness was renewed. */
+    NOT_MODIFIED("not-modified"),
+    /** See [RevalidateResult.error] and [RevalidateResult.errorCode]. */
+    FAILED("failed"),
+    /** A partial, video or composite entry; nothing was fetched. */
+    UNSUPPORTED("unsupported");
+
+    companion object {
+        fun fromWireName(name: String): RevalidateStatus =
+            entries.firstOrNull { it.wireName == name } ?: FAILED
+    }
+}
+
+data class RevalidateResult(
+    val status: RevalidateStatus,
+    val cacheKey: String,
+    /** The entry as it now stands, for [RevalidateStatus.UPDATED] and [RevalidateStatus.NOT_MODIFIED]. */
+    val entry: CacheEntry? = null,
+    /** Why it failed, for [RevalidateStatus.FAILED]. */
+    val error: String? = null,
+    /** `ENTRY_NOT_FOUND`, `NO_SOURCE_URL`, `REQUEST_SUPPRESSED`, ... for [RevalidateStatus.FAILED]. */
+    val errorCode: String? = null,
+    /** `partial`, `video`, `composite` or `member`, for [RevalidateStatus.UNSUPPORTED]. */
+    val reason: String? = null,
+)
 
 enum class RetryBackoff(val jsonValue: String) {
     FIXED("fixed"),
@@ -2031,9 +2066,9 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     // Invalidation
-    fun invalidate(cacheKey: String) {
+    fun invalidate(cacheKey: String, mode: InvalidationMode = InvalidationMode.HARD) {
         checkNotDestroyed()
-        NativeBridge.invalidate(nativePtr, cacheKey)
+        NativeBridge.invalidate(nativePtr, cacheKey, mode == InvalidationMode.SOFT)
     }
 
     /**
@@ -2041,14 +2076,45 @@ class MediaCache private constructor(nativePtr: Long) {
      * had an entry. The bytes go one file at a time, but the index rows drop
      * together, so a reader never sees half a batch.
      */
-    fun invalidateMany(cacheKeys: List<String>): Int {
+    fun invalidateMany(cacheKeys: List<String>, mode: InvalidationMode = InvalidationMode.HARD): Int {
         checkNotDestroyed()
-        return NativeBridge.invalidateMany(nativePtr, cacheKeys.toTypedArray())
+        return NativeBridge.invalidateMany(nativePtr, cacheKeys.toTypedArray(), mode == InvalidationMode.SOFT)
     }
 
-    fun invalidateByTag(tag: String): Int {
+    fun invalidateByTag(tag: String, mode: InvalidationMode = InvalidationMode.HARD): Int {
         checkNotDestroyed()
-        return NativeBridge.invalidateByTag(nativePtr, tag)
+        return NativeBridge.invalidateByTag(nativePtr, tag, mode == InvalidationMode.SOFT)
+    }
+
+    /**
+     * Fetch the most recent version of a cached entry now, whatever its strategy
+     * or TTL. Sends the entry's ETag / Last-Modified unless [force], so a 304
+     * renews the entry and a 200 replaces it. Partial, video and composite
+     * entries come back [RevalidateStatus.UNSUPPORTED].
+     *
+     * Never throws for a failed fetch: that is a [RevalidateStatus.FAILED]
+     * result. The old bytes are kept unless a new body broke off mid-download,
+     * which drops the entry as a failed `get()` refetch does.
+     */
+    suspend fun revalidate(cacheKey: String, force: Boolean = false): RevalidateResult =
+        withContext(Dispatchers.IO) { revalidateBlocking(cacheKey, force) }
+
+    /** Blocking form of [revalidate], for callers that manage their own threads. */
+    fun revalidateBlocking(cacheKey: String, force: Boolean = false): RevalidateResult {
+        checkNotDestroyed()
+        val json = JSONObject(NativeBridge.revalidate(nativePtr, cacheKey, force))
+        val status = RevalidateStatus.fromWireName(json.optString("status"))
+        val resolvedCacheKey = json.optString("cacheKey", cacheKey)
+        val settled = status == RevalidateStatus.UPDATED || status == RevalidateStatus.NOT_MODIFIED
+        fun stringOrNull(key: String): String? = if (json.has(key)) json.getString(key) else null
+        return RevalidateResult(
+            status = status,
+            cacheKey = resolvedCacheKey,
+            entry = if (settled) getEntry(resolvedCacheKey) else null,
+            error = stringOrNull("error"),
+            errorCode = stringOrNull("errorCode"),
+            reason = stringOrNull("reason"),
+        )
     }
 
     fun clear() {

@@ -292,6 +292,13 @@ public final class Handle: @unchecked Sendable {
         cache.setPriority(forCacheKey: cacheKey, priority: priority)
     }
 
+    /// Fetch the most recent version of this handle's entry now - see
+    /// ``MediaCache/revalidate(_:force:)``. On success the handle's status
+    /// moves to `.revalidated`, as after a background refresh.
+    public func revalidate(force: Bool = false) async -> RevalidateResult {
+        await cache.revalidate(cacheKey, force: force)
+    }
+
     // MARK: Subscriptions
 
     /// Subscribe to events for this handle's key only. Backed by the

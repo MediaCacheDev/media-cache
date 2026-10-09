@@ -373,9 +373,18 @@ object NativeBridge {
         credentials: String?, naming: String?, filename: String?, version: String?
     ): String?
 
-    external fun invalidate(ptr: Long, cacheKey: String)
-    external fun invalidateMany(ptr: Long, cacheKeys: Array<String>): Int
-    external fun invalidateByTag(ptr: Long, tag: String): Int
+    /** `soft = true` keeps the bytes and marks the entry expired instead of deleting it. */
+    external fun invalidate(ptr: Long, cacheKey: String, soft: Boolean = false)
+    external fun invalidateMany(ptr: Long, cacheKeys: Array<String>, soft: Boolean = false): Int
+    external fun invalidateByTag(ptr: Long, tag: String, soft: Boolean = false): Int
+
+    /**
+     * Fetch the most recent version of a cached entry now; blocks until the
+     * fetch settles. Returns JSON: `status` (`updated` | `not-modified` |
+     * `failed` | `unsupported`), `cacheKey`, `sizeBytes`, `uri`, and `error` /
+     * `errorCode` / `reason` when they apply.
+     */
+    external fun revalidate(ptr: Long, cacheKey: String, force: Boolean): String
     /** `removeOrphans` is three-state: negative inherits the cache's config. */
     external fun syncCache(ptr: Long, removeOrphans: Int): String
 

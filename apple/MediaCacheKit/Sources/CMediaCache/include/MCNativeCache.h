@@ -94,6 +94,26 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) int repairedEntries;
 @end
 
+/// What `revalidate:force:` did. Raw values match the C API's MC_REVALIDATE_*.
+typedef NS_ENUM(NSInteger, MCRevalidateStatus) {
+    MCRevalidateStatusUpdated = 0,
+    MCRevalidateStatusNotModified = 1,
+    MCRevalidateStatusFailed = 2,
+    MCRevalidateStatusUnsupported = 3,
+};
+
+@interface MCRevalidateResult : NSObject
+@property (nonatomic, readonly) MCRevalidateStatus status;
+@property (nonatomic, copy, readonly) NSString *cacheKey;
+@property (nonatomic, readonly) int64_t sizeBytes;
+@property (nonatomic, copy, readonly) NSString *uri;
+@property (nonatomic, copy, readonly, nullable) NSString *error;
+/// `ENTRY_NOT_FOUND`, `NO_SOURCE_URL`, `REQUEST_SUPPRESSED`, ... when failed.
+@property (nonatomic, copy, readonly, nullable) NSString *errorCode;
+/// `partial`, `video`, `composite` or `member` when unsupported.
+@property (nonatomic, copy, readonly, nullable) NSString *reason;
+@end
+
 @interface MCByteRange : NSObject
 @property (nonatomic, readonly) int64_t fromBytes;
 @property (nonatomic, readonly) int64_t toBytes;
@@ -516,7 +536,16 @@ NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
 - (void)invalidate:(NSString *)cacheKey;
 - (int)invalidateMany:(NSArray<NSString *> *)cacheKeys;
 - (int)invalidateByTag:(NSString *)tag;
+/// `soft = YES` keeps the bytes and marks the entry expired instead of deleting it.
+- (void)invalidate:(NSString *)cacheKey soft:(BOOL)soft;
+- (int)invalidateMany:(NSArray<NSString *> *)cacheKeys soft:(BOOL)soft;
+- (int)invalidateByTag:(NSString *)tag soft:(BOOL)soft;
 - (void)clear;
+
+/// Fetch the most recent version of a cached entry now (docs/revalidate-design.md).
+/// Blocks until the fetch settles - call it off the main thread.
+- (MCRevalidateResult *)revalidate:(NSString *)cacheKey force:(BOOL)force
+NS_SWIFT_NAME(revalidate(_:force:));
 
 - (MCCacheStats *)stats;
 - (MCCacheMetrics *)metrics;

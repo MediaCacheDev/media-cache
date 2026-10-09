@@ -335,6 +335,14 @@ class Handle internal constructor(
         cache.setPriority(cacheKey, priority)
     }
 
+    /**
+     * Fetch the most recent version of this handle's entry now - see
+     * [MediaCache.revalidate]. Listeners for `ENTRY_REVALIDATED` on this
+     * handle fire on success, as after a background refresh.
+     */
+    suspend fun revalidate(force: Boolean = false): RevalidateResult =
+        cache.revalidate(cacheKey, force)
+
     // ─── Subscriptions ───────────────────────────────────────────────
 
     /**

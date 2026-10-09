@@ -297,6 +297,66 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertTrue(cache.has(server.url("/u1.txt")))
     }
 
+    func testSoftInvalidateKeepsTheBytes() async throws {
+        server.enqueue("soft-one")
+        server.enqueue("soft-two")
+        try await fetchAssertOk("/s1.txt", options: GetOptions(tags: ["soft"]))
+        try await fetchAssertOk("/s2.txt")
+
+        cache.invalidate(server.url("/s2.txt"), mode: .soft)
+        XCTAssertEqual(cache.invalidateByTag("soft", mode: .soft), 1)
+        XCTAssertTrue(cache.has(server.url("/s1.txt")))
+        XCTAssertTrue(cache.has(server.url("/s2.txt")))
+    }
+
+    // ─── Revalidate ──────────────────────────────────────────────
+
+    func testRevalidateNotModifiedKeepsTheEntry() async throws {
+        server.enqueue("v1", headers: ["ETag": "\"v1\"", "Cache-Control": "max-age=60"])
+        server.enqueue("", status: 304, headers: ["ETag": "\"v1\""])
+        try await fetchAssertOk("/rv-304.txt")
+
+        let r = await cache.revalidate(server.url("/rv-304.txt"))
+
+        XCTAssertEqual(r.status, .notModified)
+        XCTAssertEqual(r.entry?.cachedBytes, 2)
+        XCTAssertNil(r.error)
+        XCTAssertEqual(server.requestCount, 2)
+    }
+
+    func testRevalidateReplacesAChangedBody() async throws {
+        server.enqueue("v1", headers: ["ETag": "\"v1\""])
+        server.enqueue("version-2", headers: ["ETag": "\"v2\""])
+        try await fetchAssertOk("/rv-200.txt")
+
+        let r = await cache.revalidate(server.url("/rv-200.txt"))
+
+        XCTAssertEqual(r.status, .updated)
+        XCTAssertEqual(r.entry?.cachedBytes, 9)
+    }
+
+    func testRevalidateUnknownKeyFails() async {
+        let r = await cache.revalidate("https://example.com/never-cached")
+
+        XCTAssertEqual(r.status, .failed)
+        XCTAssertEqual(r.errorCode, "ENTRY_NOT_FOUND")
+        XCTAssertNotNil(r.error)
+        XCTAssertNil(r.entry)
+        XCTAssertEqual(server.requestCount, 0)
+    }
+
+    func testHandleRevalidateUsesItsCacheKey() async throws {
+        server.enqueue("handle-v1", headers: ["ETag": "\"h1\""])
+        server.enqueue("", status: 304, headers: ["ETag": "\"h1\""])
+        let handle = cache.get(server.url("/rv-handle.txt"))
+        _ = try await handle.value
+
+        let r = await handle.revalidate()
+
+        XCTAssertEqual(r.status, .notModified)
+        XCTAssertEqual(r.cacheKey, handle.cacheKey)
+    }
+
     // ─── Clear ───────────────────────────────────────────────────
 
     func testClearRemovesAllEntries() async throws{

@@ -1556,6 +1556,41 @@ public struct SyncResult: Sendable {
     public let repairedEntries: Int
 }
 
+/// How ``MediaCache/invalidate(_:mode:)`` and its batch forms treat an entry.
+public enum InvalidationMode: String, Sendable {
+    /// Delete the bytes and the entry.
+    case hard
+    /// Keep the bytes and mark the entry expired: a stale-while-revalidate read
+    /// serves it once more while it refreshes, and stale-if-error can still
+    /// fall back to it.
+    case soft
+}
+
+/// What ``MediaCache/revalidate(_:force:)`` did.
+public enum RevalidateStatus: String, Sendable {
+    /// The origin sent a new body; it replaced the cached one.
+    case updated
+    /// 304: the cached bytes stand and their freshness was renewed.
+    case notModified = "not-modified"
+    /// See ``RevalidateResult/error`` and ``RevalidateResult/errorCode``.
+    case failed
+    /// A partial, video or composite entry; nothing was fetched.
+    case unsupported
+}
+
+public struct RevalidateResult: Sendable {
+    public let status: RevalidateStatus
+    public let cacheKey: String
+    /// The entry as it now stands, for `.updated` and `.notModified`.
+    public let entry: CacheEntry?
+    /// Why it failed, for `.failed`.
+    public let error: String?
+    /// `ENTRY_NOT_FOUND`, `NO_SOURCE_URL`, `REQUEST_SUPPRESSED`, ... for `.failed`.
+    public let errorCode: String?
+    /// `partial`, `video`, `composite` or `member`, for `.unsupported`.
+    public let reason: String?
+}
+
 public struct CacheEvent: Sendable {
     public let type: EventType
     public let cacheKey: String
@@ -2353,25 +2388,63 @@ public final class MediaCache: @unchecked Sendable {
 
     // MARK: Invalidation
 
-    public func invalidate(_ cacheKey: String) {
-        native.invalidate(cacheKey)
+    public func invalidate(_ cacheKey: String, mode: InvalidationMode = .hard) {
+        native.invalidate(cacheKey, soft: mode == .soft)
     }
 
     /// Invalidate a known set of keys in one call, returning how many of them
     /// had an entry. The bytes go one file at a time, but the index rows drop
     /// together, so a reader never sees half a batch.
     @discardableResult
-    public func invalidateMany(_ cacheKeys: [String]) -> Int {
-        Int(native.invalidateMany(cacheKeys))
+    public func invalidateMany(_ cacheKeys: [String], mode: InvalidationMode = .hard) -> Int {
+        Int(native.invalidateMany(cacheKeys, soft: mode == .soft))
     }
 
     @discardableResult
-    public func invalidateByTag(_ tag: String) -> Int {
-        Int(native.invalidate(byTag: tag))
+    public func invalidateByTag(_ tag: String, mode: InvalidationMode = .hard) -> Int {
+        Int(native.invalidate(byTag: tag, soft: mode == .soft))
     }
 
     public func clear() {
         native.clear()
+    }
+
+    // MARK: Revalidation
+
+    /// Fetch the most recent version of a cached entry now, whatever its
+    /// strategy or TTL. Sends the entry's ETag / Last-Modified unless `force`,
+    /// so a 304 renews the entry and a 200 replaces it. Partial, video and
+    /// composite entries come back `.unsupported`.
+    ///
+    /// Never throws: a failure is a `.failed` result. The old bytes are kept
+    /// unless a new body broke off mid-download, which drops the entry as a
+    /// failed `get()` refetch does.
+    public func revalidate(_ cacheKey: String, force: Bool = false) async -> RevalidateResult {
+        await withCheckedContinuation { (cont: CheckedContinuation<RevalidateResult, Never>) in
+            nativeCalls.enqueue { [self] in
+                cont.resume(returning: performRevalidate(cacheKey, force: force))
+            }
+        }
+    }
+
+    private func performRevalidate(_ cacheKey: String, force: Bool) -> RevalidateResult {
+        let r = native.revalidate(cacheKey, force: force)
+        let status: RevalidateStatus
+        switch r.status {
+        case .updated: status = .updated
+        case .notModified: status = .notModified
+        case .unsupported: status = .unsupported
+        default: status = .failed
+        }
+        let settled = status == .updated || status == .notModified
+        return RevalidateResult(
+            status: status,
+            cacheKey: r.cacheKey,
+            entry: settled ? getEntry(for: r.cacheKey) : nil,
+            error: r.error,
+            errorCode: r.errorCode,
+            reason: r.reason
+        )
     }
 
     // MARK: Stats & Metrics

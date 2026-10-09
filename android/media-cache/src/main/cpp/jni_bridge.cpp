@@ -1483,14 +1483,20 @@ Java_dev_mediacache_NativeBridge_prefetchStream(
     }
 }
 
+static mediacache::InvalidationMode invalidationMode(jboolean soft) {
+    return soft ? mediacache::InvalidationMode::Soft : mediacache::InvalidationMode::Hard;
+}
+
 JNIEXPORT void JNICALL
-Java_dev_mediacache_NativeBridge_invalidate(JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
+Java_dev_mediacache_NativeBridge_invalidate(JNIEnv* env, jobject, jlong ptr, jstring cacheKey,
+                                            jboolean soft) {
     auto* cache = toCache(ptr);
-    cache->invalidate(jstringToString(env, cacheKey));
+    cache->invalidate(jstringToString(env, cacheKey), invalidationMode(soft));
 }
 
 JNIEXPORT jint JNICALL
-Java_dev_mediacache_NativeBridge_invalidateMany(JNIEnv* env, jobject, jlong ptr, jobjectArray cacheKeys) {
+Java_dev_mediacache_NativeBridge_invalidateMany(JNIEnv* env, jobject, jlong ptr, jobjectArray cacheKeys,
+                                                jboolean soft) {
     auto* cache = toCache(ptr);
     std::vector<std::string> list;
     if (cacheKeys) {
@@ -1504,13 +1510,33 @@ Java_dev_mediacache_NativeBridge_invalidateMany(JNIEnv* env, jobject, jlong ptr,
             }
         }
     }
-    return cache->invalidateMany(list);
+    return cache->invalidateMany(list, invalidationMode(soft));
 }
 
 JNIEXPORT jint JNICALL
-Java_dev_mediacache_NativeBridge_invalidateByTag(JNIEnv* env, jobject, jlong ptr, jstring tag) {
+Java_dev_mediacache_NativeBridge_invalidateByTag(JNIEnv* env, jobject, jlong ptr, jstring tag,
+                                                 jboolean soft) {
     auto* cache = toCache(ptr);
-    return cache->invalidateByTag(jstringToString(env, tag));
+    return cache->invalidateByTag(jstringToString(env, tag), invalidationMode(soft));
+}
+
+JNIEXPORT jstring JNICALL
+Java_dev_mediacache_NativeBridge_revalidate(JNIEnv* env, jobject, jlong ptr, jstring cacheKey,
+                                            jboolean force) {
+    auto* cache = toCache(ptr);
+    mediacache::RevalidateOptions opts;
+    opts.force = force;
+    mediacache::RevalidateResult r = cache->revalidate(jstringToString(env, cacheKey), opts);
+    json obj;
+    obj["status"] = mediacache::revalidateStatusName(r.status);
+    obj["cacheKey"] = r.cacheKey;
+    obj["sizeBytes"] = r.sizeBytes;
+    obj["uri"] = r.uri;
+    if (r.status == mediacache::RevalidateStatus::Failed) obj["error"] = r.error;
+    if (!r.errorCode.empty()) obj["errorCode"] = r.errorCode;
+    if (!r.reason.empty()) obj["reason"] = r.reason;
+    std::string str = obj.dump();
+    return env->NewStringUTF(str.c_str());
 }
 
 JNIEXPORT jstring JNICALL
