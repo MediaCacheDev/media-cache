@@ -37,7 +37,7 @@
 // Cache backing the active stream session (null in "file" mode) + its key,
 // used to subscribe to the core CacheProgress push event for buffered ranges.
 @property (nonatomic, assign) mediacache::MediaCache* streamCache;
-@property (nonatomic, copy) NSString *streamKey;
+@property (nonatomic, copy) NSString *streamCacheKey;
 @property (nonatomic, assign) BOOL reportCacheProgress;
 // SDK facade that produced the active player item + whether it's HLS, so
 // teardown can balance the refcounted HLS proxy acquire.
