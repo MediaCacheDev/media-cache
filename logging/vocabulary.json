@@ -295,6 +295,12 @@
       "optional": ["error", "errorCode"],
       "doc": "Background revalidation failed; stale data remains served. Previously silent (design doc D6)."
     },
+    {
+      "name": "revalidate.unsupported",
+      "level": "debug",
+      "fields": ["cacheKey", "reason"],
+      "doc": "An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged (docs/revalidate-design.md)."
+    },
 
     {
       "name": "storage.write_failed",
@@ -690,6 +696,8 @@
     "STRATEGY_RESULT_INVALID": "A strategy resolved with a result its own handler did not produce.",
     "DEADLINE_EXCEEDED": "A strategy stopped waiting for a download at its deadline; the download itself keeps running.",
     "BODY_UNAVAILABLE": "A response body was requested but is no longer available.",
-    "BODY_TOO_LARGE": "A network-only body exceeded maxInMemoryBodyBytes (default 100 MB, set on the cache config or per request). Network-only bodies are held in memory; raise the cap, use stream() for video or network-first for large files."
+    "BODY_TOO_LARGE": "A network-only body exceeded maxInMemoryBodyBytes (default 100 MB, set on the cache config or per request). Network-only bodies are held in memory; raise the cap, use stream() for video or network-first for large files.",
+    "ENTRY_NOT_FOUND": "The operation needs a cached entry for the key and there is none.",
+    "NO_SOURCE_URL": "The entry has no URL to fetch from - it was stored with put() and no URL."
   }
 }

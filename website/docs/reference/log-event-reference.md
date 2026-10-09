@@ -30,7 +30,7 @@ level means the same thing in every SDK.
 
 ## Events
 
-86 events across 17 subsystems. **Always** lists the fields
+87 events across 17 subsystems. **Always** lists the fields
 every record of that event carries; **Sometimes** lists those that appear when
 the situation provides them.
 
@@ -101,6 +101,7 @@ the situation provides them.
 |---|---|---|---|---|
 | `revalidate.not_modified` | `debug` | Conditional request returned 304; the cached entry's freshness was extended. | `cacheKey` | - |
 | `revalidate.failed` | `warn` | Background revalidation failed; stale data remains served. Previously silent (design doc D6). | `cacheKey` | `error`, `errorCode` |
+| `revalidate.unsupported` | `debug` | An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged (docs/revalidate-design.md). | `cacheKey`, `reason` | - |
 
 ### `storage`
 
@@ -286,3 +287,5 @@ Attached as `errorCode` on records that carry a failure, and returned by
 | `DEADLINE_EXCEEDED` | A strategy stopped waiting for a download at its deadline; the download itself keeps running. |
 | `BODY_UNAVAILABLE` | A response body was requested but is no longer available. |
 | `BODY_TOO_LARGE` | A network-only body exceeded maxInMemoryBodyBytes (default 100 MB, set on the cache config or per request). Network-only bodies are held in memory; raise the cap, use stream() for video or network-first for large files. |
+| `ENTRY_NOT_FOUND` | The operation needs a cached entry for the key and there is none. |
+| `NO_SOURCE_URL` | The entry has no URL to fetch from - it was stored with put() and no URL. |

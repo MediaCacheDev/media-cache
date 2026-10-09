@@ -644,7 +644,45 @@ void mc_invalidate(mc_cache_t cache, const char* cache_key);
  */
 int mc_invalidate_many(mc_cache_t cache, const char** cache_keys, int count);
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
+
+/*
+ * Invalidation mode for the *_mode variants. HARD (what the plain functions
+ * do) deletes the bytes and the row. SOFT keeps the bytes and marks the entry
+ * expired, so a stale-while-revalidate read serves it once more while it
+ * refreshes, and stale-if-error can still fall back to it.
+ */
+#define MC_INVALIDATE_HARD 0
+#define MC_INVALIDATE_SOFT 1
+void mc_invalidate_mode(mc_cache_t cache, const char* cache_key, int mode);
+int mc_invalidate_many_mode(mc_cache_t cache, const char** cache_keys, int count, int mode);
+int mc_invalidate_by_tag_mode(mc_cache_t cache, const char* tag, int mode);
 void mc_clear(mc_cache_t cache);
+
+// Revalidation (docs/revalidate-design.md)
+#define MC_REVALIDATE_UPDATED      0  // a new body replaced the cached one
+#define MC_REVALIDATE_NOT_MODIFIED 1  // 304: the cached bytes stand, freshness renewed
+#define MC_REVALIDATE_FAILED       2  // see error / error_code; the old bytes are kept unless the body broke off mid-download
+#define MC_REVALIDATE_UNSUPPORTED  3  // partial, video or composite entry; nothing was fetched
+
+/* Strings are valid until the next mc_revalidate on the same thread. */
+typedef struct {
+    int status;              // MC_REVALIDATE_*
+    int64_t size_bytes;      // bytes now cached (UPDATED / NOT_MODIFIED)
+    const char* uri;         // stored file, or "" when the bytes are not one file
+    const char* error;       // NULL unless FAILED
+    // NULL unless FAILED with a stable code: "ENTRY_NOT_FOUND", "NO_SOURCE_URL",
+    // "REQUEST_SUPPRESSED", ...
+    const char* error_code;
+    const char* reason;      // NULL unless UNSUPPORTED: "partial", "video", "composite", "member"
+} mc_revalidate_result_t;
+
+/*
+ * Fetch the most recent version of a cached entry now, whatever its strategy.
+ * Sends the entry's ETag / Last-Modified unless `force` is non-zero, in which
+ * case the whole body is downloaded again. Blocks until the fetch settles.
+ * Returns 0 and fills `out`, or -1 for a NULL handle, key or `out`.
+ */
+int mc_revalidate(mc_cache_t cache, const char* cache_key, int force, mc_revalidate_result_t* out);
 
 // Prefetch strategy constants for mc_create_session and mc_config_t.download_mode
 #define MC_DOWNLOAD_MODE_PROGRESSIVE  0

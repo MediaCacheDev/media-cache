@@ -448,6 +448,13 @@ public:
                         InvalidationMode mode = InvalidationMode::Hard);
     void clear();
 
+    /**
+     * Fetch the most recent version of a cached entry now, whatever its
+     * strategy or TTL - see {@link StrategyEngine::revalidate} and
+     * docs/revalidate-design.md. Blocks until the fetch settles.
+     */
+    RevalidateResult revalidate(const std::string& cacheKey, const RevalidateOptions& opts = {});
+
     // Negative cache (docs/negative-caching-design.md)
 
     /**

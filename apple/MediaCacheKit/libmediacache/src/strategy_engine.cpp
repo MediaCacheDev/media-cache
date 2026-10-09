@@ -650,6 +650,88 @@ void StrategyEngine::revalidateInBackground(const std::string& cacheKey, const s
     });
 }
 
+const char* revalidateStatusName(RevalidateStatus status) {
+    switch (status) {
+        case RevalidateStatus::Updated: return "updated";
+        case RevalidateStatus::NotModified: return "not-modified";
+        case RevalidateStatus::Failed: return "failed";
+        case RevalidateStatus::Unsupported: return "unsupported";
+    }
+    return "failed";
+}
+
+namespace {
+
+/**
+ * Why an entry is not a single whole file `revalidate()` can refetch, or null
+ * when it is one. A range-filled entry that has since completed passes - it is
+ * then indistinguishable from a whole-file download.
+ */
+const char* revalidateUnsupportedReason(const CacheEntry& entry) {
+    if (!entry.parentCacheKey.empty() || entry.chunkIndex >= 0) return "member";
+    if (entry.chunkType == "progressive" || entry.segmentSize > 0) return "video";
+    if (isCompositeEntry(entry) || entry.sidecars.count("members") > 0) return "composite";
+    if (!entry.complete) return "partial";
+    return nullptr;
+}
+
+RevalidateResult revalidateFailure(const std::string& cacheKey, std::string error, std::string errorCode) {
+    RevalidateResult result;
+    result.status = RevalidateStatus::Failed;
+    result.cacheKey = cacheKey;
+    result.error = std::move(error);
+    result.errorCode = std::move(errorCode);
+    return result;
+}
+
+}  // namespace
+
+RevalidateResult StrategyEngine::revalidate(const std::string& cacheKey, const RevalidateOptions& opts) {
+    auto entry = index_.get(cacheKey);
+    if (!entry.has_value() || isFailureOnlyEntry(*entry)) {
+        return revalidateFailure(cacheKey, "no cached entry for this key", MC_ERROR_ENTRY_NOT_FOUND);
+    }
+    if (entry->url.empty()) {
+        return revalidateFailure(cacheKey, "entry has no URL to revalidate from", MC_ERROR_NO_SOURCE_URL);
+    }
+    if (const char* reason = revalidateUnsupportedReason(*entry)) {
+        MC_DEBUG(log_, MC_LOG_EVENT_REVALIDATE_UNSUPPORTED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
+                 log::reason(reason));
+        RevalidateResult result;
+        result.status = RevalidateStatus::Unsupported;
+        result.cacheKey = cacheKey;
+        result.reason = reason;
+        return result;
+    }
+
+    // The refetch replaces the row wholesale, so everything the entry carries
+    // that is not a replayed request default has to ride in on the options.
+    GetOptions fetchOpts;
+    fetchOpts.tags = entry->tags;
+    fetchOpts.pinned = entry->pinned;
+    fetchOpts.filename = entry->filename;
+    fetchOpts.ignoreServerHeaders = entry->ignoreServerHeaders == 1;
+
+    GetResult fetched = fetchAndStore(cacheKey, entry->url, fetchOpts, /*conditional=*/!opts.force);
+    if (!fetched.error.empty()) {
+        return revalidateFailure(cacheKey, fetched.error, fetched.errorCode);
+    }
+
+    RevalidateResult result;
+    result.status = fetched.fromCache ? RevalidateStatus::NotModified : RevalidateStatus::Updated;
+    result.cacheKey = cacheKey;
+    result.sizeBytes = fetched.sizeBytes;
+    result.uri = fetched.uri;
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::EntryRevalidated;
+        ev.cacheKey = cacheKey;
+        ev.sizeBytes = fetched.sizeBytes;
+        events_->emit(ev);
+    }
+    return result;
+}
+
 std::shared_future<GetResult> StrategyEngine::fetchAndStoreDetached(const std::string& cacheKey,
                                                                     const std::string& url,
                                                                     const GetOptions& opts) {
@@ -1009,7 +1091,7 @@ void StrategyEngine::withdrawAllCallers(const std::string& cacheKey) {
 }
 
 GetResult StrategyEngine::fetchAndStore(const std::string& cacheKey, const std::string& url,
-                                        const GetOptions& opts) {
+                                        const GetOptions& opts, bool conditional) {
     // Negative cache: answered before the caller registry and the leader gate,
     // so a suppressed request consumes no download slot and never joins a
     // coalescing group. The point of the feature is that a broken asset costs
@@ -1054,7 +1136,7 @@ GetResult StrategyEngine::fetchAndStore(const std::string& cacheKey, const std::
 
     GetResult result;
     try {
-        result = fetchAndStoreLeader(cacheKey, url, opts);
+        result = fetchAndStoreLeader(cacheKey, url, opts, conditional);
     } catch (...) {
         {
             std::lock_guard<std::mutex> lk(inflightFetchMutex_);
@@ -1073,7 +1155,7 @@ GetResult StrategyEngine::fetchAndStore(const std::string& cacheKey, const std::
 }
 
 GetResult StrategyEngine::fetchAndStoreLeader(const std::string& cacheKey, const std::string& url,
-                                              const GetOptions& opts) {
+                                              const GetOptions& opts, bool conditional) {
     std::string resolvedUrl = url;
     int64_t signedUrlExpiresAt = 0;
     const auto& resolver = opts.resolveSignedUrl ? opts.resolveSignedUrl : resolveSignedUrl_;
@@ -1167,7 +1249,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& cacheKey, const
     // Conditional request: send If-None-Match / If-Modified-Since for
     // revalidation. Network-only never gets here - it fetches through
     // `fetchWithoutStore`, which has nothing to revalidate.
-    if (existingEntry.has_value()) {
+    if (conditional && existingEntry.has_value()) {
         if (!existingEntry->etag.empty()) {
             req.headers["If-None-Match"] = existingEntry->etag;
         }

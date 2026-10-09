@@ -91,6 +91,8 @@ public object LogEvents {
     public const val REVALIDATE_NOT_MODIFIED: String = "revalidate.not_modified"
     /** Background revalidation failed; stale data remains served. Previously silent (design doc D6). */
     public const val REVALIDATE_FAILED: String = "revalidate.failed"
+    /** An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged (docs/revalidate-design.md). */
+    public const val REVALIDATE_UNSUPPORTED: String = "revalidate.unsupported"
     /** A payload write failed. Includes short writes, which were previously unchecked. */
     public const val STORAGE_WRITE_FAILED: String = "storage.write_failed"
     /** A read failed for an entry the index believed present. */
@@ -288,4 +290,8 @@ public object ErrorCodes {
     public const val BODY_UNAVAILABLE: String = "BODY_UNAVAILABLE"
     /** A network-only body exceeded maxInMemoryBodyBytes (default 100 MB, set on the cache config or per request). Network-only bodies are held in memory; raise the cap, use stream() for video or network-first for large files. */
     public const val BODY_TOO_LARGE: String = "BODY_TOO_LARGE"
+    /** The operation needs a cached entry for the key and there is none. */
+    public const val ENTRY_NOT_FOUND: String = "ENTRY_NOT_FOUND"
+    /** The entry has no URL to fetch from - it was stored with put() and no URL. */
+    public const val NO_SOURCE_URL: String = "NO_SOURCE_URL"
 }

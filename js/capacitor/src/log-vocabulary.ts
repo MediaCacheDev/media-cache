@@ -52,6 +52,7 @@ export type LogEventName =
   | "download.cancelled"
   | "revalidate.not_modified"
   | "revalidate.failed"
+  | "revalidate.unsupported"
   | "storage.write_failed"
   | "storage.read_failed"
   | "storage.delete_failed"
@@ -173,6 +174,8 @@ export const LogEvent = {
   revalidateNotModified: "revalidate.not_modified",
   /** Background revalidation failed; stale data remains served. Previously silent (design doc D6). */
   revalidateFailed: "revalidate.failed",
+  /** An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged (docs/revalidate-design.md). */
+  revalidateUnsupported: "revalidate.unsupported",
   /** A payload write failed. Includes short writes, which were previously unchecked. */
   storageWriteFailed: "storage.write_failed",
   /** A read failed for an entry the index believed present. */
@@ -316,6 +319,7 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "download.cancelled": "debug",
   "revalidate.not_modified": "debug",
   "revalidate.failed": "warn",
+  "revalidate.unsupported": "debug",
   "storage.write_failed": "error",
   "storage.read_failed": "warn",
   "storage.delete_failed": "warn",
@@ -611,6 +615,10 @@ export const ERROR_CODES = {
   BODY_UNAVAILABLE: "BODY_UNAVAILABLE",
   /** A network-only body exceeded maxInMemoryBodyBytes (default 100 MB, set on the cache config or per request). Network-only bodies are held in memory; raise the cap, use stream() for video or network-first for large files. */
   BODY_TOO_LARGE: "BODY_TOO_LARGE",
+  /** The operation needs a cached entry for the key and there is none. */
+  ENTRY_NOT_FOUND: "ENTRY_NOT_FOUND",
+  /** The entry has no URL to fetch from - it was stored with put() and no URL. */
+  NO_SOURCE_URL: "NO_SOURCE_URL",
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

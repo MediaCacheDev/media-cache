@@ -80,6 +80,8 @@ public enum LogEvents {
     public static let revalidateNotModified: String = "revalidate.not_modified"
     /// Background revalidation failed; stale data remains served. Previously silent (design doc D6).
     public static let revalidateFailed: String = "revalidate.failed"
+    /// An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged (docs/revalidate-design.md).
+    public static let revalidateUnsupported: String = "revalidate.unsupported"
     /// A payload write failed. Includes short writes, which were previously unchecked.
     public static let storageWriteFailed: String = "storage.write_failed"
     /// A read failed for an entry the index believed present.
@@ -277,4 +279,8 @@ public enum ErrorCodes {
     public static let bodyUnavailable: String = "BODY_UNAVAILABLE"
     /// A network-only body exceeded maxInMemoryBodyBytes (default 100 MB, set on the cache config or per request). Network-only bodies are held in memory; raise the cap, use stream() for video or network-first for large files.
     public static let bodyTooLarge: String = "BODY_TOO_LARGE"
+    /// The operation needs a cached entry for the key and there is none.
+    public static let entryNotFound: String = "ENTRY_NOT_FOUND"
+    /// The entry has no URL to fetch from - it was stored with put() and no URL.
+    public static let noSourceUrl: String = "NO_SOURCE_URL"
 }

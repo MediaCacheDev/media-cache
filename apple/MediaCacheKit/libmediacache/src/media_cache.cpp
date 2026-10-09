@@ -896,6 +896,13 @@ void MediaCache::clear() {
     invalidation_->clearAll();
 }
 
+RevalidateResult MediaCache::revalidate(const std::string& cacheKey, const RevalidateOptions& opts) {
+    OpGuard _op(*this);
+    auto result = strategy_->revalidate(cacheKey, opts);
+    if (result.status == RevalidateStatus::Updated) eviction_->enforceSizeLimit();
+    return result;
+}
+
 // --- Negative cache ---
 //
 // All three take a URL or a cache key, resolved the same way `get()` resolves

@@ -842,6 +842,79 @@ int mc_invalidate_by_tag(mc_cache_t cache, const char* tag) {
     MC_CAPI_EXIT("mc_invalidate_by_tag", -1);
 }
 
+static InvalidationMode invalidationModeFromC(int mode) {
+    return mode == MC_INVALIDATE_SOFT ? InvalidationMode::Soft : InvalidationMode::Hard;
+}
+
+void mc_invalidate_mode(mc_cache_t cache, const char* cacheKey, int mode) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_invalidate_mode", "null-handle");
+    MC_CAPI_REQUIRE_VOID(cacheKey != nullptr, "mc_invalidate_mode", "null-cache-key");
+    cast(cache)->invalidate(cacheKey, invalidationModeFromC(mode));
+    MC_CAPI_EXIT_VOID("mc_invalidate_mode");
+}
+
+int mc_invalidate_many_mode(mc_cache_t cache, const char** cache_keys, int count, int mode) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_invalidate_many_mode", "null-handle", -1);
+    if (cache_keys == nullptr || count <= 0) return 0;
+    std::vector<std::string> list;
+    list.reserve(static_cast<size_t>(count));
+    for (int i = 0; i < count; i++) {
+        if (cache_keys[i] != nullptr) list.emplace_back(cache_keys[i]);
+    }
+    return cast(cache)->invalidateMany(list, invalidationModeFromC(mode));
+    MC_CAPI_EXIT("mc_invalidate_many_mode", -1);
+}
+
+int mc_invalidate_by_tag_mode(mc_cache_t cache, const char* tag, int mode) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_invalidate_by_tag_mode", "null-handle", -1);
+    MC_CAPI_REQUIRE(tag != nullptr, "mc_invalidate_by_tag_mode", "null-tag", -1);
+    return cast(cache)->invalidateByTag(tag, invalidationModeFromC(mode));
+    MC_CAPI_EXIT("mc_invalidate_by_tag_mode", -1);
+}
+
+// --- Revalidation ---
+
+static int revalidateStatusToC(RevalidateStatus status) {
+    switch (status) {
+        case RevalidateStatus::Updated: return MC_REVALIDATE_UPDATED;
+        case RevalidateStatus::NotModified: return MC_REVALIDATE_NOT_MODIFIED;
+        case RevalidateStatus::Failed: return MC_REVALIDATE_FAILED;
+        case RevalidateStatus::Unsupported: return MC_REVALIDATE_UNSUPPORTED;
+    }
+    return MC_REVALIDATE_FAILED;
+}
+
+int mc_revalidate(mc_cache_t cache, const char* cache_key, int force, mc_revalidate_result_t* out) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_revalidate", "null-handle", -1);
+    MC_CAPI_REQUIRE(cache_key != nullptr, "mc_revalidate", "null-cache-key", -1);
+    MC_CAPI_REQUIRE(out != nullptr, "mc_revalidate", "null-out", -1);
+    RevalidateOptions opts;
+    opts.force = force != 0;
+    RevalidateResult r = cast(cache)->revalidate(cache_key, opts);
+
+    thread_local std::string storedUri;
+    thread_local std::string storedError;
+    thread_local std::string storedErrorCode;
+    thread_local std::string storedReason;
+    storedUri = r.uri;
+    storedError = r.error;
+    storedErrorCode = r.errorCode;
+    storedReason = r.reason;
+
+    out->status = revalidateStatusToC(r.status);
+    out->size_bytes = r.sizeBytes;
+    out->uri = storedUri.c_str();
+    out->error = r.status == RevalidateStatus::Failed ? storedError.c_str() : nullptr;
+    out->error_code = storedErrorCode.empty() ? nullptr : storedErrorCode.c_str();
+    out->reason = storedReason.empty() ? nullptr : storedReason.c_str();
+    return 0;
+    MC_CAPI_EXIT("mc_revalidate", -1);
+}
+
 void mc_clear(mc_cache_t cache) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_clear", "null-handle");

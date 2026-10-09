@@ -217,6 +217,36 @@ struct GetResult {
     std::string errorCode;
 };
 
+/** What an explicit {@link StrategyEngine::revalidate} did (docs/revalidate-design.md). */
+enum class RevalidateStatus {
+    Updated,      // the origin sent a new body; it replaced the cached one
+    NotModified,  // 304; the cached bytes stand and their freshness was renewed
+    Failed,       // no entry, no URL, or the fetch failed - see `error`/`errorCode`
+    Unsupported,  // partial, video or composite entry; nothing was fetched
+};
+
+struct RevalidateOptions {
+    /** Skip the conditional request and download the whole body again. */
+    bool force = false;
+};
+
+struct RevalidateResult {
+    RevalidateStatus status = RevalidateStatus::Failed;
+    std::string cacheKey;
+    /** Bytes now cached for the entry (Updated / NotModified). */
+    int64_t sizeBytes = 0;
+    /** Path of the stored bytes when they live in one file (Updated / NotModified). */
+    std::string uri;
+    std::string error;
+    /** `ENTRY_NOT_FOUND`, `NO_SOURCE_URL`, `REQUEST_SUPPRESSED`, ... (Failed). */
+    std::string errorCode;
+    /** `partial`, `video`, `composite` or `member` (Unsupported). */
+    std::string reason;
+};
+
+/** Wire name of a status: `updated`, `not-modified`, `failed`, `unsupported`. */
+const char* revalidateStatusName(RevalidateStatus status);
+
 /**
  * One entry in a {@link StrategyEngine::prefetch} batch - a URL plus its own
  * per-URL {@link GetOptions}. This is the canonical prefetch shape and the only
@@ -289,6 +319,19 @@ public:
                   const GetOptions& shared = {});
     void prefetch(const std::vector<std::string>& urls,
                   const GetOptions& shared = {});
+
+    /**
+     * Fetch the most recent version of a cached whole-file entry, whatever its
+     * strategy - cache-only included. Sends the entry's validators unless
+     * `opts.force`, so a 304 renews the entry and a 200 replaces it. Joins an
+     * in-flight download for the key rather than starting a second one, and is
+     * subject to the negative cache like any fetch.
+     *
+     * The old bytes survive a 304 and any failure before the new body starts;
+     * a failure mid-body drops the entry, exactly as a failed `get()` refetch
+     * does. Partial, video and composite entries answer `Unsupported`.
+     */
+    RevalidateResult revalidate(const std::string& cacheKey, const RevalidateOptions& opts = {});
 
     /**
      * Withdraw one caller's interest in an in-flight shared fetch, and report
@@ -512,8 +555,11 @@ private:
     std::shared_future<GetResult> fetchAndStoreDetached(const std::string& cacheKey, const std::string& url,
                                                         const GetOptions& opts);
 
-    GetResult fetchAndStore(const std::string& cacheKey, const std::string& url, const GetOptions& opts);
-    GetResult fetchAndStoreLeader(const std::string& cacheKey, const std::string& url, const GetOptions& opts);
+    /** `conditional = false` leaves the entry's validators off the request (a forced refetch). */
+    GetResult fetchAndStore(const std::string& cacheKey, const std::string& url, const GetOptions& opts,
+                            bool conditional = true);
+    GetResult fetchAndStoreLeader(const std::string& cacheKey, const std::string& url, const GetOptions& opts,
+                                  bool conditional);
     /**
      * Byte-range slice get - the composite offset path (design §4j). Serves the
      * window from cached bytes, gap-fills missing sub-ranges via a ranged fetch

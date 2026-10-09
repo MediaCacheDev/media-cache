@@ -95,6 +95,8 @@ class LogEvents {
   static const String revalidateNotModified = 'revalidate.not_modified';
   /// Background revalidation failed; stale data remains served. Previously silent (design doc D6).
   static const String revalidateFailed = 'revalidate.failed';
+  /// An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged (docs/revalidate-design.md).
+  static const String revalidateUnsupported = 'revalidate.unsupported';
   /// A payload write failed. Includes short writes, which were previously unchecked.
   static const String storageWriteFailed = 'storage.write_failed';
   /// A read failed for an entry the index believed present.
@@ -296,4 +298,8 @@ class ErrorCodes {
   static const String bodyUnavailable = 'BODY_UNAVAILABLE';
   /// A network-only body exceeded maxInMemoryBodyBytes (default 100 MB, set on the cache config or per request). Network-only bodies are held in memory; raise the cap, use stream() for video or network-first for large files.
   static const String bodyTooLarge = 'BODY_TOO_LARGE';
+  /// The operation needs a cached entry for the key and there is none.
+  static const String entryNotFound = 'ENTRY_NOT_FOUND';
+  /// The entry has no URL to fetch from - it was stored with put() and no URL.
+  static const String noSourceUrl = 'NO_SOURCE_URL';
 }
