@@ -18,6 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.io.IOException
 
@@ -69,8 +70,23 @@ class ResultBodyProviderTest {
     private fun slicer(stored: ByteArray): (Long, Int) -> ByteArray? =
         { offset, length -> stored.copyOfRange(offset.toInt(), offset.toInt() + length) }
 
-    private fun read(uri: Uri): ByteArray =
-        ParcelFileDescriptor.AutoCloseInputStream(provider.openFile(uri, "r")).use { it.readBytes() }
+    /**
+     * Robolectric's `createPipe()` is a plain file, not a pipe: a read that
+     * runs ahead of the writer thread sees end-of-file instead of blocking. So
+     * read until [expectedSize] bytes have arrived, rather than until EOF.
+     */
+    private fun read(uri: Uri, expectedSize: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val deadline = System.nanoTime() + 5_000_000_000L
+        ParcelFileDescriptor.AutoCloseInputStream(provider.openFile(uri, "r")).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (out.size() < expectedSize && System.nanoTime() < deadline) {
+                val n = input.read(buffer)
+                if (n > 0) out.write(buffer, 0, n) else Thread.sleep(5)
+            }
+        }
+        return out.toByteArray()
+    }
 
     @Test
     fun `src is a content URI that opens to the body`() {
@@ -78,7 +94,7 @@ class ResultBodyProviderTest {
         val uri = Uri.parse(media.src)
 
         assertEquals("content", uri.scheme)
-        assertArrayEquals(bytes, read(uri))
+        assertArrayEquals(bytes, read(uri, bytes.size))
         assertArrayEquals(bytes, media.data())
     }
 
@@ -139,7 +155,7 @@ class ResultBodyProviderTest {
         })
 
         assertFalse(media.isInMemory)
-        assertArrayEquals(big, read(Uri.parse(media.src)))
+        assertArrayEquals(big, read(Uri.parse(media.src), big.size))
         assertTrue("read a chunk at a time, not all at once: $reads", reads.size > 1)
         assertArrayEquals(big, media.data())
     }
@@ -174,7 +190,7 @@ class ResultBodyProviderTest {
         current = "a longer body than the one first fetched".toByteArray()
 
         assertArrayEquals(current, media.data())
-        assertArrayEquals(current, read(Uri.parse(media.src)))
+        assertArrayEquals(current, read(Uri.parse(media.src), current.size))
     }
 
     @Test
