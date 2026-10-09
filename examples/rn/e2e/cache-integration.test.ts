@@ -712,6 +712,44 @@ describe("MediaCache Integration", () => {
     assert.ok(r.data?.finalSize > r.data?.initialSize, `new data should be larger: ${r.data?.finalSize} > ${r.data?.initialSize}`);
   });
 
+  // ── Explicit revalidation (require test-server on port 4567) ───────
+  it("revalidate: a 304 keeps the cached bytes", async () => {
+    const r = await tapAndWaitForResult("revalidate-304", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.status, "not-modified");
+  });
+
+  it("revalidate: a 200 replaces the cached bytes", async () => {
+    const r = await tapAndWaitForResult("revalidate-200", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.status, "updated");
+    assert.notStrictEqual(r.data?.finalSize, r.data?.initialSize, "the new body should be stored");
+  });
+
+  it("revalidate: force downloads again without validators", async () => {
+    const r = await tapAndWaitForResult("revalidate-force", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.status, "updated");
+  });
+
+  it("revalidate: an unknown key fails with ENTRY_NOT_FOUND", async () => {
+    const r = await tapAndWaitForResult("revalidate-unknown", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.errorCode, "ENTRY_NOT_FOUND");
+  });
+
+  it("revalidate: reachable from a handle", async () => {
+    const r = await tapAndWaitForResult("revalidate-handle", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+  });
+
+  it("invalidate: soft keeps the entry, hard drops it", async () => {
+    const r = await tapAndWaitForResult("invalidate-soft", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.afterSoft, true);
+    assert.strictEqual(r.data?.afterHard, false);
+  });
+
   // ── RN state-sync pipeline (native events → BackendCacheStore → real state libs) ──
   //
   // These ops mount REAL library stores (Redux Toolkit configureStore, zustand

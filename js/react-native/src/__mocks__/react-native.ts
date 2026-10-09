@@ -10,6 +10,7 @@ const mockNm: Record<string, any> = {
   unpin: vi.fn().mockResolvedValue(undefined),
   invalidateMany: vi.fn().mockResolvedValue(2),
   invalidateByTag: vi.fn().mockResolvedValue(5),
+  revalidate: vi.fn().mockResolvedValue({ status: "not-modified", cacheKey: "test-key" }),
   clear: vi.fn(),
   stats: vi.fn().mockResolvedValue({ totalSizeBytes: 5000, maxSizeBytes: 100000, entryCount: 10, usagePercent: 5, activeDownloads: 1, queuedDownloads: 0 }),
   metrics: vi.fn().mockResolvedValue({

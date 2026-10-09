@@ -787,6 +787,36 @@ async function fetchAndStore(
   // still record their miss.
   emitMiss(ctx, cacheKey, url);
 
+  return runStoreLeader(url, cacheKey, options, ctx, true);
+}
+
+/**
+ * Fetch a stored entry again and store the answer - `cache.revalidate()`.
+ *
+ * The same coalesced path as a `get()` that goes to the network, so a call for
+ * a key already downloading joins that download and takes its answer. Not a
+ * cache miss: the caller holds a copy and asked for a newer one. With
+ * `conditional: false` no validators are sent, so the origin has to answer
+ * with the full body.
+ */
+export async function refetchEntry(
+  url: string,
+  cacheKey: string,
+  options: CacheRequestOptions,
+  ctx: StrategyContext,
+  conditional: boolean,
+): Promise<CachedMedia> {
+  guardSuppressed(url, cacheKey, options, ctx);
+  return runStoreLeader(url, cacheKey, options, ctx, conditional);
+}
+
+function runStoreLeader(
+  url: string,
+  cacheKey: string,
+  options: CacheRequestOptions,
+  ctx: StrategyContext,
+  conditional: boolean,
+): Promise<CachedMedia> {
   // When a queue is wired in, coalesce the actual work (network fetch,
   // storage write, download-lifecycle events). K concurrent callers share
   // one execution of `doFetchAndStoreLeader`.
@@ -794,7 +824,7 @@ async function fetchAndStore(
     const peekEntry = ctx.metadata.get(cacheKey);
     const priority = (options.priority ?? peekEntry?.priority ?? "normal") as Priority;
     const handle = ctx.queue.enqueue(cacheKey, priority, async (signal) => {
-      return doFetchAndStoreLeader(url, cacheKey, { ...options, signal }, ctx);
+      return doFetchAndStoreLeader(url, cacheKey, { ...options, signal }, ctx, conditional);
     });
     ctx.onQueueHandle?.({ cancel: handle.cancel, setPriority: handle.setPriority });
     return handle.promise;
@@ -802,14 +832,15 @@ async function fetchAndStore(
 
   // Fallback path (unit tests / direct strategy calls without a queue):
   // run the leader body inline. Same semantics as before the split.
-  return doFetchAndStoreLeader(url, cacheKey, options, ctx);
+  return doFetchAndStoreLeader(url, cacheKey, options, ctx, conditional);
 }
 
 async function doFetchAndStoreLeader(
   url: string,
   cacheKey: string,
   options: CacheRequestOptions,
-  ctx: StrategyContext
+  ctx: StrategyContext,
+  conditional: boolean,
 ): Promise<CachedMedia> {
   const resolver = options.resolveSignedUrl ?? ctx.config.resolveSignedUrl;
   let currentFetchUrl: string;
@@ -851,11 +882,11 @@ async function doFetchAndStoreLeader(
   // this storing path is conditional - a 304 refreshes bytes we hold, and
   // `networkOnly` holds none, so it always asks for the full response.
   let willSendConditional = false;
-  if (existingEntry?.etag) {
+  if (conditional && existingEntry?.etag) {
     headers["If-None-Match"] = existingEntry.etag;
     willSendConditional = true;
   }
-  if (existingEntry?.lastModified) {
+  if (conditional && existingEntry?.lastModified) {
     headers["If-Modified-Since"] = existingEntry.lastModified;
     willSendConditional = true;
   }

@@ -1223,6 +1223,41 @@ export interface SyncResult {
   repairedEntries: number;
 }
 
+/** Invalidation mode - soft marks stale, hard deletes immediately. */
+export type InvalidationMode = 'hard' | 'soft';
+
+/**
+ * Why an entry can't be revalidated: it doesn't hold one whole file.
+ *
+ * - `member` - a chunk or segment of a parent entry;
+ * - `video` - a progressive video parent or segmented storage;
+ * - `composite` - an HLS/DASH or byte-range composite parent;
+ * - `partial` - any other entry that isn't complete.
+ */
+export type RevalidateUnsupportedReason = 'member' | 'video' | 'composite' | 'partial';
+
+/**
+ * What a revalidation found. Never thrown: a failed revalidation leaves the
+ * cached copy in place, so it is an answer rather than an exception.
+ *
+ * `entry` is read back after the refetch, so it is `null` if the entry went in
+ * between. `errorCode` is the stable code when there is one - `ENTRY_NOT_FOUND`,
+ * `NO_SOURCE_URL` (stored with `put()` and no URL) or `REQUEST_SUPPRESSED`.
+ */
+export type RevalidateResult =
+  | { status: 'updated' | 'not-modified'; cacheKey: string; entry: CacheEntry | null }
+  | { status: 'failed'; cacheKey: string; error: Error; errorCode?: string }
+  | { status: 'unsupported'; cacheKey: string; reason: RevalidateUnsupportedReason };
+
+/** The plugin's answer to `revalidate`, before the entry is read back. */
+export interface NativeRevalidateResult {
+  status: 'updated' | 'not-modified' | 'failed' | 'unsupported';
+  cacheKey: string;
+  error?: string;
+  errorCode?: string;
+  reason?: RevalidateUnsupportedReason;
+}
+
 export interface StreamingSessionResult {
   sessionId: string;
 }
@@ -1397,10 +1432,19 @@ export interface MediaCachePlugin {
   clearFailures(options: { cacheId: string }): Promise<{ count: number }>;
 
   // Invalidation
-  invalidate(options: { cacheId: string; cacheKey: string }): Promise<void>;
+  invalidate(options: { cacheId: string; cacheKey: string; soft?: boolean }): Promise<void>;
   /** Invalidate known keys in one call. `count` is how many of them had an entry. */
-  invalidateMany(options: { cacheId: string; cacheKeys: string[] }): Promise<{ count: number }>;
-  invalidateByTag(options: { cacheId: string; tag: string }): Promise<{ count: number }>;
+  invalidateMany(options: {
+    cacheId: string;
+    cacheKeys: string[];
+    soft?: boolean;
+  }): Promise<{ count: number }>;
+  invalidateByTag(options: { cacheId: string; tag: string; soft?: boolean }): Promise<{ count: number }>;
+  revalidate(options: {
+    cacheId: string;
+    cacheKey: string;
+    force?: boolean;
+  }): Promise<NativeRevalidateResult>;
   clear(options: { cacheId: string }): Promise<void>;
 
   // Pin / Unpin

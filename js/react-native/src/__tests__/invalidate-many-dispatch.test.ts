@@ -34,7 +34,13 @@ describe("invalidateMany() - batch invalidation dispatch", () => {
     expect(__mockNm.invalidateMany).toHaveBeenCalledWith(
       expect.any(Number),
       ["a.mp4", "b.mp4", "c.mp4"],
+      false,
     );
+  });
+
+  it("asks native for a soft invalidation when told to", async () => {
+    await cache.invalidateMany(["a.mp4"], { mode: "soft" });
+    expect(__mockNm.invalidateMany).toHaveBeenCalledWith(expect.any(Number), ["a.mp4"], true);
   });
 
   it("answers an empty list without touching the bridge", async () => {

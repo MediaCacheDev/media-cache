@@ -27,6 +27,7 @@ import dev.mediacache.EvictionPolicy
 import dev.mediacache.EventCallback
 import dev.mediacache.GetOptions
 import dev.mediacache.IdleCacheDecayConfig
+import dev.mediacache.InvalidationMode
 import dev.mediacache.MediaCacheException
 import dev.mediacache.NegativeCacheConfig
 import dev.mediacache.KeyedEventCallback
@@ -1454,16 +1455,39 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun invalidate(instanceId: Double, cacheKey: String, promise: Promise) {
+    override fun invalidate(instanceId: Double, cacheKey: String, soft: Boolean, promise: Promise) {
         executor.execute {
             try {
-                getInstance(instanceId.toInt()).invalidate(cacheKey)
+                getInstance(instanceId.toInt()).invalidate(cacheKey, invalidationMode(soft))
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("INVALIDATE_ERROR", e.message, e)
             }
         }
     }
+
+    // On the get lane: it blocks for as long as the fetch it may start, and a
+    // call for a key already downloading has to reach the core to join it.
+    @ReactMethod
+    override fun revalidate(instanceId: Double, cacheKey: String, force: Boolean, promise: Promise) {
+        getLane.execute {
+            try {
+                val r = getInstance(instanceId.toInt()).revalidateBlocking(cacheKey, force)
+                promise.resolve(Arguments.createMap().apply {
+                    putString("status", r.status.wireName)
+                    putString("cacheKey", r.cacheKey)
+                    r.error?.let { putString("error", it) }
+                    r.errorCode?.let { putString("errorCode", it) }
+                    r.reason?.let { putString("reason", it) }
+                })
+            } catch (e: Exception) {
+                promise.reject("REVALIDATE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    private fun invalidationMode(soft: Boolean): InvalidationMode =
+        if (soft) InvalidationMode.SOFT else InvalidationMode.HARD
 
     @ReactMethod
     override fun pin(instanceId: Double, cacheKey: String, promise: Promise) {
@@ -1566,14 +1590,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun invalidateMany(instanceId: Double, cacheKeys: ReadableArray, promise: Promise) {
+    override fun invalidateMany(instanceId: Double, cacheKeys: ReadableArray, soft: Boolean, promise: Promise) {
         val list = ArrayList<String>(cacheKeys.size())
         for (i in 0 until cacheKeys.size()) {
             cacheKeys.getString(i)?.let { list.add(it) }
         }
         executor.execute {
             try {
-                promise.resolve(getInstance(instanceId.toInt()).invalidateMany(list))
+                promise.resolve(getInstance(instanceId.toInt()).invalidateMany(list, invalidationMode(soft)))
             } catch (e: Exception) {
                 promise.reject("INVALIDATE_MANY_ERROR", e.message, e)
             }
@@ -1581,10 +1605,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun invalidateByTag(instanceId: Double, tag: String, promise: Promise) {
+    override fun invalidateByTag(instanceId: Double, tag: String, soft: Boolean, promise: Promise) {
         executor.execute {
             try {
-                promise.resolve(getInstance(instanceId.toInt()).invalidateByTag(tag))
+                promise.resolve(getInstance(instanceId.toInt()).invalidateByTag(tag, invalidationMode(soft)))
             } catch (e: Exception) {
                 promise.reject("INVALIDATE_TAG_ERROR", e.message, e)
             }

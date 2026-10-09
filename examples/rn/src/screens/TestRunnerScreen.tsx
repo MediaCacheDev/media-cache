@@ -2961,6 +2961,83 @@ export function TestRunnerScreen() {
         };
       },
     },
+    // ── Explicit revalidation (require test-server running) ──────
+    {
+      id: 'revalidate-304',
+      label: 'revalidate: 304 keeps the bytes',
+      fn: async () => {
+        await backend.clear();
+        const r1 = await backend.get(`${TEST_SERVER}/etag/revalidate`);
+        const result = await backend.revalidate(r1.cacheKey);
+        const entry = result.status === 'not-modified' ? result.entry : null;
+        return {
+          ok: result.status === 'not-modified' && entry?.cachedBytes === r1.sizeBytes,
+          data: { status: result.status, size: entry?.cachedBytes, initialSize: r1.sizeBytes },
+        };
+      },
+    },
+    {
+      id: 'revalidate-200',
+      label: 'revalidate: 200 replaces the bytes',
+      fn: async () => {
+        await backend.clear();
+        const r1 = await backend.get(`${TEST_SERVER}/etag/update`);
+        const result = await backend.revalidate(r1.cacheKey);
+        const r2 = await backend.get(`${TEST_SERVER}/etag/update`, { strategy: 'cache-only' });
+        return {
+          ok: result.status === 'updated' && r2.sizeBytes !== r1.sizeBytes,
+          data: { status: result.status, initialSize: r1.sizeBytes, finalSize: r2.sizeBytes },
+        };
+      },
+    },
+    {
+      id: 'revalidate-force',
+      label: 'revalidate: force skips the conditional request',
+      fn: async () => {
+        await backend.clear();
+        const r1 = await backend.get(`${TEST_SERVER}/etag/revalidate`);
+        const result = await backend.revalidate(r1.cacheKey, { force: true });
+        return { ok: result.status === 'updated', data: { status: result.status } };
+      },
+    },
+    {
+      id: 'revalidate-unknown',
+      label: 'revalidate: unknown key fails with ENTRY_NOT_FOUND',
+      fn: async () => {
+        await backend.clear();
+        const result = await backend.revalidate('never-cached');
+        const errorCode = result.status === 'failed' ? result.errorCode : undefined;
+        return {
+          ok: result.status === 'failed' && errorCode === 'ENTRY_NOT_FOUND',
+          data: { status: result.status, errorCode },
+        };
+      },
+    },
+    {
+      id: 'revalidate-handle',
+      label: 'revalidate: from a handle',
+      fn: async () => {
+        await backend.clear();
+        const handle = backend.get(`${TEST_SERVER}/etag/revalidate`);
+        await handle;
+        const result = await handle.revalidate();
+        return { ok: result.status === 'not-modified', data: { status: result.status } };
+      },
+    },
+    {
+      id: 'invalidate-soft',
+      label: 'invalidate: soft keeps the entry, hard drops it',
+      fn: async () => {
+        await backend.clear();
+        await backend.get(TEST_URL_A);
+        const r = await backend.get(TEST_URL_A, { strategy: 'cache-only' });
+        await backend.invalidate(r.cacheKey, { mode: 'soft' });
+        const afterSoft = await backend.has(r.cacheKey);
+        await backend.invalidate(r.cacheKey);
+        const afterHard = await backend.has(r.cacheKey);
+        return { ok: afterSoft && !afterHard, data: { afterSoft, afterHard } };
+      },
+    },
     // ── RN state-sync pipeline: native cache events → BackendCacheStore → Redux/Zustand ──
     {
       id: 'state-sync-redux',

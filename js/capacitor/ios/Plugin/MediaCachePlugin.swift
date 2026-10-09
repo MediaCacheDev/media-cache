@@ -28,6 +28,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "invalidate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "invalidateMany", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "invalidateByTag", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "revalidate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pin", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "unpin", returnType: CAPPluginReturnPromise),
@@ -752,8 +753,30 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId and cacheKey required")
             return
         }
-        cache.invalidate(cacheKey)
+        cache.invalidate(cacheKey, mode: Self.invalidationMode(call))
         call.resolve()
+    }
+
+    private static func invalidationMode(_ call: CAPPluginCall) -> MediaCacheKit.InvalidationMode {
+        (call.getBool("soft") ?? false) ? .soft : .hard
+    }
+
+    @objc func revalidate(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId and cacheKey required")
+            return
+        }
+        let force = call.getBool("force") ?? false
+        Task.detached(priority: .userInitiated) {
+            let r = await cache.revalidate(cacheKey, force: force)
+            var out: [String: Any] = ["status": r.status.rawValue, "cacheKey": r.cacheKey]
+            if let error = r.error { out["error"] = error }
+            if let errorCode = r.errorCode { out["errorCode"] = errorCode }
+            if let reason = r.reason { out["reason"] = reason }
+            call.resolve(out)
+        }
     }
 
     @objc func invalidateMany(_ call: CAPPluginCall) {
@@ -763,7 +786,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let cacheKeys = (call.getArray("cacheKeys") as? [String]) ?? []
-        call.resolve(["count": cache.invalidateMany(cacheKeys)])
+        call.resolve(["count": cache.invalidateMany(cacheKeys, mode: Self.invalidationMode(call))])
     }
 
     @objc func invalidateByTag(_ call: CAPPluginCall) {
@@ -773,7 +796,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId and tag required")
             return
         }
-        let count = cache.invalidateByTag(tag)
+        let count = cache.invalidateByTag(tag, mode: Self.invalidationMode(call))
         call.resolve(["count": count])
     }
 

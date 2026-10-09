@@ -1115,11 +1115,81 @@ describe('NativeMediaCache', () => {
       expect(mockNative.invalidateMany).toHaveBeenCalledWith({
         cacheId: 'cache-invalidate-many',
         cacheKeys: ['a', 'b', 'gone'],
+        soft: false,
       });
 
       // Nothing to ask native about, so the bridge is left alone.
       expect(await cache.invalidateMany([])).toBe(0);
       expect(mockNative.invalidateMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks native for a soft invalidation only when told to', async () => {
+      const cache = await createCache('cache-invalidate-soft');
+      mockNative.invalidate = vi.fn().mockResolvedValue(undefined);
+      mockNative.invalidateByTag = vi.fn().mockResolvedValue({ count: 1 });
+
+      await cache.invalidate('a');
+      await cache.invalidate('a', { mode: 'soft' });
+      await cache.invalidateByTag('posters', { mode: 'soft' });
+
+      expect(mockNative.invalidate).toHaveBeenNthCalledWith(1, {
+        cacheId: 'cache-invalidate-soft',
+        cacheKey: 'a',
+        soft: false,
+      });
+      expect(mockNative.invalidate).toHaveBeenNthCalledWith(2, {
+        cacheId: 'cache-invalidate-soft',
+        cacheKey: 'a',
+        soft: true,
+      });
+      expect(mockNative.invalidateByTag).toHaveBeenCalledWith({
+        cacheId: 'cache-invalidate-soft',
+        tag: 'posters',
+        soft: true,
+      });
+    });
+
+    it('reads the entry back after a settled revalidation', async () => {
+      const cache = await createCache('cache-revalidate');
+      const entry = { cacheKey: 'k1', url: 'https://cdn.test/1.bin' };
+      mockNative.revalidate = vi.fn().mockResolvedValue({ status: 'updated', cacheKey: 'k1' });
+      mockNative.getEntry = vi.fn().mockResolvedValue(entry);
+
+      const result = await cache.revalidate('k1', { force: true });
+
+      expect(mockNative.revalidate).toHaveBeenCalledWith({
+        cacheId: 'cache-revalidate',
+        cacheKey: 'k1',
+        force: true,
+      });
+      expect(result).toEqual({ status: 'updated', cacheKey: 'k1', entry });
+    });
+
+    it('turns a failed or unsupported revalidation into a result, without reading the entry', async () => {
+      const cache = await createCache('cache-revalidate-failed');
+      mockNative.getEntry = vi.fn();
+      mockNative.revalidate = vi
+        .fn()
+        .mockResolvedValueOnce({
+          status: 'failed',
+          cacheKey: 'gone',
+          error: 'no cached entry for this key',
+          errorCode: 'ENTRY_NOT_FOUND',
+        })
+        .mockResolvedValueOnce({ status: 'unsupported', cacheKey: 'clip', reason: 'video' });
+
+      const failed = await cache.revalidate('gone');
+      expect(failed.status).toBe('failed');
+      if (failed.status === 'failed') {
+        expect(failed.error.message).toBe('no cached entry for this key');
+        expect(failed.errorCode).toBe('ENTRY_NOT_FOUND');
+      }
+      expect(await cache.revalidate('clip')).toEqual({
+        status: 'unsupported',
+        cacheKey: 'clip',
+        reason: 'video',
+      });
+      expect(mockNative.getEntry).not.toHaveBeenCalled();
     });
 
     it('release never reaches the bridge', async () => {

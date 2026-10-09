@@ -3,6 +3,7 @@ import type {
   CacheMetrics as BackendCacheMetrics,
   DownloadMode,
   FailureRecord,
+  InvalidationMode,
   NegativeCacheConfig,
   Priority,
   PutData,
@@ -16,6 +17,7 @@ import type {
 import type { FacadeCacheEntry as BackendCacheEntry } from "../facade-entry.js";
 import type {
   FacadeCacheStats as BackendCacheStats,
+  FacadeRevalidateResult as BackendRevalidateResult,
   FacadeSyncResult as BackendSyncResult,
   FacadeVideoSource as BackendVideoSource,
 } from "../facade-types.js";
@@ -34,6 +36,7 @@ export type {
   BackendCacheEntry,
   BackendCacheMetrics,
   BackendCacheStats,
+  BackendRevalidateResult,
   BackendSyncResult,
   BackendVideoSource,
   BackendWarmVideoSectionResult,
@@ -374,6 +377,12 @@ export interface BackendHandleControls {
   setPriority(priority: Priority): void;
 
   /**
+   * {@link MediaCache.revalidate} for this handle's key, once its own request
+   * has settled.
+   */
+  revalidate(options?: { force?: boolean }): Promise<BackendRevalidateResult>;
+
+  /**
    * Free what backs this handle's `src` when it is not a stored file: its
    * body held natively on iOS and Android (network-only, or stored by an
    * adapter that keeps no files), its `blob:` URLs on the JS engine.
@@ -551,8 +560,18 @@ export interface MediaCache {
   /** Existence check - accepts a URL or an already-resolved cache key. */
   has(urlOrCacheKey: string): Promise<boolean>;
 
-  /** Remove a cached entry and its bytes. */
-  invalidate(cacheKey: string): Promise<void>;
+  /**
+   * Remove a cached entry and its bytes, or with `mode: "soft"` keep them and
+   * mark the entry stale so the next `get()` revalidates it.
+   */
+  invalidate(cacheKey: string, options?: { mode?: InvalidationMode }): Promise<void>;
+
+  /**
+   * Fetch the latest version of a cached entry now: a conditional request
+   * when it has validators, a full download otherwise or with `force`.
+   * Resolves the outcome rather than rejecting - see `RevalidateResult`.
+   */
+  revalidate(cacheKey: string, options?: { force?: boolean }): Promise<BackendRevalidateResult>;
 
   /**
    * Free what backs `cacheKey`'s resolved `src` when it is not a stored file: the
@@ -568,10 +587,10 @@ export interface MediaCache {
    * the keys had an entry, so a caller working from stale state learns what
    * was actually there.
    */
-  invalidateMany(cacheKeys: string[]): Promise<number>;
+  invalidateMany(cacheKeys: string[], options?: { mode?: InvalidationMode }): Promise<number>;
 
   /** Remove every entry carrying this tag. Resolves the number removed. */
-  invalidateByTag(tag: string): Promise<number>;
+  invalidateByTag(tag: string, options?: { mode?: InvalidationMode }): Promise<number>;
 
   /**
    * Protect an entry from size and policy eviction. Orthogonal to TTL: a

@@ -18,6 +18,8 @@ import type {
   CacheEntry,
   CacheMetrics,
   SyncResult,
+  InvalidationMode,
+  RevalidateResult,
   CacheEvent,
   GetOptions,
   PutOptions,
@@ -1106,6 +1108,7 @@ export class NativeMediaCache implements MediaCache {
         // Per-key producer-cadence retuning for `handle.on(type, …, {everyMs})`
         // - bound to this handle's key (design §10).
         registerCadence: (type, everyMs) => this.registerCadence(type, cacheKey, everyMs),
+        revalidate: (options) => this.revalidate(cacheKey, options),
         log: this._log,
       },
       url,
@@ -1660,9 +1663,37 @@ export class NativeMediaCache implements MediaCache {
     }
   }
 
-  async invalidate(cacheKey: string): Promise<void> {
+  async invalidate(cacheKey: string, options?: { mode?: InvalidationMode }): Promise<void> {
     this.ensureAlive();
-    await this._nm.invalidate(this._instanceId, cacheKey);
+    await this._nm.invalidate(this._instanceId, cacheKey, options?.mode === 'soft');
+  }
+
+  /**
+   * Fetch the latest version of a cached entry now: a conditional request
+   * when it has an `ETag` or `Last-Modified`, a full download otherwise or
+   * with `force`. A call for a key already downloading joins that download.
+   *
+   * Never rejects for an outcome: a failure before the new body arrives keeps
+   * the cached copy and resolves `failed`. Video, composite, member and
+   * partial entries resolve `unsupported` without a request.
+   */
+  async revalidate(cacheKey: string, options?: { force?: boolean }): Promise<RevalidateResult> {
+    this.ensureAlive();
+    const r = await this._nm.revalidate(this._instanceId, cacheKey, options?.force === true);
+    switch (r.status) {
+      case 'updated':
+      case 'not-modified':
+        return { status: r.status, cacheKey: r.cacheKey, entry: await this.getEntry(r.cacheKey) };
+      case 'unsupported':
+        return { status: 'unsupported', cacheKey: r.cacheKey, reason: r.reason ?? 'partial' };
+      default:
+        return {
+          status: 'failed',
+          cacheKey: r.cacheKey,
+          error: new Error(r.error ?? 'revalidation failed'),
+          ...(r.errorCode ? { errorCode: r.errorCode } : {}),
+        };
+    }
   }
 
   async release(cacheKey: string): Promise<void> {
@@ -1713,15 +1744,18 @@ export class NativeMediaCache implements MediaCache {
    * entry. One bridge crossing rather than one per key, and the index rows
    * drop together.
    */
-  async invalidateMany(cacheKeys: string[]): Promise<number> {
+  async invalidateMany(
+    cacheKeys: string[],
+    options?: { mode?: InvalidationMode },
+  ): Promise<number> {
     this.ensureAlive();
     if (cacheKeys.length === 0) return 0;
-    return this._nm.invalidateMany(this._instanceId, cacheKeys);
+    return this._nm.invalidateMany(this._instanceId, cacheKeys, options?.mode === 'soft');
   }
 
-  async invalidateByTag(tag: string): Promise<number> {
+  async invalidateByTag(tag: string, options?: { mode?: InvalidationMode }): Promise<number> {
     this.ensureAlive();
-    return this._nm.invalidateByTag(this._instanceId, tag);
+    return this._nm.invalidateByTag(this._instanceId, tag, options?.mode === 'soft');
   }
 
   async clear(): Promise<void> {

@@ -1363,6 +1363,86 @@ const TestRunnerPage: React.FC = () => {
         };
       },
     },
+    // ── Explicit revalidation (require test-server running) ──────
+    {
+      id: 'revalidate-304',
+      label: 'revalidate: 304 keeps the bytes',
+      fn: async (): Promise<Result> => {
+        await cache.clear();
+        const r1 = await cache.get(`${TEST_SERVER}/etag/revalidate`);
+        if (!r1) return { ok: false, data: { reason: 'initial get missed' } };
+        const result = await cache.revalidate(r1.cacheKey);
+        const entry = result.status === 'not-modified' ? result.entry : null;
+        return {
+          ok: result.status === 'not-modified' && entry?.cachedBytes === r1.sizeBytes,
+          data: { status: result.status, size: entry?.cachedBytes, initialSize: r1.sizeBytes },
+        };
+      },
+    },
+    {
+      id: 'revalidate-200',
+      label: 'revalidate: 200 replaces the bytes',
+      fn: async (): Promise<Result> => {
+        await cache.clear();
+        const r1 = await cache.get(`${TEST_SERVER}/etag/update`);
+        if (!r1) return { ok: false, data: { reason: 'initial get missed' } };
+        const result = await cache.revalidate(r1.cacheKey);
+        const r2 = await cache.get(`${TEST_SERVER}/etag/update`, { strategy: 'cache-only' });
+        return {
+          ok: result.status === 'updated' && r2 !== null && r2.sizeBytes !== r1.sizeBytes,
+          data: { status: result.status, initialSize: r1.sizeBytes, finalSize: r2?.sizeBytes },
+        };
+      },
+    },
+    {
+      id: 'revalidate-force',
+      label: 'revalidate: force skips the conditional request',
+      fn: async (): Promise<Result> => {
+        await cache.clear();
+        const r1 = await cache.get(`${TEST_SERVER}/etag/revalidate`);
+        if (!r1) return { ok: false, data: { reason: 'initial get missed' } };
+        const result = await cache.revalidate(r1.cacheKey, { force: true });
+        return { ok: result.status === 'updated', data: { status: result.status } };
+      },
+    },
+    {
+      id: 'revalidate-unknown',
+      label: 'revalidate: unknown key fails with ENTRY_NOT_FOUND',
+      fn: async (): Promise<Result> => {
+        await cache.clear();
+        const result = await cache.revalidate('never-cached');
+        const errorCode = result.status === 'failed' ? result.errorCode : undefined;
+        return {
+          ok: result.status === 'failed' && errorCode === 'ENTRY_NOT_FOUND',
+          data: { status: result.status, errorCode },
+        };
+      },
+    },
+    {
+      id: 'revalidate-handle',
+      label: 'revalidate: from a handle',
+      fn: async (): Promise<Result> => {
+        await cache.clear();
+        const handle = cache.get(`${TEST_SERVER}/etag/revalidate`);
+        await handle;
+        const result = await handle.revalidate();
+        return { ok: result.status === 'not-modified', data: { status: result.status } };
+      },
+    },
+    {
+      id: 'invalidate-soft',
+      label: 'invalidate: soft keeps the entry, hard drops it',
+      fn: async (): Promise<Result> => {
+        await cache.clear();
+        const r = await cache.get(TEST_URL_A);
+        if (!r) return { ok: false, data: { reason: 'initial get missed' } };
+        await cache.invalidate(r.cacheKey, { mode: 'soft' });
+        const afterSoft = await cache.has(r.cacheKey);
+        await cache.invalidate(r.cacheKey);
+        const afterHard = await cache.has(r.cacheKey);
+        return { ok: afterSoft && !afterHard, data: { afterSoft, afterHard } };
+      },
+    },
     {
       // Drives the full reactive path: native C++ entryRevalidated → Capacitor
       // bridge MediaCacheEvent → watchMedia → src#v=… flip. Asserts the

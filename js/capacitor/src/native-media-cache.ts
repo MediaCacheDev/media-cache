@@ -44,6 +44,8 @@ import type {
   StreamingSessionOptions,
   SubscribeOptions,
   SyncResult,
+  InvalidationMode,
+  RevalidateResult,
   VideoCacheProgressEvent,
   VideoMemberStoreConfig,
   VideoPlaybackEvent,
@@ -252,6 +254,7 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
         this._plugin.setPriority({ cacheId: this._cacheId, cacheKey, priority: PRIORITY_MAP[priority] ?? 1 }),
       subscribe: (eventType, cb) => this._subscribe(eventType, cb),
       registerCadence: (eventType, everyMs) => this._registerCadence(eventType, cacheKey, everyMs),
+      revalidate: (options) => this.revalidate(cacheKey, options),
     });
 
     let live = this._liveHandles.get(cacheKey);
@@ -368,17 +371,41 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
 
   // ── Invalidation / pinning ─────────────────────────────────────────────
 
-  invalidate(cacheKey: string): Promise<void> {
-    return this._plugin.invalidate({ cacheId: this._cacheId, cacheKey });
+  invalidate(cacheKey: string, options?: { mode?: InvalidationMode }): Promise<void> {
+    return this._plugin.invalidate({ cacheId: this._cacheId, cacheKey, soft: options?.mode === 'soft' });
   }
 
-  async invalidateMany(cacheKeys: string[]): Promise<number> {
+  async invalidateMany(cacheKeys: string[], options?: { mode?: InvalidationMode }): Promise<number> {
     if (cacheKeys.length === 0) return 0;
-    return (await this._plugin.invalidateMany({ cacheId: this._cacheId, cacheKeys })).count;
+    const soft = options?.mode === 'soft';
+    return (await this._plugin.invalidateMany({ cacheId: this._cacheId, cacheKeys, soft })).count;
   }
 
-  async invalidateByTag(tag: string): Promise<number> {
-    return (await this._plugin.invalidateByTag({ cacheId: this._cacheId, tag })).count;
+  async invalidateByTag(tag: string, options?: { mode?: InvalidationMode }): Promise<number> {
+    const soft = options?.mode === 'soft';
+    return (await this._plugin.invalidateByTag({ cacheId: this._cacheId, tag, soft })).count;
+  }
+
+  async revalidate(cacheKey: string, options?: { force?: boolean }): Promise<RevalidateResult> {
+    const r = await this._plugin.revalidate({
+      cacheId: this._cacheId,
+      cacheKey,
+      force: options?.force === true,
+    });
+    switch (r.status) {
+      case 'updated':
+      case 'not-modified':
+        return { status: r.status, cacheKey: r.cacheKey, entry: await this.getEntry(r.cacheKey) };
+      case 'unsupported':
+        return { status: 'unsupported', cacheKey: r.cacheKey, reason: r.reason ?? 'partial' };
+      default:
+        return {
+          status: 'failed',
+          cacheKey: r.cacheKey,
+          error: new Error(r.error ?? 'revalidation failed'),
+          ...(r.errorCode ? { errorCode: r.errorCode } : {}),
+        };
+    }
   }
 
   pin(cacheKey: string): Promise<void> {

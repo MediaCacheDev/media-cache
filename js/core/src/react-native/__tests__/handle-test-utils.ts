@@ -25,6 +25,7 @@ export function fakeHandle(
     onChange: () => () => {},
     cancel: () => {},
     setPriority: () => {},
+    revalidate: () => new Promise(() => {}),
     release: () => {},
     ...overrides,
   };

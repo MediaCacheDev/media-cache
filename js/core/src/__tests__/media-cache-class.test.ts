@@ -57,6 +57,7 @@ const SURFACE = [
   "prefetchStream",
   "put",
   "resetMetrics",
+  "revalidate",
   "runProactiveSweep",
   "setVideoEvictionMode",
   "stats",

@@ -15,6 +15,7 @@ import {
   entryCachedBytes,
   resolveCacheKey,
   toFacadeEntry,
+  toFacadeRevalidateResult,
   toFacadeStats,
   toFacadeSyncResult,
 } from 'media-cache';
@@ -57,6 +58,8 @@ import type {
   StreamingSessionOptions,
   SubscribeOptions,
   SyncResult,
+  InvalidationMode,
+  RevalidateResult,
   VideoMemberStoreConfig,
   VideoShape,
 } from './definitions';
@@ -251,6 +254,7 @@ export class JsMediaCache implements MediaCache, PlayerHost {
         return { remove: async () => off() };
       },
       registerCadence: (eventType, everyMs) => this._registerCadence(eventType, cacheKey, everyMs),
+      revalidate: (options) => this.revalidate(cacheKey, options),
     });
 
     let live = this._liveHandles.get(cacheKey);
@@ -353,16 +357,20 @@ export class JsMediaCache implements MediaCache, PlayerHost {
 
   // ── Invalidation / pinning ─────────────────────────────────────────────
 
-  invalidate(cacheKey: string): Promise<void> {
-    return this._cache.invalidate(cacheKey);
+  invalidate(cacheKey: string, options?: { mode?: InvalidationMode }): Promise<void> {
+    return this._cache.invalidate(cacheKey, options);
   }
 
-  invalidateMany(cacheKeys: string[]): Promise<number> {
-    return this._cache.invalidateMany(cacheKeys);
+  invalidateMany(cacheKeys: string[], options?: { mode?: InvalidationMode }): Promise<number> {
+    return this._cache.invalidateMany(cacheKeys, options);
   }
 
-  invalidateByTag(tag: string): Promise<number> {
-    return this._cache.invalidateByTag(tag);
+  invalidateByTag(tag: string, options?: { mode?: InvalidationMode }): Promise<number> {
+    return this._cache.invalidateByTag(tag, options);
+  }
+
+  async revalidate(cacheKey: string, options?: { force?: boolean }): Promise<RevalidateResult> {
+    return toFacadeRevalidateResult(await this._cache.revalidate(cacheKey, options));
   }
 
   pin(cacheKey: string): Promise<void> {

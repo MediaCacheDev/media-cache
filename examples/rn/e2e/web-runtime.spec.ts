@@ -342,6 +342,17 @@ const PORTABLE_OPS: ReadonlyArray<{
     ids: ['etag-stored', 'etag-304', 'etag-update'],
   },
   {
+    group: 'explicit revalidation',
+    ids: [
+      'revalidate-304',
+      'revalidate-200',
+      'revalidate-force',
+      'revalidate-unknown',
+      'revalidate-handle',
+      'invalidate-soft',
+    ],
+  },
+  {
     group: 'events',
     ids: [
       'event-types',

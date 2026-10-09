@@ -54,6 +54,10 @@
 - (void *)runtime;
 @end
 
+static mediacache::InvalidationMode MCInvalidationMode(BOOL soft) {
+    return soft ? mediacache::InvalidationMode::Soft : mediacache::InvalidationMode::Hard;
+}
+
 static dispatch_queue_t MCBackgroundQueue(void) {
     static dispatch_queue_t queue;
     static dispatch_once_t onceToken;
@@ -1131,17 +1135,53 @@ RCT_EXPORT_METHOD(putFromPath:(double)instanceId
 
 RCT_EXPORT_METHOD(invalidate:(double)instanceId
                  cacheKey:(NSString *)cacheKey
+                     soft:(BOOL)soft
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
             auto* cache = [self cacheForInstance:(int)instanceId];
-            if (cache) cache->invalidate(std::string(cacheKey.UTF8String));
+            if (cache) cache->invalidate(std::string(cacheKey.UTF8String), MCInvalidationMode(soft));
             resolve(nil);
         } @catch (NSException *exception) {
             reject(@"INVALIDATE_ERROR", exception.reason, nil);
         }
     });
+}
+
+// On the get lane rather than MCBackgroundQueue: it blocks for as long as the
+// fetch it may start, and a call for a key already downloading has to reach
+// the core's leader gate to join that download.
+RCT_EXPORT_METHOD(revalidate:(double)instanceId
+                    cacheKey:(NSString *)cacheKey
+                       force:(BOOL)force
+                     resolve:(RCTPromiseResolveBlock)resolve
+                      reject:(RCTPromiseRejectBlock)reject) {
+    auto* cache = [self cacheForInstance:(int)instanceId];
+    if (!cache) {
+        reject(@"CACHE_ERROR", @"Invalid instance", nil);
+        return;
+    }
+    std::string key(cacheKey.UTF8String);
+    [MCGetLane() addOperationWithBlock:^{
+        @try {
+            mediacache::RevalidateOptions opts;
+            opts.force = force;
+            auto r = cache->revalidate(key, opts);
+            NSMutableDictionary *out = [@{
+                @"status": @(mediacache::revalidateStatusName(r.status)),
+                @"cacheKey": [NSString stringWithUTF8String:r.cacheKey.c_str()],
+            } mutableCopy];
+            if (r.status == mediacache::RevalidateStatus::Failed) {
+                out[@"error"] = [NSString stringWithUTF8String:r.error.c_str()];
+            }
+            if (!r.errorCode.empty()) out[@"errorCode"] = [NSString stringWithUTF8String:r.errorCode.c_str()];
+            if (!r.reason.empty()) out[@"reason"] = [NSString stringWithUTF8String:r.reason.c_str()];
+            resolve(out);
+        } @catch (NSException *exception) {
+            reject(@"REVALIDATE_ERROR", exception.reason, nil);
+        }
+    }];
 }
 
 RCT_EXPORT_METHOD(pin:(double)instanceId
@@ -1289,6 +1329,7 @@ RCT_EXPORT_METHOD(listChunks:(double)instanceId
 
 RCT_EXPORT_METHOD(invalidateMany:(double)instanceId
                   cacheKeys:(NSArray *)cacheKeys
+                       soft:(BOOL)soft
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -1303,7 +1344,7 @@ RCT_EXPORT_METHOD(invalidateMany:(double)instanceId
             for (id cacheKey in cacheKeys) {
                 if ([cacheKey isKindOfClass:[NSString class]]) list.emplace_back([cacheKey UTF8String]);
             }
-            resolve(@(cache->invalidateMany(list)));
+            resolve(@(cache->invalidateMany(list, MCInvalidationMode(soft))));
         } @catch (NSException *exception) {
             reject(@"INVALIDATE_MANY_ERROR", exception.reason, nil);
         }
@@ -1312,6 +1353,7 @@ RCT_EXPORT_METHOD(invalidateMany:(double)instanceId
 
 RCT_EXPORT_METHOD(invalidateByTag:(double)instanceId
                   tag:(NSString *)tag
+                 soft:(BOOL)soft
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -1321,7 +1363,7 @@ RCT_EXPORT_METHOD(invalidateByTag:(double)instanceId
                 resolve(@(0));
                 return;
             }
-            resolve(@(cache->invalidateByTag(std::string(tag.UTF8String))));
+            resolve(@(cache->invalidateByTag(std::string(tag.UTF8String), MCInvalidationMode(soft))));
         } @catch (NSException *exception) {
             reject(@"INVALIDATE_TAG_ERROR", exception.reason, nil);
         }

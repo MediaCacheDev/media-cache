@@ -281,6 +281,41 @@ export type VideoStorageMode = "chunked" | "segmented" | "sparse";
 /** Invalidation mode - soft marks stale, hard deletes immediately. */
 export type InvalidationMode = "soft" | "hard";
 
+/** Options for {@link MediaCache.revalidate} and {@link Handle.revalidate}. */
+export interface RevalidateOptions {
+  /**
+   * Skip the conditional request and always download again - for origins
+   * whose `ETag` / `Last-Modified` can't be trusted. Has no effect when the
+   * call joins a download already in flight for the key.
+   */
+  force?: boolean;
+  signal?: AbortSignal;
+}
+
+/**
+ * Why an entry can't be revalidated: it doesn't hold one whole file.
+ *
+ * - `member` - a chunk or segment of a parent entry;
+ * - `video` - a progressive video parent or segmented storage;
+ * - `composite` - an HLS/DASH or byte-range composite parent;
+ * - `partial` - any other entry that isn't complete.
+ */
+export type RevalidateUnsupportedReason = "member" | "video" | "composite" | "partial";
+
+/**
+ * What a revalidation found. Never thrown: a failed revalidation leaves the
+ * cached copy in place, so it is an answer rather than an exception.
+ *
+ * `errorCode` is the stable code when there is one - `ENTRY_NOT_FOUND`,
+ * `NO_SOURCE_URL` (stored with `put()` and no URL), `REQUEST_SUPPRESSED`, or
+ * the `code` of the `MediaCacheError` that ended the request.
+ */
+export type RevalidateResult =
+  | { status: "updated"; cacheKey: string; entry: CacheEntry }
+  | { status: "not-modified"; cacheKey: string; entry: CacheEntry }
+  | { status: "failed"; cacheKey: string; error: Error; errorCode?: string }
+  | { status: "unsupported"; cacheKey: string; reason: RevalidateUnsupportedReason };
+
 /** Network fetcher function signature - pluggable networking. */
 /**
  * Init bag passed to a {@link Fetcher}. Extends the standard `RequestInit`
@@ -1740,6 +1775,14 @@ export interface HandleSubscribeOptions {
 export interface Handle extends Promise<CachedMedia> {
   cancel(): void;
   setPriority(priority: Priority): void;
+
+  /**
+   * Fetch the latest version of this handle's entry now - `cache.revalidate()`
+   * for {@link cacheKey}, once the handle's own request has settled. After an
+   * `updated` result `src` moves to the new bytes, as it does after a
+   * background SWR revalidation.
+   */
+  revalidate(options?: RevalidateOptions): Promise<RevalidateResult>;
 
   /**
    * Release resources owned by this handle. In non-SW web mode the handle

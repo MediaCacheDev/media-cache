@@ -984,6 +984,38 @@ export interface SyncResult {
   repairedEntries: number;
 }
 
+/**
+ * Why an entry can't be revalidated: it doesn't hold one whole file.
+ *
+ * - `member` - a chunk or segment of a parent entry;
+ * - `video` - a progressive video parent or segmented storage;
+ * - `composite` - an HLS/DASH or byte-range composite parent;
+ * - `partial` - any other entry that isn't complete.
+ */
+export type RevalidateUnsupportedReason = 'member' | 'video' | 'composite' | 'partial';
+
+/**
+ * What a revalidation found. Never thrown: a failed revalidation leaves the
+ * cached copy in place, so it is an answer rather than an exception.
+ *
+ * `entry` is read back after the refetch, so it is `null` if the entry went in
+ * between. `errorCode` is the stable code when there is one - `ENTRY_NOT_FOUND`,
+ * `NO_SOURCE_URL` (stored with `put()` and no URL) or `REQUEST_SUPPRESSED`.
+ */
+export type RevalidateResult =
+  | { status: 'updated' | 'not-modified'; cacheKey: string; entry: CacheEntry | null }
+  | { status: 'failed'; cacheKey: string; error: Error; errorCode?: string }
+  | { status: 'unsupported'; cacheKey: string; reason: RevalidateUnsupportedReason };
+
+/** The bridge's answer to `revalidate`, before the entry is read back. */
+export interface NativeRevalidateResult {
+  status: 'updated' | 'not-modified' | 'failed' | 'unsupported';
+  cacheKey: string;
+  error?: string;
+  errorCode?: string;
+  reason?: RevalidateUnsupportedReason;
+}
+
 export interface CacheEvent {
   type: EventType;
   cacheKey: string;
@@ -1736,7 +1768,8 @@ export interface MediaCacheNativeModule {
     options: Record<string, unknown>,
   ): Promise<string>;
   has(instanceId: number, cacheKey: string): Promise<boolean>;
-  invalidate(instanceId: number, cacheKey: string): Promise<void>;
+  invalidate(instanceId: number, cacheKey: string, soft: boolean): Promise<void>;
+  revalidate(instanceId: number, cacheKey: string, force: boolean): Promise<NativeRevalidateResult>;
   pin(instanceId: number, cacheKey: string): Promise<void>;
   unpin(instanceId: number, cacheKey: string): Promise<void>;
   /** Flush coalesced index changes to the backing store now (§5.6). */
@@ -1752,8 +1785,8 @@ export interface MediaCacheNativeModule {
     deviceFreeBytes: number,
     signalled: boolean,
   ): Promise<number>;
-  invalidateMany(instanceId: number, cacheKeys: string[]): Promise<number>;
-  invalidateByTag(instanceId: number, tag: string): Promise<number>;
+  invalidateMany(instanceId: number, cacheKeys: string[], soft: boolean): Promise<number>;
+  invalidateByTag(instanceId: number, tag: string, soft: boolean): Promise<number>;
   clear(instanceId: number): Promise<void>;
   stats(instanceId: number): Promise<CacheStats>;
   metrics(instanceId: number): Promise<CacheMetrics>;

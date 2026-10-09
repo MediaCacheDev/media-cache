@@ -106,7 +106,13 @@ export interface Spec extends TurboModule {
   putFromPath(instanceId: number, url: string | null, srcPath: string, move: boolean, options: Object): Promise<string>;
 
   has(instanceId: number, cacheKey: string): Promise<boolean>;
-  invalidate(instanceId: number, cacheKey: string): Promise<void>;
+  invalidate(instanceId: number, cacheKey: string, soft: boolean): Promise<void>;
+  /**
+   * Resolves `{ status, cacheKey, error?, errorCode?, reason? }` - status is
+   * `updated`, `not-modified`, `failed` or `unsupported`. JS reads the entry
+   * back itself.
+   */
+  revalidate(instanceId: number, cacheKey: string, force: boolean): Promise<Object>;
   pin(instanceId: number, cacheKey: string): Promise<void>;
   unpin(instanceId: number, cacheKey: string): Promise<void>;
   flushIndex(instanceId: number): Promise<void>;
@@ -115,8 +121,8 @@ export interface Spec extends TurboModule {
     deviceFreeBytes: number,
     signalled: boolean,
   ): Promise<number>;
-  invalidateMany(instanceId: number, cacheKeys: string[]): Promise<number>;
-  invalidateByTag(instanceId: number, tag: string): Promise<number>;
+  invalidateMany(instanceId: number, cacheKeys: string[], soft: boolean): Promise<number>;
+  invalidateByTag(instanceId: number, tag: string, soft: boolean): Promise<number>;
   clear(instanceId: number): Promise<void>;
   stats(instanceId: number): Promise<Object>;
   metrics(instanceId: number): Promise<Object>;

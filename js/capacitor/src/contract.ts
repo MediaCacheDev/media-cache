@@ -20,10 +20,12 @@ import type {
   EventType,
   FailureRecord,
   GetOptions,
+  InvalidationMode,
   MemberKind,
   PrefetchItem,
   PutData,
   PutOptions,
+  RevalidateResult,
   StreamingSessionOptions,
   SubscribeOptions,
   SyncResult,
@@ -116,11 +118,23 @@ export interface MediaCache {
   put(url: string | null, data: PutData, options?: PutOptions): Promise<string>;
   /** Is there an entry for this URL or cache key? Existence only. */
   has(urlOrCacheKey: string): Promise<boolean>;
-  invalidate(cacheKey: string): Promise<void>;
+  /**
+   * Remove an entry and its bytes, or with `mode: "soft"` keep them and mark
+   * the entry stale so the next `get()` revalidates it.
+   */
+  invalidate(cacheKey: string, options?: { mode?: InvalidationMode }): Promise<void>;
   /** Resolves how many of `cacheKeys` had an entry. */
-  invalidateMany(cacheKeys: string[]): Promise<number>;
+  invalidateMany(cacheKeys: string[], options?: { mode?: InvalidationMode }): Promise<number>;
   /** Resolves how many entries carried `tag`. */
-  invalidateByTag(tag: string): Promise<number>;
+  invalidateByTag(tag: string, options?: { mode?: InvalidationMode }): Promise<number>;
+  /**
+   * Fetch the latest version of a cached entry now: a conditional request
+   * when it has an `ETag` or `Last-Modified`, a full download otherwise or
+   * with `force`. A call for a key already downloading joins that download.
+   * Never rejects for an outcome - see {@link RevalidateResult}. Video,
+   * composite, member and partial entries resolve `unsupported`.
+   */
+  revalidate(cacheKey: string, options?: { force?: boolean }): Promise<RevalidateResult>;
   pin(cacheKey: string): Promise<void>;
   unpin(cacheKey: string): Promise<void>;
   clear(): Promise<void>;

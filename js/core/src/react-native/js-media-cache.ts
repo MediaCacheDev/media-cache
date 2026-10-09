@@ -10,6 +10,7 @@ import type {
   PrefetchItem,
   Handle,
   HandleStatus,
+  InvalidationMode,
   StreamOptions,
   VideoShape,
 } from "../types.js";
@@ -17,7 +18,7 @@ import { logOf, type Log } from "../logging/index.js";
 import { createAbortError } from "../errors.js";
 import { MediaCache as CoreMediaCache } from "../media-cache.js";
 import { toFacadeEntry } from "../facade-entry.js";
-import { toFacadeStats, toFacadeSyncResult } from "../facade-types.js";
+import { toFacadeRevalidateResult, toFacadeStats, toFacadeSyncResult } from "../facade-types.js";
 import { VideoMemberStore as CoreVideoMemberStore } from "../video/video-member-store.js";
 import type {
   MediaCache,
@@ -40,6 +41,7 @@ import type {
   BackendHandle,
   BackendHandleControls,
   BackendHandleStatus,
+  BackendRevalidateResult,
   BackendSyncResult,
   BackendStreamOptions,
   BackendSubscribeOptions,
@@ -224,6 +226,9 @@ function attachHandleControls(
     },
     setPriority(priority) {
       handle.setPriority(priority);
+    },
+    async revalidate(options) {
+      return toFacadeRevalidateResult(await handle.revalidate(options));
     },
     release() {
       handle.release();
@@ -465,8 +470,15 @@ export class JsMediaCache implements MediaCache {
     return this._cache.has(urlOrCacheKey);
   }
 
-  invalidate(cacheKey: string): Promise<void> {
-    return this._cache.invalidate(cacheKey);
+  invalidate(cacheKey: string, options?: { mode?: InvalidationMode }): Promise<void> {
+    return this._cache.invalidate(cacheKey, options);
+  }
+
+  async revalidate(
+    cacheKey: string,
+    options?: { force?: boolean },
+  ): Promise<BackendRevalidateResult> {
+    return toFacadeRevalidateResult(await this._cache.revalidate(cacheKey, options));
   }
 
   async release(cacheKey: string): Promise<void> {
@@ -480,12 +492,12 @@ export class JsMediaCache implements MediaCache {
     urls.add(url);
   }
 
-  invalidateMany(cacheKeys: string[]): Promise<number> {
-    return this._cache.invalidateMany(cacheKeys);
+  invalidateMany(cacheKeys: string[], options?: { mode?: InvalidationMode }): Promise<number> {
+    return this._cache.invalidateMany(cacheKeys, options);
   }
 
-  invalidateByTag(tag: string): Promise<number> {
-    return this._cache.invalidateByTag(tag);
+  invalidateByTag(tag: string, options?: { mode?: InvalidationMode }): Promise<number> {
+    return this._cache.invalidateByTag(tag, options);
   }
 
   pin(cacheKey: string): Promise<void> {

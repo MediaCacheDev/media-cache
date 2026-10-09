@@ -38,6 +38,7 @@ import dev.mediacache.EventCallback
 import dev.mediacache.ByteRange
 import dev.mediacache.GetOptions
 import dev.mediacache.IdleCacheDecayConfig
+import dev.mediacache.InvalidationMode
 import dev.mediacache.KeyedEventCallback
 import dev.mediacache.LFUEvictionPolicy
 import dev.mediacache.LRUEvictionPolicy
@@ -1168,8 +1169,31 @@ class MediaCachePlugin : Plugin() {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val cacheKey = call.getString("cacheKey") ?: return call.reject("cacheKey required")
-        cache.invalidate(cacheKey)
+        cache.invalidate(cacheKey, invalidationMode(call))
         call.resolve()
+    }
+
+    private fun invalidationMode(call: PluginCall): InvalidationMode =
+        if (call.getBoolean("soft", false) ?: false) InvalidationMode.SOFT else InvalidationMode.HARD
+
+    @PluginMethod
+    fun revalidate(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val cacheKey = call.getString("cacheKey") ?: return call.reject("cacheKey required")
+        val force = call.getBoolean("force", false) ?: false
+        scope.launch(Dispatchers.IO) {
+            try {
+                val r = cache.revalidate(cacheKey, force)
+                val ret = JSObject()
+                    .put("status", r.status.wireName)
+                    .put("cacheKey", r.cacheKey)
+                r.error?.let { ret.put("error", it) }
+                r.errorCode?.let { ret.put("errorCode", it) }
+                r.reason?.let { ret.put("reason", it) }
+                call.resolve(ret)
+            } catch (e: Exception) { call.reject(e.message ?: "revalidate failed") }
+        }
     }
 
     @PluginMethod
@@ -1180,7 +1204,7 @@ class MediaCachePlugin : Plugin() {
         call.getArray("cacheKeys")?.let { arr ->
             for (i in 0 until arr.length()) cacheKeys.add(arr.getString(i))
         }
-        call.resolve(JSObject().put("count", cache.invalidateMany(cacheKeys)))
+        call.resolve(JSObject().put("count", cache.invalidateMany(cacheKeys, invalidationMode(call))))
     }
 
     @PluginMethod
@@ -1188,7 +1212,7 @@ class MediaCachePlugin : Plugin() {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val tag = call.getString("tag") ?: return call.reject("tag required")
-        val count = cache.invalidateByTag(tag)
+        val count = cache.invalidateByTag(tag, invalidationMode(call))
         call.resolve(JSObject().put("count", count))
     }
 

@@ -12,6 +12,8 @@ import type {
   HandleState,
   HandleStatus,
   HandleSubscribeOptions,
+  RevalidateOptions,
+  RevalidateResult,
   StorageAdapter,
 } from "./types.js";
 import type { CacheEventEmitter } from "./event-emitter.js";
@@ -67,6 +69,13 @@ interface HandleInit {
    * is a no-op that returns an inert unsubscribe.
    */
   emitter?: CacheEventEmitter;
+  /**
+   * `cache.revalidate()` for this handle's key, with the refetched result the
+   * handle moves its `src` onto. Absent for handles without a backing cache.
+   */
+  revalidate?: (
+    options?: RevalidateOptions,
+  ) => Promise<{ result: RevalidateResult; media: CachedMedia | null }>;
 }
 
 // ─── Per-handle event subscription ──────────────────────────────────────────
@@ -375,57 +384,81 @@ export function createHandle(init: HandleInit): Handle {
         updateState({ status: "cached" });
         return;
       }
-
-      // 200: new data available - resolve fresh URL (don't fall back to stale state.src)
-      let newSrc: string = freshResult.src;
-      const freshPath =
-        !init.immediateSrc && init.storage
-          ? await filePathFor(init.storage, freshResult.metadata.cacheKey)
-          : null;
-      if (freshPath) {
-        newSrc = toFileUri(freshPath);
-      } else if (!init.immediateSrc && init.storage && isWebRuntime()) {
-        try {
-          const data = await init.storage.read(freshResult.metadata.cacheKey);
-          if (data) {
-            const contentType = freshResult.metadata.contentType ?? "application/octet-stream";
-            const blob = new Blob([data], { type: contentType });
-            newSrc = URL.createObjectURL(blob);
-          }
-        } catch (err) {
-          log.warn("storage.read_failed", {
-            reason: "blob-src-revalidated",
-            cacheKey: freshResult.metadata.cacheKey,
-            error: asError(err),
-          });
-        }
-      }
-
-      // Swap ownership: adopt the fresh blob (revoked immediately if the
-      // handle was released mid-revalidation) and revoke every previously
-      // owned blob URL - the stale bytes have been replaced. This replaces
-      // the old `state.entry.src` string comparison, which never matched on
-      // the storage-backed path (`entry.src` is the cache key, the blob URL
-      // only ever lived in `state.src`).
-      if (isBlobUrl(newSrc)) adoptBlobUrl(newSrc);
-      revokeOwnedExcept(released ? null : newSrc);
-      if (released) return;
-
-      const newVersion = deriveVersion(freshResult.metadata);
-
-      updateState({
-        src: stampSrc(newSrc, newVersion),
-        version: newVersion,
-        status: "revalidated",
-        loading: false,
-        error: null,
-        entry: withResolvedSrc(freshResult, newSrc),
-      });
+      await adoptFreshResult(freshResult);
     } catch (err) {
       // Continuing to show stale data is the point of the strategy, so this is
       // not a failure for the caller - but it is the only trace that the served
       // bytes are older than they appear.
       log.warn("revalidate.failed", { reason: "background", error: asError(err) });
+    }
+  }
+
+  /** Move `src` onto the bytes a 200 just stored, letting go of the old blob URL. */
+  async function adoptFreshResult(freshResult: CachedMedia): Promise<void> {
+    // Resolve the fresh URL; don't fall back to the stale state.src.
+    let newSrc: string = freshResult.src;
+    const freshPath =
+      !init.immediateSrc && init.storage
+        ? await filePathFor(init.storage, freshResult.metadata.cacheKey)
+        : null;
+    if (freshPath) {
+      newSrc = toFileUri(freshPath);
+    } else if (!init.immediateSrc && init.storage && isWebRuntime()) {
+      try {
+        const data = await init.storage.read(freshResult.metadata.cacheKey);
+        if (data) {
+          const contentType = freshResult.metadata.contentType ?? "application/octet-stream";
+          const blob = new Blob([data], { type: contentType });
+          newSrc = URL.createObjectURL(blob);
+        }
+      } catch (err) {
+        log.warn("storage.read_failed", {
+          reason: "blob-src-revalidated",
+          cacheKey: freshResult.metadata.cacheKey,
+          error: asError(err),
+        });
+      }
+    }
+
+    // Swap ownership: adopt the fresh blob (revoked immediately if the
+    // handle was released mid-revalidation) and revoke every previously
+    // owned blob URL - the stale bytes have been replaced. This replaces
+    // the old `state.entry.src` string comparison, which never matched on
+    // the storage-backed path (`entry.src` is the cache key, the blob URL
+    // only ever lived in `state.src`).
+    if (isBlobUrl(newSrc)) adoptBlobUrl(newSrc);
+    revokeOwnedExcept(released ? null : newSrc);
+    if (released) return;
+
+    const newVersion = deriveVersion(freshResult.metadata);
+
+    updateState({
+      src: stampSrc(newSrc, newVersion),
+      version: newVersion,
+      status: "revalidated",
+      loading: false,
+      error: null,
+      entry: withResolvedSrc(freshResult, newSrc),
+    });
+  }
+
+  async function revalidateNow(options?: RevalidateOptions): Promise<RevalidateResult> {
+    if (!init.revalidate) {
+      throw new Error("handle.revalidate() requires a cache-backed handle");
+    }
+    // Before the handle's own request settles there may be no entry yet, and
+    // the download it would join is that request anyway.
+    await settled.catch(() => {});
+    const before = state.status;
+    updateState({ status: "revalidating" });
+    try {
+      const outcome = await init.revalidate(options);
+      if (outcome.result.status === "updated" && outcome.media) {
+        await adoptFreshResult(outcome.media);
+      }
+      return outcome.result;
+    } finally {
+      if (state.status === "revalidating") updateState({ status: before });
     }
   }
 
@@ -544,6 +577,7 @@ export function createHandle(init: HandleInit): Handle {
       configurable: true,
     },
     release: { value: release, writable: false, configurable: true },
+    revalidate: { value: revalidateNow, writable: false, configurable: true },
     setPriority: { value: init.setPriority, writable: false, configurable: true },
     cacheKey: { value: init.cacheKey ?? "", writable: false, configurable: true, enumerable: true },
     onChange: {

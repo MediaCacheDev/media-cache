@@ -6,6 +6,7 @@ import type {
   EventType,
   GetOptions,
   MediaCacheNativeModule,
+  RevalidateResult,
 } from './types';
 import { asError, silentLog, type Log } from './logging';
 import { LogEvent } from './log-vocabulary';
@@ -171,6 +172,8 @@ interface HandleInit {
      * ref-count / min aggregation is shared across all handles + `cache.on`.
      */
     registerCadence: (type: EventType, everyMs: number | undefined) => () => void;
+    /** `cache.revalidate()` for this handle's key. */
+    revalidate: (options?: { force?: boolean }) => Promise<RevalidateResult>;
     /** The owning cache's logger. Optional so test doubles can omit it. */
     log?: Log;
   };
@@ -255,6 +258,7 @@ export class Handle implements Promise<CachedMedia> {
     // closures, allows. Unbound, `this` is lost and the call throws.
     this.cancel = this.cancel.bind(this);
     this.setPriority = this.setPriority.bind(this);
+    this.revalidate = this.revalidate.bind(this);
     this.onChange = this.onChange.bind(this);
     this.on = this.on.bind(this);
     this.once = this.once.bind(this);
@@ -479,6 +483,16 @@ export class Handle implements Promise<CachedMedia> {
           error: asError(error),
         });
       });
+  }
+
+  /**
+   * Fetch the latest version of this handle's entry now, once its own request
+   * has settled - see {@link MediaCache.revalidate}. Native rewrites the file
+   * in place, so `src` stays the same path.
+   */
+  async revalidate(options?: { force?: boolean }): Promise<RevalidateResult> {
+    await this._promise.catch(() => {});
+    return this._cache.revalidate(options);
   }
 
   // ─── Per-handle event subscription ──────────────────────────────────────

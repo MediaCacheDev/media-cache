@@ -5,6 +5,7 @@ import type {
   EventType,
   HandleState,
   HandleStatus,
+  RevalidateResult,
   SubscribeOptions,
 } from './definitions';
 import { asError, silentLog, type Log } from './logging';
@@ -118,6 +119,8 @@ export interface HandleInit {
    * same cache (design §10).
    */
   registerCadence: (eventType: EventType, everyMs: number | undefined) => () => void;
+  /** `cache.revalidate()` for this handle's key. */
+  revalidate: (options?: { force?: boolean }) => Promise<RevalidateResult>;
 }
 
 /**
@@ -147,6 +150,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
   private _setPriority: HandleInit['setPriority'];
   private _subscribe: HandleInit['subscribe'];
   private _registerCadence: HandleInit['registerCadence'];
+  private _revalidate: HandleInit['revalidate'];
 
   private _state: HandleState = {
     status: 'idle',
@@ -166,6 +170,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     // closures, allows. Unbound, `this` is lost and the call throws.
     this.cancel = this.cancel.bind(this);
     this.setPriority = this.setPriority.bind(this);
+    this.revalidate = this.revalidate.bind(this);
     this.onChange = this.onChange.bind(this);
     this.on = this.on.bind(this);
     this.once = this.once.bind(this);
@@ -179,6 +184,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     this._setPriority = init.setPriority;
     this._subscribe = init.subscribe;
     this._registerCadence = init.registerCadence;
+    this._revalidate = init.revalidate;
 
     const cancelDeferred = new Promise<CachedMedia | null>((resolve) => {
       this._resolveCancelled = () => resolve(null);
@@ -338,6 +344,19 @@ export class Handle implements PromiseLike<CachedMedia | null> {
         error: asError(error),
       });
     });
+  }
+
+  /**
+   * Fetch the latest version of this handle's entry now, once its own request
+   * has settled - see `MediaCache.revalidate`. `src` is not swapped: it keeps
+   * pointing at what this handle resolved.
+   */
+  async revalidate(options?: { force?: boolean }): Promise<RevalidateResult> {
+    await this._promise.then(
+      () => {},
+      () => {},
+    );
+    return this._revalidate(options);
   }
 
   // ─── Per-handle event subscription ──────────────────────────────────────

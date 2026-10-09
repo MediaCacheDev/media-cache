@@ -44,6 +44,7 @@ const SOURCES = [
         "CacheMetrics as BackendCacheMetrics": "CacheMetrics as BackendCacheMetrics",
         DownloadMode: "DownloadMode",
         FailureRecord: "FailureRecord",
+        InvalidationMode: "InvalidationMode",
         NegativeCacheConfig: "NegativeCacheConfig",
         Priority: "DownloadPriority as Priority",
         PutData: "PutData",
@@ -60,6 +61,8 @@ const SOURCES = [
       },
       "../facade-types.js": {
         "FacadeCacheStats as BackendCacheStats": "CacheStats as BackendCacheStats",
+        "FacadeRevalidateResult as BackendRevalidateResult":
+          "RevalidateResult as BackendRevalidateResult",
         "FacadeSyncResult as BackendSyncResult": "SyncResult as BackendSyncResult",
         "FacadeVideoSource as BackendVideoSource": "VideoSource as BackendVideoSource",
       },

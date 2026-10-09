@@ -16,7 +16,14 @@
  * video member store - stay declared in the contract as the narrower thing
  * both can honour. See `docs/react-native-api-design.md` §8.
  */
-import type { CacheStats, QueueState, SyncResult } from "./types.js";
+import { toFacadeEntry, type FacadeCacheEntry } from "./facade-entry.js";
+import type {
+  CacheStats,
+  QueueState,
+  RevalidateResult,
+  RevalidateUnsupportedReason,
+  SyncResult,
+} from "./types.js";
 
 /**
  * Cache-wide counters as the facades report them.
@@ -60,6 +67,25 @@ export interface FacadeSyncResult {
   removedFiles: number;
   /** Entries whose recorded accounting was corrected to match the bytes on disk. */
   repairedEntries: number;
+}
+
+/**
+ * What a revalidation found, as the facades report it.
+ *
+ * The core's {@link RevalidateResult} with the facade entry. `entry` is read
+ * back after the refetch, so it is `null` if the entry went in between.
+ */
+export type FacadeRevalidateResult =
+  | { status: "updated" | "not-modified"; cacheKey: string; entry: FacadeCacheEntry | null }
+  | { status: "failed"; cacheKey: string; error: Error; errorCode?: string }
+  | { status: "unsupported"; cacheKey: string; reason: RevalidateUnsupportedReason };
+
+/** Translate the core's revalidation result into the facade shape. */
+export function toFacadeRevalidateResult(r: RevalidateResult): FacadeRevalidateResult {
+  if (r.status === "updated" || r.status === "not-modified") {
+    return { status: r.status, cacheKey: r.cacheKey, entry: toFacadeEntry(r.entry) };
+  }
+  return r;
 }
 
 /** Translate the core's reconcile result into the facade shape. */

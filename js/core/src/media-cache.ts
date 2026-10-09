@@ -24,6 +24,8 @@ import type {
   PutFilePath,
   QueueState,
   RangeRequest,
+  RevalidateOptions,
+  RevalidateResult,
   TimeRange,
   StorageAdapter,
   AwaitableStreamHandle,
@@ -53,7 +55,8 @@ import { RangeStore } from "./range-store.js";
 import { createCompositeManager, resolveCompositeShape } from "./composite.js";
 import { warnIfEvictionDowngraded } from "./video-shape.js";
 import { createEvictionPolicy, type EvictionPolicy } from "./eviction-policy.js";
-import { resolveWithStrategy, applyRequestDefaultsToEntry } from "./strategies.js";
+import { resolveWithStrategy, applyRequestDefaultsToEntry, refetchEntry } from "./strategies.js";
+import { replayedRequest, revalidateFailure, revalidateUnsupportedReason } from "./revalidate.js";
 import {
   StrategyRegistry,
   streamingBehaviourOf,
@@ -67,7 +70,7 @@ import { ttlIsSet } from "./ttl.js";
 import { resolveCacheKey } from "./cache-key.js";
 import { base64ToArrayBuffer } from "./base64.js";
 import { attachLog, createLog, logBusEvents, LOG_LEVELS, type Log, type LogLevel } from "./logging/index.js";
-import { asError, ConfigError, createAbortError, isCancellation } from "./errors.js";
+import { asError, ConfigError, createAbortError, isCancellation, MediaCacheError } from "./errors.js";
 import { isFailureOnlyEntry } from "./negative-cache.js";
 import { MemoryReadCache, createMemoryReadCacheAdapter } from "./memory-read-cache.js";
 import { blobSrcForWindow } from "./src-resolution.js";
@@ -774,6 +777,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       cacheKey,
       log,
       emitter,
+      revalidate: (opts) => revalidateWithMedia(cacheKey, opts),
     });
   }
 
@@ -1136,6 +1140,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       cacheKey,
       emitter,
       log,
+      revalidate: (opts) => revalidateWithMedia(cacheKey, opts),
     });
   }
 
@@ -1400,6 +1405,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       cacheKey,
       emitter,
       log,
+      revalidate: (opts) => revalidateWithMedia(cacheKey, opts),
     });
   }
 
@@ -1666,18 +1672,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     const cacheKey = resolveCacheKey(url, {}, config);
     const mode = options.mode ?? "hard";
 
-    if (mode === "soft") {
-      metadata.markStale(cacheKey);
-      // Forget any remembered failure too. A soft invalidation says "check this
-      // again next time", and an active suppression window would answer that
-      // request from the record instead - the caller would have asked for a
-      // refresh and got silence. (A hard invalidation drops the whole row, so
-      // the record goes with it.)
-      metadata.clearFailure(cacheKey);
-      await metadata.persist();
-    } else {
-      await eviction.evict(cacheKey, "manual");
-    }
+    await invalidateKey(cacheKey, mode);
+    if (mode === "soft") await metadata.persist();
 
     emitter.emit({
       type: "cacheInvalidated",
@@ -1688,12 +1684,32 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     });
   }
 
-  async function invalidateByTag(tag: string): Promise<number> {
+  /** Soft-invalidated rows are left for the caller to persist, once per batch. */
+  async function invalidateKey(cacheKey: string, mode: InvalidationMode): Promise<void> {
+    if (mode === "hard") {
+      await eviction.evict(cacheKey, "manual");
+      return;
+    }
+    metadata.markStale(cacheKey);
+    // Forget any remembered failure too. A soft invalidation says "check this
+    // again next time", and an active suppression window would answer that
+    // request from the record instead - the caller would have asked for a
+    // refresh and got silence. (A hard invalidation drops the whole row, so
+    // the record goes with it.)
+    metadata.clearFailure(cacheKey);
+  }
+
+  async function invalidateByTag(
+    tag: string,
+    options: { mode?: InvalidationMode } = {},
+  ): Promise<number> {
     await ensureInitialized();
+    const mode = options.mode ?? "hard";
     const entries = metadata.getByTag(tag);
     for (const entry of entries) {
-      await eviction.evict(entry.cacheKey, "manual");
+      await invalidateKey(entry.cacheKey, mode);
     }
+    if (mode === "soft") await metadata.persist();
     return entries.length;
   }
 
@@ -1702,14 +1718,89 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     await eviction.evict(cacheKey, "manual");
   }
 
-  async function invalidateMany(cacheKeys: string[]): Promise<number> {
+  async function invalidateMany(
+    cacheKeys: string[],
+    options: { mode?: InvalidationMode } = {},
+  ): Promise<number> {
     await ensureInitialized();
-    let removed = 0;
+    const mode = options.mode ?? "hard";
+    let found = 0;
     for (const cacheKey of cacheKeys) {
-      if (metadata.get(cacheKey) !== null) removed++;
-      await eviction.evict(cacheKey, "manual");
+      if (metadata.get(cacheKey) !== null) found++;
+      await invalidateKey(cacheKey, mode);
     }
-    return removed;
+    if (mode === "soft") await metadata.persist();
+    return found;
+  }
+
+  async function revalidate(
+    cacheKey: string,
+    options: RevalidateOptions = {},
+  ): Promise<RevalidateResult> {
+    return (await revalidateWithMedia(cacheKey, options)).result;
+  }
+
+  /**
+   * {@link revalidate} with the refetched result alongside, which a handle
+   * needs to move its `src` onto the new bytes.
+   */
+  async function revalidateWithMedia(
+    cacheKey: string,
+    options: RevalidateOptions = {},
+  ): Promise<{ result: RevalidateResult; media: CachedMedia | null }> {
+    await ensureInitialized();
+    touchActivity();
+    await metadata.refreshFromBackend(cacheKey);
+    const failed = (error: Error) => ({ result: revalidateFailure(cacheKey, error), media: null });
+
+    const entry = metadata.get(cacheKey);
+    if (!entry || isFailureOnlyEntry(entry)) {
+      return failed(new MediaCacheError("ENTRY_NOT_FOUND", `no cached entry for "${cacheKey}"`));
+    }
+    if (!entry.url) {
+      return failed(
+        new MediaCacheError("NO_SOURCE_URL", `"${cacheKey}" has no URL to revalidate from`),
+      );
+    }
+    const reason = revalidateUnsupportedReason(entry);
+    if (reason) {
+      log.debug("revalidate.unsupported", { cacheKey, reason });
+      return { result: { status: "unsupported", cacheKey, reason }, media: null };
+    }
+
+    const { signal } = options;
+    let queueHandle: { cancel: () => void } | null = null;
+    const onAbort = () => queueHandle?.cancel();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const media = await refetchEntry(
+        entry.url,
+        cacheKey,
+        replayedRequest(entry, signal),
+        {
+          ...strategyCtx,
+          queue,
+          onQueueHandle: (h) => {
+            queueHandle = h;
+            if (signal?.aborted) h.cancel();
+          },
+        },
+        !options.force,
+      );
+      await eviction.enforceSizeLimit();
+      const stored = getEntrySync(cacheKey) ?? media.metadata;
+      // A 304 announces itself from inside the store path; a 200 is only a
+      // revalidation from here.
+      if (media.status === "revalidated") {
+        return { result: { status: "not-modified", cacheKey, entry: stored }, media };
+      }
+      emitter.emit({ type: "entryRevalidated", timestamp: Date.now(), cacheKey, url: entry.url });
+      return { result: { status: "updated", cacheKey, entry: stored }, media };
+    } catch (err) {
+      return failed(asError(err));
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+    }
   }
 
   async function deleteMany(cacheKeys: string[]): Promise<void> {
@@ -2296,6 +2387,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     invalidate,
     invalidateByTag,
     invalidateMany,
+    revalidate,
     delete: del,
     deleteMany,
     clear,
@@ -2735,12 +2827,28 @@ export interface MediaCache {
   ): Promise<WarmVideoSectionResult>;
   invalidate(url: string, options?: { mode?: InvalidationMode }): Promise<void>;
   /** Invalidate all entries matching a tag. Returns the number of entries invalidated. */
-  invalidateByTag(tag: string): Promise<number>;
+  invalidateByTag(tag: string, options?: { mode?: InvalidationMode }): Promise<number>;
   /**
    * Invalidate known keys in one call. Returns how many of them had an entry,
    * so a caller working from stale state learns what was actually there.
    */
-  invalidateMany(cacheKeys: string[]): Promise<number>;
+  invalidateMany(cacheKeys: string[], options?: { mode?: InvalidationMode }): Promise<number>;
+  /**
+   * Fetch the latest version of a cached entry now, whatever its strategy or
+   * TTL - the eager counterpart of a soft {@link invalidate}.
+   *
+   * Sends a conditional request when the entry has an `ETag` or
+   * `Last-Modified` (a 304 renews its freshness, a 200 replaces the bytes),
+   * and downloads it again otherwise or with `force`. A call for a key that is
+   * already downloading joins that download. Emits `entryRevalidated` on
+   * `updated` and `not-modified`.
+   *
+   * Never rejects: a failure before the new body arrives leaves the cached
+   * copy in place and resolves `failed`. Entries that aren't one whole file -
+   * video, composite, member and partial entries - resolve `unsupported`
+   * without a request.
+   */
+  revalidate(cacheKey: string, options?: RevalidateOptions): Promise<RevalidateResult>;
   delete(cacheKey: string): Promise<void>;
   /** Alias of {@link invalidateMany} that discards the count. */
   deleteMany(cacheKeys: string[]): Promise<void>;
