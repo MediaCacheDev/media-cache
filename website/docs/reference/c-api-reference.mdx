@@ -64,8 +64,33 @@ void mc_cancel_download(mc_cache_t cache, const char* cache_key);
 
 ```c
 void mc_invalidate(mc_cache_t cache, const char* cache_key);
+int mc_invalidate_many(mc_cache_t cache, const char** cache_keys, int count);
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
 void mc_clear(mc_cache_t cache);
+
+// mode: MC_INVALIDATE_HARD (what the plain functions do) or MC_INVALIDATE_SOFT
+void mc_invalidate_mode(mc_cache_t cache, const char* cache_key, int mode);
+int mc_invalidate_many_mode(mc_cache_t cache, const char** cache_keys, int count, int mode);
+int mc_invalidate_by_tag_mode(mc_cache_t cache, const char* tag, int mode);
+```
+
+## Revalidation
+
+```c
+// status: MC_REVALIDATE_UPDATED | _NOT_MODIFIED | _FAILED | _UNSUPPORTED
+typedef struct {
+    int status;
+    int64_t size_bytes;      // bytes now cached (UPDATED / NOT_MODIFIED)
+    const char* uri;         // stored file, or "" when the bytes are not one file
+    const char* error;       // NULL unless FAILED
+    const char* error_code;  // NULL unless FAILED: "ENTRY_NOT_FOUND", "NO_SOURCE_URL", ...
+    const char* reason;      // NULL unless UNSUPPORTED: "partial", "video", "composite", "member"
+} mc_revalidate_result_t;
+
+// Blocks until the fetch settles. Returns 0 and fills `out`, or -1 for a NULL
+// handle, key or `out`. Strings are valid until the next mc_revalidate on the
+// same thread.
+int mc_revalidate(mc_cache_t cache, const char* cache_key, int force, mc_revalidate_result_t* out);
 ```
 
 ## Index

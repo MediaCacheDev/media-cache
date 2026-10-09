@@ -5617,7 +5617,7 @@ Every cache operation fires a typed event. Subscribe with `on(type, callback)` -
 | 13 | `cacheSyncOrphaned` | A sync operation found an orphaned entry or file. | `cacheKey` (orphan key or path) |
 | 14 | `cacheSyncCompleted` | A sync operation completed. | `sizeBytes` (orphan count), `freedBytes` (removed count) |
 | 15 | `error` | A generic error occurred. | - |
-| 16 | `entryRevalidated` | An SWR background revalidation completed - fresh bytes (200) or a refreshed TTL (304); the on-disk entry may have changed. | `cacheKey`, `url` |
+| 16 | `entryRevalidated` | An SWR background revalidation or an explicit [`revalidate()`](#revalidating-an-entry) completed - fresh bytes (200) or a refreshed TTL (304); the on-disk entry may have changed. | `cacheKey`, `url` |
 | 17 | `cacheProgress` | Streamed bytes/ranges grew for a key (video streaming), or a member landed for an adaptive one - in which case `totalBytes` and `percent` are `0`, since a manifest carries no byte lengths. Gated on a live listener and coalesced per key by default (~100 ms), so it stays cheap under high chunk rates - see [Throttling events](#throttling-events). | `bytesReceived` (cachedBytes), `totalBytes` (totalSize), `percent`, `ranges` (**per-subscription opt-in** - `includeRanges` on the web `StreamHandle.on`, default on; `wantsRanges` on the native SDKs, default off; the `onCacheProgress` buffer-bar helpers opt in for you) |
 | 18 | `fetchSuppressed` | A request was answered from a remembered failure instead of the network. Silent unless [negative caching](#negative-caching) is enabled, and chatty in exactly the pathology it exists for - once per render for a broken thumbnail - so throttle it if you are logging (see [Throttling events](#throttling-events)). | `httpStatus` (`0` for a transport failure), `suppressUntil`, `consecutiveFailures`; `reason` on the native SDKs |
 | 19 | `failureRemembered` | A terminal failure opened a suppression window, or another failure extended one. `suppressUntil` is `0` while the failure is still only counting towards its status's `after` threshold, so nothing is being suppressed yet. | `httpStatus`, `suppressUntil`, `consecutiveFailures`; `reason` on the native SDKs |
@@ -7329,17 +7329,19 @@ const cache = MediaCache.create({
 ## Cache Invalidation
 
 Four ways to remove or refresh entries, on every platform: **by key**, **by a
-known set of keys**, **by tag**, and **everything at once**. Invalidation is
-unconditional - unlike eviction it ignores TTL, pinning, and policy scoring; if
-you name an entry, it goes.
+known set of keys**, **by tag**, and **everything at once** - plus
+[`revalidate()`](#revalidating-an-entry) to fetch the latest version of one
+entry right now. Invalidation is unconditional - unlike eviction it ignores TTL,
+pinning, and policy scoring; if you name an entry, it goes.
 
 | Operation | What it does | Platforms |
 |---|---|---|
-| `invalidate(cacheKey)` | Delete one entry (bytes + index record). The JS core also accepts `{ mode: "soft" }` - mark the entry stale instead of deleting, so the next `get()` revalidates while stale-while-revalidate can still serve it. | All (`soft` mode: JS core) |
+| `invalidate(cacheKey)` | Delete one entry (bytes + index record). With `{ mode: "soft" }` the entry is marked stale instead of deleted, so the next `get()` revalidates while stale-while-revalidate can still serve it. `invalidateMany` and `invalidateByTag` take the same mode. | All |
 | `invalidateMany(cacheKeys)` | Delete a known set of keys in one call. Returns how many of them had an entry, so a list built from stale state tells you what was actually there. | All |
 | `invalidateByTag(tag)` | Delete every entry carrying the tag (assigned via the per-request `tags` option). Returns the number of entries removed. | All |
 | `delete(cacheKey)` / `deleteMany(cacheKeys)` | Aliases of `invalidate` / `invalidateMany` that discard the count. | JS core |
 | `clear()` | Delete everything - bytes, index, stats. | All |
+| `revalidate(cacheKey, { force })` | Fetch the most recent version of one entry now, whatever its strategy or TTL - see [Revalidating an entry](#revalidating-an-entry). Also on the handle as `handle.revalidate()`. | All |
 
 <!-- docs:tabs fences -->
 
@@ -7350,38 +7352,62 @@ await cache.invalidate("https://cdn.example.com/config.json", { mode: "soft" });
 const gone = await cache.invalidateMany(staleCacheKeys);       // → keys that were there
 const n = await cache.invalidateByTag("user-avatars");   // → entries removed
 await cache.clear();
+
+const r = await cache.revalidate("https://cdn.example.com/config.json");
+if (r.status === "updated") render(r.entry);
+await cache.revalidate("https://cdn.example.com/config.json", { force: true });  // skip ETag / Last-Modified
 ```
 
 ```swift
 // iOS
 cache.invalidate("https://cdn.example.com/image.jpg")
+cache.invalidate("https://cdn.example.com/config.json", mode: .soft)
 let gone = cache.invalidateMany(staleCacheKeys)
 let n = cache.invalidateByTag("user-avatars")
 cache.clear()
+
+let r = await cache.revalidate("https://cdn.example.com/config.json")
+if r.status == .updated, let entry = r.entry { render(entry) }
+_ = await cache.revalidate("https://cdn.example.com/config.json", force: true)
 ```
 
 ```kotlin
 // Android
 cache.invalidate("https://cdn.example.com/image.jpg")
+cache.invalidate("https://cdn.example.com/config.json", InvalidationMode.SOFT)
 val gone = cache.invalidateMany(staleCacheKeys)
 val n = cache.invalidateByTag("user-avatars")
 cache.clear()
+
+val r = cache.revalidate("https://cdn.example.com/config.json")   // suspend; revalidateBlocking() off a coroutine
+if (r.status == RevalidateStatus.UPDATED) render(r.entry!!)
+cache.revalidate("https://cdn.example.com/config.json", force = true)
 ```
 
 ```dart
 // Flutter
 await cache.invalidate('https://cdn.example.com/image.jpg');
+await cache.invalidate('https://cdn.example.com/config.json', mode: InvalidationMode.soft);
 final gone = await cache.invalidateMany(staleCacheKeys);
 final n = await cache.invalidateByTag('user-avatars');
 await cache.clear();
+
+final r = await cache.revalidate('https://cdn.example.com/config.json');
+if (r.status == RevalidateStatus.updated) render(r.entry!);
+await cache.revalidate('https://cdn.example.com/config.json', force: true);
 ```
 
 ```typescript
 // Ionic / Capacitor
 await cache.invalidate('image.jpg');
+await cache.invalidate('config.json', { mode: 'soft' });
 await cache.invalidateMany(staleCacheKeys);
 await cache.invalidateByTag('user-avatars');
 await cache.clear();
+
+const r = await cache.revalidate('config.json');
+if (r.status === 'updated') render(r.entry);
+await cache.revalidate('config.json', { force: true });
 ```
 
 <!-- docs:/tabs -->
@@ -7394,6 +7420,40 @@ cache - no key bookkeeping.
 **Observability:** each invalidation emits a `cacheInvalidated` event (with the
 `mode`), and `clear()` emits `cacheCleared` - subscribe via the
 [Event System](#event-system) to keep UI or state stores in sync.
+
+### Revalidating an entry
+
+`revalidate(cacheKey)` fetches the most recent version of a cached entry now,
+whatever its strategy or TTL - for a "pull to refresh", or after a push message
+says the content changed. It goes back to the entry's original URL with the
+request options it was stored with:
+
+- **The entry has an ETag or Last-Modified:** a conditional request. A `304`
+  renews the entry's freshness and keeps the bytes (`not-modified`); a `200`
+  replaces them (`updated`).
+- **It has neither:** the whole body is downloaded again.
+- **`force: true`:** skip the conditional request and always download.
+
+The result is an answer, not an exception - a failed fetch comes back as a
+status, the same shape on every platform:
+
+| `status` | Meaning | Also carries |
+|---|---|---|
+| `updated` | The origin sent a new body; it replaced the cached one. | `entry` |
+| `not-modified` | `304`: the cached bytes stand and their freshness was renewed. | `entry` |
+| `failed` | No entry (`ENTRY_NOT_FOUND`), no source URL (`NO_SOURCE_URL`), a [suppressed](#negative-caching) URL, or the fetch failed. The old bytes are kept, unless a new body broke off mid-download - that drops the entry, as a failed `get()` refetch does. | `error`, `errorCode` |
+| `unsupported` | A partial, video or composite entry (or a member of one); nothing was fetched and the entry is unchanged. | `reason`: `partial`, `video`, `composite` or `member` |
+
+`cache-only` entries are revalidated too - an explicit call is the one time
+they go to the network. A `revalidate()` for a key that already has a request in
+flight joins it rather than starting a second download. `updated` and
+`not-modified` both emit `entryRevalidated`.
+
+`handle.revalidate()` does the same for the handle's own entry, after the
+handle's request has settled. A JS core handle then moves its `src` to the new
+bytes, and `onChange` / `bind()` targets see it; on native the file is rewritten
+in place, so the handle's `src` stays valid as it is. In the JS core,
+`{ signal }` cancels the fetch.
 
 For *policy-driven* removal (size budgets, TTL expiry, decay), see
 [Eviction & Expiry](#eviction--expiry) - invalidation and eviction share the
@@ -14155,8 +14215,33 @@ void mc_cancel_download(mc_cache_t cache, const char* cache_key);
 
 ```c
 void mc_invalidate(mc_cache_t cache, const char* cache_key);
+int mc_invalidate_many(mc_cache_t cache, const char** cache_keys, int count);
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
 void mc_clear(mc_cache_t cache);
+
+// mode: MC_INVALIDATE_HARD (what the plain functions do) or MC_INVALIDATE_SOFT
+void mc_invalidate_mode(mc_cache_t cache, const char* cache_key, int mode);
+int mc_invalidate_many_mode(mc_cache_t cache, const char** cache_keys, int count, int mode);
+int mc_invalidate_by_tag_mode(mc_cache_t cache, const char* tag, int mode);
+```
+
+### Revalidation
+
+```c
+// status: MC_REVALIDATE_UPDATED | _NOT_MODIFIED | _FAILED | _UNSUPPORTED
+typedef struct {
+    int status;
+    int64_t size_bytes;      // bytes now cached (UPDATED / NOT_MODIFIED)
+    const char* uri;         // stored file, or "" when the bytes are not one file
+    const char* error;       // NULL unless FAILED
+    const char* error_code;  // NULL unless FAILED: "ENTRY_NOT_FOUND", "NO_SOURCE_URL", ...
+    const char* reason;      // NULL unless UNSUPPORTED: "partial", "video", "composite", "member"
+} mc_revalidate_result_t;
+
+// Blocks until the fetch settles. Returns 0 and fills `out`, or -1 for a NULL
+// handle, key or `out`. Strings are valid until the next mc_revalidate on the
+// same thread.
+int mc_revalidate(mc_cache_t cache, const char* cache_key, int force, mc_revalidate_result_t* out);
 ```
 
 ### Index
