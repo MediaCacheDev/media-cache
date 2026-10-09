@@ -324,6 +324,82 @@ html {
   caret-color: var(--otoe-gold);
 }
 
+/* ── Scrollbars ────────────────────────────────────────────────────────────
+   One bar everywhere a mouse is: thin, square, in the theme's line colour,
+   with no track and no Windows arrow buttons - and invisible until wanted.
+   macOS only hides its own bars while "Show scroll bars" is Automatic with a
+   trackpad; with a mouse attached or set to Always, and on Windows, Chromium
+   draws classic grey bars on every scroller, Infima's `.thin-scrollbar`
+   sidebar and TOC included.
+
+   The thumb shows while the pointer is over its scroller or the scroller is
+   moving (`data-scrolling`, set by ScrollActivity in src/theme/Root.tsx), and
+   turns gold under the pointer. The page itself is excluded from the hover
+   reveal, since the pointer is always over it.
+
+   `--mc-scrollbar-thumb` is reset on every element so a hovered ancestor
+   cannot light up the bars of everything inside it.
+
+   Chromium and Safari are styled through ::-webkit-scrollbar. The standard
+   `scrollbar-width` / `scrollbar-color` are for Firefox only: Chromium drops
+   the ::-webkit-scrollbar styling of any element where either is set, and
+   `scrollbar-color` inherits, so one stray declaration switches the bars of
+   a whole subtree back to native. That is also why `.thin-scrollbar` is
+   reset to `auto` below.
+
+   Touch screens keep their native overlay bars, which already fade. */
+@media (hover: hover) and (pointer: fine) {
+  * {
+    --mc-scrollbar-thumb: transparent;
+  }
+
+  :not(html):hover,
+  [data-scrolling] {
+    --mc-scrollbar-thumb: var(--otoe-line-strong);
+  }
+
+  @supports selector(::-webkit-scrollbar) {
+    .thin-scrollbar {
+      scrollbar-width: auto;
+    }
+
+    ::-webkit-scrollbar,
+    .thin-scrollbar::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner,
+    .thin-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    /* The transparent border insets the visible thumb from the bar's edges;
+       it narrows on hover so the bar reads as grabbed. */
+    ::-webkit-scrollbar-thumb,
+    .thin-scrollbar::-webkit-scrollbar-thumb {
+      background: var(--mc-scrollbar-thumb) padding-box;
+      border: 2px solid transparent;
+      border-radius: var(--otoe-radius);
+    }
+
+    ::-webkit-scrollbar-thumb:hover,
+    ::-webkit-scrollbar-thumb:active,
+    .thin-scrollbar::-webkit-scrollbar-thumb:hover {
+      background-color: var(--otoe-gold);
+      border-width: 1px;
+    }
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--mc-scrollbar-thumb) transparent;
+    }
+  }
+}
+
 /* ── Navbar brand ──────────────────────────────────────────────────────────
    Infima sizes the logo at 2rem, which suits a flat glyph. Ours is an
    illustration with detail to lose, so it gets a little more room. The navbar

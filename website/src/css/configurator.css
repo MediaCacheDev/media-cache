@@ -261,26 +261,12 @@ html.docs-doc-id-configurator .theme-doc-footer {
   overflow-y: auto;
   /* No padding-right: it would sit inside the column and push the cards a
      further 8px off the divider, so one side of the line read wider than the
-     other. The scrollbar is a thin overlay and rides the column edge. */
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
+     other. The scrollbar is thin and transparent until used (custom.css,
+     Scrollbars), and rides the column edge. */
 }
 
 .cfg-pickers > * {
   flex-shrink: 0;
-}
-
-.cfg-pickers::-webkit-scrollbar {
-  width: 6px;
-}
-
-.cfg-pickers::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.cfg-pickers::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: var(--otoe-radius);
 }
 
 /* ── Masthead, and the sheet that covers it ───────────────────────
@@ -541,21 +527,6 @@ html.docs-doc-id-configurator .theme-doc-footer {
 .cfg-code-panel {
   min-width: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-}
-
-.cfg-code-panel::-webkit-scrollbar {
-  width: 6px;
-}
-
-.cfg-code-panel::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.cfg-code-panel::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: var(--otoe-radius);
 }
 
 .cfg-code-sticky {
