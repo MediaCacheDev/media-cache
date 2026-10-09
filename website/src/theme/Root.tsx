@@ -8,6 +8,7 @@ import { PlatformVersionProvider } from "@site/src/lib/platform-context";
 import TocGateSync from "@site/src/components/TocGateSync";
 import GatedAnchorScroll from "@site/src/components/GatedAnchorScroll";
 import ScrollActivity from "@site/src/components/ScrollActivity";
+import ThemeColorSync from "@site/src/components/ThemeColorSync";
 
 export default function Root({ children }: { children: ReactNode }): ReactNode {
   return (
@@ -15,6 +16,7 @@ export default function Root({ children }: { children: ReactNode }): ReactNode {
       <TocGateSync />
       <GatedAnchorScroll />
       <ScrollActivity />
+      <ThemeColorSync />
       {children}
     </PlatformVersionProvider>
   );

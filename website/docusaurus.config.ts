@@ -57,6 +57,19 @@ const config: Config = {
   // this is the documentation site of an open-source library and where its
   // source lives. Per-page titles and descriptions come from front matter.
   headTags: [
+    // The colour mobile browsers paint their address bar in: the navbar's, so
+    // the bar and the page read as one surface. These are `--otoe-surface` in
+    // each variant and have to be kept in step with otoe-theme.css by hand.
+    // The media queries are right before any script runs; once it does,
+    // ThemeColorSync makes both follow the theme toggle instead.
+    {
+      tagName: "meta",
+      attributes: { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#fbf5e9" },
+    },
+    {
+      tagName: "meta",
+      attributes: { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#14100a" },
+    },
     {
       tagName: "script",
       attributes: { type: "application/ld+json" },
