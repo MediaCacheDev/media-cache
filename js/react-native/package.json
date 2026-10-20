@@ -16,7 +16,16 @@
     "exoplayer",
     "avplayer",
     "jsi",
-    "turbomodule"
+    "turbomodule",
+    "android",
+    "ios",
+    "media-cache",
+    "video-cache",
+    "caching",
+    "offline-first",
+    "prefetch",
+    "range-requests",
+    "images"
   ],
   "main": "src/index.ts",
   "types": "src/index.ts",

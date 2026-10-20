@@ -67,6 +67,17 @@
     "streaming",
     "offline",
     "hls",
-    "dash"
+    "dash",
+    "android",
+    "ios",
+    "exoplayer",
+    "avplayer",
+    "media-cache",
+    "video-cache",
+    "caching",
+    "offline-first",
+    "prefetch",
+    "range-requests",
+    "images"
   ]
 }
