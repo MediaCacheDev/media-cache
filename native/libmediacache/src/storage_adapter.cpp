@@ -294,6 +294,14 @@ ScalarConfig scalarConfigFromJson(const std::string& json) {
     return cfg;
 }
 
+std::string scalarConfigToJson(const ScalarConfig& config) {
+    nlohmann::json j = nlohmann::json::object();
+    for (const auto& [key, value] : config) {
+        std::visit([&j, &k = key](const auto& v) { j[k] = v; }, value);
+    }
+    return j.dump();
+}
+
 // ─── Custom storage-adapter factory registry ────────────────────────────────
 // Mirrors the index-adapter / eviction-policy / cache-plugin registries.
 
@@ -310,7 +318,7 @@ ScalarConfig scalarConfigFromJson(const std::string& json) {
  * configuration).
  */
 FactoryRegistry<IStorageAdapter>& storageAdapterFactories() {
-    static FactoryRegistry<IStorageAdapter> registry(
+    static auto* registry = new FactoryRegistry<IStorageAdapter>(
         "storage-adapter",
         {{FilesystemStorageAdapter::kTypeName,
           [](const ScalarConfig& config) -> std::shared_ptr<IStorageAdapter> {
@@ -323,7 +331,7 @@ FactoryRegistry<IStorageAdapter>& storageAdapterFactories() {
               }
               return std::make_shared<FilesystemStorageAdapter>(std::filesystem::path(dir));
           }}});
-    return registry;
+    return *registry;
 }
 
 void registerStorageAdapterFactory(const std::string& typeName, StorageAdapterFactory factory) {

@@ -12,6 +12,7 @@
 #include <mediacache/config_json.h>
 #include <mediacache/logging.h>
 #include <mediacache/boundary.h>
+#include <mediacache/ext_adapters.h>
 #include <nlohmann/json.hpp>
 #include <vector>
 #include <string>
@@ -318,6 +319,21 @@ static TransportTimeouts timeoutsFromC(int64_t connectMs, int64_t stallMs) {
 
 static MediaCacheConfig configFromC(const mc_config_t* c) {
     MediaCacheConfig cfg;
+
+    // Handles mc_create consumes, taken before anything below can throw, so
+    // they are released rather than leaked whether or not the cache comes up.
+    // A plugin handle is a heap-allocated std::shared_ptr<CachePlugin>* from
+    // the factory helpers further down.
+    cfg.storageAdapter = ext::takeStorageAdapter(c->storage_adapter);
+    cfg.indexAdapter = ext::takeIndexAdapter(c->index_adapter);
+    if (c->plugin_count > 0 && c->plugins) {
+        for (int i = 0; i < c->plugin_count; ++i) {
+            std::unique_ptr<std::shared_ptr<CachePlugin>> holder(
+                static_cast<std::shared_ptr<CachePlugin>*>(c->plugins[i]));
+            if (holder && *holder) cfg.plugins.push_back(std::move(*holder));
+        }
+    }
+
     if (c->base_path) cfg.basePath = c->base_path;
     if (c->max_size_bytes > 0) cfg.maxSizeBytes = c->max_size_bytes;
     if (c->strategy && *c->strategy) cfg.strategy = c->strategy;
@@ -484,21 +500,6 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     // via the shared JSON parser so every host serializes the same shape.
     if (c->index_tuning_json && *c->index_tuning_json) {
         parseMediaCacheConfigJson(c->index_tuning_json, cfg, nullptr);
-    }
-
-    // Plugin handles - each handle is a heap-allocated
-    // std::shared_ptr<CachePlugin>* produced by the factory helpers below.
-    // Ownership transfers to the cache (the shared_ptr is moved into
-    // cfg.plugins and the heap wrapper is deleted).
-    if (c->plugin_count > 0 && c->plugins) {
-        for (int i = 0; i < c->plugin_count; ++i) {
-            if (!c->plugins[i]) continue;
-            auto* holder = static_cast<std::shared_ptr<CachePlugin>*>(c->plugins[i]);
-            if (holder && *holder) {
-                cfg.plugins.push_back(*holder);
-            }
-            delete holder;
-        }
     }
 
     return cfg;

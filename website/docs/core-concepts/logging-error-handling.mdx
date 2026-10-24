@@ -256,3 +256,8 @@ return it to, so the native core contains it, logs it, and carries on:
 So throw when your backend genuinely failed. Returning a made-up value
 instead - an empty read, a missing record - is worse: the cache cannot tell it
 from the truth and acts on it.
+
+An extension written in C fails a call with `mc_call_fail` rather than
+throwing, and a deferred call that never completes fails with
+`EXTENSION_TIMEOUT`. Both follow this table unchanged (see
+[Extensions](/reference/c-api-reference#extensions-mediacache_exth)).

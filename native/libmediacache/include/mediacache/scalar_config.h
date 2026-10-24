@@ -162,4 +162,8 @@ inline bool configBool(const ScalarConfig& cfg,
 // nlohmann stays out of this header.)
 ScalarConfig scalarConfigFromJson(const std::string& json);
 
+// The inverse, for factories on the far side of the C ABI. Always an object;
+// a non-finite double, which JSON cannot hold, becomes null.
+std::string scalarConfigToJson(const ScalarConfig& config);
+
 }  // namespace mediacache

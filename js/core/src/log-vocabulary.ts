@@ -82,6 +82,7 @@ export type LogEventName =
   | "extension.builtin_overridden"
   | "extension.call_timed_out"
   | "extension.call_incomplete"
+  | "extension.registration_rejected"
   | "video.session_opened"
   | "video.session_closed"
   | "video.window_extended"
@@ -237,6 +238,8 @@ export const LogEvent = {
   extensionCallTimedOut: "extension.call_timed_out",
   /** A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`. */
   extensionCallIncomplete: "extension.call_incomplete",
+  /** A C vtable was refused by `mc_register_*` or `mc_*_wrap`, which returned failure and left `mc_last_error` saying why: `null-vtable`, `struct-too-small`, `unknown-flags`, `unknown-caps`, `missing-method` or `incomplete-cap` (with `message` naming the method), `empty-type-name` or `null-create`. Nothing was registered. */
+  extensionRegistrationRejected: "extension.registration_rejected",
   /** A video streaming session was created. */
   videoSessionOpened: "video.session_opened",
   /** A video streaming session was torn down. */
@@ -358,6 +361,7 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "extension.builtin_overridden": "info",
   "extension.call_timed_out": "warn",
   "extension.call_incomplete": "error",
+  "extension.registration_rejected": "warn",
   "video.session_opened": "debug",
   "video.session_closed": "debug",
   "video.window_extended": "trace",
@@ -643,6 +647,8 @@ export const ERROR_CODES = {
   EXTENSION_FAILED: "EXTENSION_FAILED",
   /** A host-supplied extension did not complete a deferred call within its timeout. */
   EXTENSION_TIMEOUT: "EXTENSION_TIMEOUT",
+  /** The storage adapter holds this entry's bytes but cannot read them back - a write-only or metadata-only backend. Unlike a miss, refetching would not help. */
+  STORAGE_UNREADABLE: "STORAGE_UNREADABLE",
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

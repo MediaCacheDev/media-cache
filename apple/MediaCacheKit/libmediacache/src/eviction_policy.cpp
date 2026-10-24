@@ -168,8 +168,8 @@ std::shared_ptr<IEvictionPolicy> createEvictionPolicy(
 // ─── Custom policy factory registry ─────────────────────────
 
 FactoryRegistry<IEvictionPolicy>& evictionPolicyFactories() {
-    static FactoryRegistry<IEvictionPolicy> registry("eviction-policy");
-    return registry;
+    static auto* registry = new FactoryRegistry<IEvictionPolicy>("eviction-policy");
+    return *registry;
 }
 
 void registerEvictionPolicyFactory(const std::string& typeName,

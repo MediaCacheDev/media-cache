@@ -509,6 +509,13 @@
       "optional": ["extensionKind", "typeName"],
       "doc": "A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`."
     },
+    {
+      "name": "extension.registration_rejected",
+      "level": "warn",
+      "fields": ["method", "extensionKind", "reason"],
+      "optional": ["typeName", "message"],
+      "doc": "A C vtable was refused by `mc_register_*` or `mc_*_wrap`, which returned failure and left `mc_last_error` saying why: `null-vtable`, `struct-too-small`, `unknown-flags`, `unknown-caps`, `missing-method` or `incomplete-cap` (with `message` naming the method), `empty-type-name` or `null-create`. Nothing was registered."
+    },
 
     {
       "name": "video.session_opened",
@@ -722,6 +729,7 @@
     "ENTRY_NOT_FOUND": "The operation needs a cached entry for the key and there is none.",
     "NO_SOURCE_URL": "The entry has no URL to fetch from - it was stored with put() and no URL.",
     "EXTENSION_FAILED": "A host-supplied extension (adapter, policy, plugin or strategy implemented through the C API) reported failure without a more specific code.",
-    "EXTENSION_TIMEOUT": "A host-supplied extension did not complete a deferred call within its timeout."
+    "EXTENSION_TIMEOUT": "A host-supplied extension did not complete a deferred call within its timeout.",
+    "STORAGE_UNREADABLE": "The storage adapter holds this entry's bytes but cannot read them back - a write-only or metadata-only backend. Unlike a miss, refetching would not help."
   }
 }

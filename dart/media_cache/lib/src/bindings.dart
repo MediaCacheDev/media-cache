@@ -186,6 +186,12 @@ final class McConfig extends Struct {
   /// Largest body held in memory, in bytes; 0 = default (100 MB).
   @Int64()
   external int maxInMemoryBodyBytes;
+
+  /// One-off adapter instances (`mc_storage_adapter_wrap` /
+  /// `mc_index_adapter_wrap`). Not used from Dart yet, but they must occupy
+  /// their slots and stay NULL: `mc_create` takes ownership of whatever is here.
+  external Pointer<Void> storageAdapter;
+  external Pointer<Void> indexAdapter;
 }
 
 typedef McCreateNative = Pointer<Void> Function(Pointer<McConfig> config);

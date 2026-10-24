@@ -29,6 +29,10 @@ const char* lastErrorCode() noexcept;
  *  be mistaken for a fresh one. */
 void clearLastError() noexcept;
 
+/** Stores what `mc_last_error` reports without logging anything, for a caller
+ *  that emits a more specific record of its own. */
+void setLastError(const char* message, const char* code) noexcept;
+
 /** The MC_ERROR_* code that best describes a thrown exception. */
 const char* codeForException(const std::exception& e) noexcept;
 

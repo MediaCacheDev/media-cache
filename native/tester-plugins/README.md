@@ -29,6 +29,9 @@ media-cache stack.
   storage and index adapters (needs `scripts/fetch_sqlite.sh`).
 - [`xor_fs_adapter_example.cpp`](./xor_fs_adapter_example.cpp) - an
   encrypting storage adapter over the default filesystem layout.
+- [`memory_adapters_example.c`](./memory_adapters_example.c) - in-memory
+  storage and index adapters in plain C99, through the `mediacache_ext.h`
+  vtables.
 
 ## Plugins
 
@@ -66,11 +69,20 @@ Ionic web stand-ins carry a JS twin (`CountedCacheFirstWeb` in
 |-----------|-----------------|--------------------------------------------------------|--------|
 | `sqlite`  | storage + index | bytes in a BLOB column; one row per index entry        | `path: string` |
 | `xor-fs`  | storage         | files under `<basePath>/data`, XOR-sealed at their byte offset; no `mmap` or `installFile`, so results have no file and reads decrypt | `key: string` |
+| `c-memory` | storage + index | heap buffers and records, one instance per cache; nothing persists. Written in C; the index implements the granular-chunks tier | _(none)_ |
 
 `xor-fs` is how encryption at rest is meant to be done natively: in a storage
 adapter, since plugin byte hooks only observe or reject. The XOR stands in for
 a real cipher. Besides the tester apps, it is compiled into the core
 `mediacache_tests` suite and the `MediaCacheKit` tests.
+
+`c-memory` is the reference for adapters written in C, or in any language
+that exports C functions. It registers when `mc_memory_example_register()` is
+called rather than at load, the way a host runtime would. The core
+`mediacache_tests` suite compiles it as C and runs it, both directly and
+behind a deferring vtable, through the same conformance tests as the built-in
+filesystem adapters (`tests/test_ext_adapters.cpp`). The tester apps don't
+build it.
 
 ## How each tester app picks these up
 

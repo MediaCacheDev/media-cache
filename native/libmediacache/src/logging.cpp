@@ -231,7 +231,12 @@ Logger Logger::child(std::initializer_list<Field> bound) const {
 }
 
 void Logger::emit(int level, const char* event, std::initializer_list<Field> fields) const noexcept {
+    emit(level, event, fields.begin(), fields.size());
+}
+
+void Logger::emit(int level, const char* event, const Field* fields, size_t fieldCount) const noexcept {
     LogTarget& target = target_ ? *target_ : LogTarget::process();
+    const Field* const end = fields != nullptr ? fields + fieldCount : fields;
 
     std::array<Field, kMaxFields> buffer{};
     int count = 0;
@@ -246,7 +251,8 @@ void Logger::emit(int level, const char* event, std::initializer_list<Field> fie
         }
     }
 
-    for (const Field& f : fields) {
+    for (const Field* it = fields; it != end; ++it) {
+        const Field& f = *it;
         if (count >= kMaxFields) break;
         // log::none() and absent optional strings land here and are dropped, so
         // call sites can pass conditional fields inline.

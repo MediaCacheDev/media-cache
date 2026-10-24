@@ -200,6 +200,7 @@ public:
     }
 
     void emit(int level, const char* event, std::initializer_list<Field> fields) const noexcept;
+    void emit(int level, const char* event, const Field* fields, size_t count) const noexcept;
 
     const std::shared_ptr<LogTarget>& target() const noexcept { return target_; }
 

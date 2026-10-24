@@ -275,6 +275,11 @@ typedef struct {
     // fails with BODY_TOO_LARGE, and it bounds a network-only video's buffered
     // window. 0 = default (100 MB).
     int64_t max_in_memory_body_bytes;
+    // One-off adapter instances (mediacache_ext.h), used in place of
+    // storage_adapter_type / index_adapter_type. mc_create takes ownership
+    // whether or not it succeeds. NULL = resolve by type name as above.
+    mc_storage_adapter_t storage_adapter;
+    mc_index_adapter_t index_adapter;
 } mc_config_t;
 
 /*

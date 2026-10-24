@@ -4,12 +4,50 @@
 #include "logging.h"
 #include "mediacache_ext.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <functional>
+#include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
+
+/**
+ * The services behind `mc_ext_host_t`, one per extension instance. The cache
+ * offers its logger and path resolver after the instance is built, and may
+ * offer them again, so the host reads whichever was set last.
+ */
+struct mc_ext_host {
+    using PathResolver =
+        std::function<std::optional<std::filesystem::path>(std::string_view physKey)>;
+
+    void setLog(const mediacache::log::Logger& log) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        log_ = log;
+    }
+    mediacache::log::Logger log() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return log_;
+    }
+    void setResolver(PathResolver resolve) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        resolve_ = std::move(resolve);
+    }
+    PathResolver resolver() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return resolve_;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    mediacache::log::Logger log_;
+    PathResolver resolve_;
+};
 
 /**
  * The C++ side of the C extension model in mediacache_ext.h: what the shims
@@ -92,6 +130,8 @@ public:
         copied into the call so it outlives the method's return. */
     mc_str_t input(std::string_view value);
     const uint8_t* input(const uint8_t* data, size_t len);
+    /** An array of string inputs, kept alive the same way. */
+    const mc_str_t* input(std::vector<mc_str_t> values);
 
     /**
      * Where the host writes a result of up to `len` bytes. A synchronous host
@@ -112,9 +152,12 @@ public:
      */
     const Result& wait();
 
-private:
+    /** Throws `ExtensionError`, naming the extension and method. */
     [[noreturn]] void fail(const char* code, const std::string& message) const;
+    /** Fails for a status the method does not use. */
+    [[noreturn]] void unexpected(int status) const;
 
+private:
     CallPolicy policy_;
     Site site_;
     mc_call_t* call_;
@@ -124,6 +167,58 @@ private:
 
 /** `mc_call_t` objects currently alive, for leak tests. */
 int64_t liveCalls() noexcept;
+
+/** The call policy a vtable's common header asks for. */
+CallPolicy policyFor(uint32_t flags, int64_t callTimeoutMs, const log::Logger& log);
+
+/**
+ * Copies a host's vtable, reading no further than its `struct_size` and
+ * leaving later fields NULL. Fails when `struct_size` does not reach the end
+ * of `required`, the last field this kind cannot do without.
+ */
+template <typename Vtable>
+bool copyVtable(const Vtable* source, size_t required, Vtable& out) {
+    out = Vtable{};
+    if (source == nullptr || source->struct_size < required) return false;
+    std::memcpy(&out, source, std::min(source->struct_size, sizeof(Vtable)));
+    out.struct_size = sizeof(Vtable);
+    return true;
+}
+
+/** Why a vtable was refused, for extension.registration_rejected. */
+struct Rejection {
+    const char* reason = nullptr;
+    std::string message;
+    explicit operator bool() const noexcept { return reason != nullptr; }
+};
+
+/** Logs the rejection and leaves `mc_last_error` saying why. */
+void reportRejection(const char* function, const char* kind, const char* typeName,
+                     const Rejection& rejection) noexcept;
+
+/**
+ * Keeps a registration's `factory_data` and releases it once nothing can use
+ * it: when the registration is replaced or removed and the last create that
+ * copied it out has returned.
+ */
+class FactoryData {
+public:
+    FactoryData(void* data, mc_ext_release_fn release) : data_(data), release_(release) {}
+    ~FactoryData() {
+        if (release_ != nullptr) release_(data_);
+    }
+    FactoryData(const FactoryData&) = delete;
+    FactoryData& operator=(const FactoryData&) = delete;
+    void* get() const noexcept { return data_; }
+
+private:
+    void* data_;
+    mc_ext_release_fn release_;
+};
+
+/** Runs a C factory's `create`, throwing EXTENSION_FAILED when it refuses. */
+void* createInstance(mc_ext_create_fn create, const FactoryData& data, const char* kind,
+                     const std::string& typeName, const std::string& configJson);
 
 }  // namespace ext
 }  // namespace mediacache

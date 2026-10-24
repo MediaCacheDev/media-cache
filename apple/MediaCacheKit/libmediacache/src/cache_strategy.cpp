@@ -102,8 +102,8 @@ std::shared_ptr<ICacheStrategy> createStrategy(const std::string& type, const Sc
 // ─── Factory registry ──────────────────────────────────────────────────
 
 FactoryRegistry<ICacheStrategy>& cacheStrategyFactories() {
-    static FactoryRegistry<ICacheStrategy> registry("cache-strategy");
-    return registry;
+    static auto* registry = new FactoryRegistry<ICacheStrategy>("cache-strategy");
+    return *registry;
 }
 
 bool registerCacheStrategyFactory(const std::string& type, CacheStrategyFactory factory) {

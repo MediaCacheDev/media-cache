@@ -403,7 +403,7 @@ void FilesystemIndexAdapter::replaceAll(
  * instead of having no way to reach it.
  */
 FactoryRegistry<IIndexAdapter>& indexAdapterFactories() {
-    static FactoryRegistry<IIndexAdapter> registry(
+    static auto* registry = new FactoryRegistry<IIndexAdapter>(
         "index-adapter",
         {{FilesystemIndexAdapter::kTypeName,
           [](const ScalarConfig& config) -> std::shared_ptr<IIndexAdapter> {
@@ -416,7 +416,7 @@ FactoryRegistry<IIndexAdapter>& indexAdapterFactories() {
               }
               return std::make_shared<FilesystemIndexAdapter>(std::move(path));
           }}});
-    return registry;
+    return *registry;
 }
 
 void registerIndexAdapterFactory(const std::string& typeName, IndexAdapterFactory factory) {

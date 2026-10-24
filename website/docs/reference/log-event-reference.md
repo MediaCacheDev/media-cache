@@ -30,7 +30,7 @@ level means the same thing in every SDK.
 
 ## Events
 
-90 events across 18 subsystems. **Always** lists the fields
+91 events across 18 subsystems. **Always** lists the fields
 every record of that event carries; **Sometimes** lists those that appear when
 the situation provides them.
 
@@ -173,6 +173,7 @@ the situation provides them.
 | `extension.builtin_overridden` | `info` | A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise. | `extensionKind`, `typeName` | - |
 | `extension.call_timed_out` | `warn` | A host-supplied extension that completes its calls later (`MC_EXT_DEFERS`) did not complete one within its timeout, so the operation failed with `EXTENSION_TIMEOUT`. A completion that arrives afterwards is ignored. A host that is blocked inside a cache call on the thread meant to complete this one would look exactly like this. | `method`, `durationMs` | `extensionKind`, `typeName` |
 | `extension.call_incomplete` | `error` | A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`. | `method` | `extensionKind`, `typeName` |
+| `extension.registration_rejected` | `warn` | A C vtable was refused by `mc_register_*` or `mc_*_wrap`, which returned failure and left `mc_last_error` saying why: `null-vtable`, `struct-too-small`, `unknown-flags`, `unknown-caps`, `missing-method` or `incomplete-cap` (with `message` naming the method), `empty-type-name` or `null-create`. Nothing was registered. | `method`, `extensionKind`, `reason` | `typeName`, `message` |
 
 ### `video`
 
@@ -301,3 +302,4 @@ Attached as `errorCode` on records that carry a failure, and returned by
 | `NO_SOURCE_URL` | The entry has no URL to fetch from - it was stored with put() and no URL. |
 | `EXTENSION_FAILED` | A host-supplied extension (adapter, policy, plugin or strategy implemented through the C API) reported failure without a more specific code. |
 | `EXTENSION_TIMEOUT` | A host-supplied extension did not complete a deferred call within its timeout. |
+| `STORAGE_UNREADABLE` | The storage adapter holds this entry's bytes but cannot read them back - a write-only or metadata-only backend. Unlike a miss, refetching would not help. |

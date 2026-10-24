@@ -57,6 +57,8 @@ set(MC_SOURCES
     src/logging.cpp
     src/boundary.cpp
     src/extension.cpp
+    src/ext_storage_adapter.cpp
+    src/ext_index_adapter.cpp
     src/range_map.cpp
     src/range_store.cpp
     src/storage_adapter.cpp
@@ -284,12 +286,21 @@ if(MC_BUILD_TESTS)
         tests/test_xor_fs_adapter.cpp
         tests/test_background_failures.cpp
         tests/test_extension.cpp
+        tests/test_ext_adapters.cpp
     )
 
     # The tester-plugins "xor-fs" encrypting storage example needs only the
-    # public headers, so its test always builds.
+    # public headers, so its test always builds. So does the "c-memory"
+    # example, which is plain C - compiled as C, to prove the ABI from C.
     set(MC_TESTER_PLUGINS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../tester-plugins)
-    list(APPEND MC_TEST_SOURCES ${MC_TESTER_PLUGINS_DIR}/xor_fs_adapter_example.cpp)
+    enable_language(C)
+    list(APPEND MC_TEST_SOURCES
+        ${MC_TESTER_PLUGINS_DIR}/xor_fs_adapter_example.cpp
+        ${MC_TESTER_PLUGINS_DIR}/memory_adapters_example.c)
+    if(NOT MSVC)
+        set_source_files_properties(${MC_TESTER_PLUGINS_DIR}/memory_adapters_example.c PROPERTIES
+            COMPILE_OPTIONS "-std=c99;-Wall;-Wextra;-pedantic")
+    endif()
 
     # Optionally compile the tester-plugins SQLite example + the fetched
     # amalgamation into the test binary so the end-to-end "sqlite" adapter path

@@ -42,7 +42,7 @@ const char* codeForException(const std::exception& e) noexcept {
     return MC_ERROR_BRIDGE_ERROR;
 }
 
-void recordFailure(const char* function, const char* message, const char* code) noexcept {
+void setLastError(const char* message, const char* code) noexcept {
     try {
         g_message = message != nullptr ? message : "";
         g_code = code != nullptr ? code : "";
@@ -50,6 +50,10 @@ void recordFailure(const char* function, const char* message, const char* code) 
         // Recording a failure can itself fail under memory pressure. The caller
         // still receives its failure value, which is the part that matters.
     }
+}
+
+void recordFailure(const char* function, const char* message, const char* code) noexcept {
+    setLastError(message, code);
     MC_ERROR(log::Logger(), MC_LOG_EVENT_BRIDGE_CALL_FAILED,
              log::str(MC_LOG_FIELD_METHOD, function), log::str(MC_LOG_FIELD_ERROR, message),
              log::code(code));

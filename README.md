@@ -7697,6 +7697,11 @@ So throw when your backend genuinely failed. Returning a made-up value
 instead - an empty read, a missing record - is worse: the cache cannot tell it
 from the truth and acts on it.
 
+An extension written in C fails a call with `mc_call_fail` rather than
+throwing, and a deferred call that never completes fails with
+`EXTENSION_TIMEOUT`. Both follow this table unchanged (see
+[Extensions](#extensions-mediacache_exth)).
+
 ---
 
 ## Metrics & Observability
@@ -9269,6 +9274,7 @@ library-load - identical to the custom-eviction / plugin pattern. The factory
 receives a `ScalarConfig` (with `basePath` injected); use the
 `configString` / `configInt` / `configBool` helpers. The [SQLite example](native/tester-plugins/sqlite_adapters_example.cpp)
 is a complete, both-surfaces reference; the snippet below is a storage-only one.
+Without C++ in your toolchain, see [Writing an adapter in C](#writing-an-adapter-in-c).
 
 **Encryption at rest belongs here, in a storage adapter** - not in a
 [cache plugin](#cache-plugins), whose byte hooks only observe or reject. Wrap the
@@ -9369,6 +9375,103 @@ plugin - the factory's `__attribute__((constructor))` runs when the binary loads
 > Register **before** the cache is created. `__attribute__((constructor))` covers
 > this once the library is loaded; on Android make sure the app's adapter `.so` is
 > `System.loadLibrary`'d during startup (as the tester apps do for plugins).
+
+#### Writing an adapter in C
+
+Either backend can also be written against the C vtables in
+`mediacache_ext.h`. That's the route for a language with no C++ interop -
+Rust, Zig, Go via cgo, Dart FFI - since all it needs is to export C functions.
+The core wraps the vtable in an `IStorageAdapter` or `IIndexAdapter`, so a C
+adapter is selected, called and contained exactly like a C++ one. The
+[`"c-memory"` example](native/tester-plugins/memory_adapters_example.c) is a
+complete reference in plain C99: storage, plus an index with the
+granular-chunks tier. The core's test suite runs it through the same
+conformance tests as the built-in filesystem adapters, once as written and
+once with every call completed from another thread.
+
+A storage adapter needs three methods:
+
+```c
+#include <mediacache/mediacache.h>
+
+static void kv_write_at(void* self, mc_str_t key, int64_t offset,
+                        const uint8_t* data, size_t len, mc_call_t* call) {
+    if (kv_write(self, key.ptr, key.len, offset, data, len) != 0) {
+        mc_call_fail(call, MC_ERROR_STORAGE_ERROR, "write failed");
+        return;
+    }
+    mc_call_complete(call, MC_CALL_OK);
+}
+
+static void kv_read_at(void* self, mc_str_t key, int64_t offset,
+                       uint8_t* dst, size_t len, mc_call_t* call) {
+    int64_t n = kv_read(self, key.ptr, key.len, offset, dst, len);
+    if (n < 0) {
+        mc_call_complete(call, MC_CALL_NOT_FOUND);  // no such object: a miss
+        return;
+    }
+    mc_call_set_int(call, n);                       // bytes read; 0 at or past the end
+    mc_call_complete(call, MC_CALL_OK);
+}
+
+static void kv_remove(void* self, mc_str_t key, mc_call_t* call) {
+    kv_delete(self, key.ptr, key.len);              // absent is not an error
+    mc_call_complete(call, MC_CALL_OK);
+}
+
+static int kv_create(void* factory_data, const char* config_json, void** out_self) {
+    *out_self = kv_open(config_json);               // {"basePath": ..., plus your params}
+    return *out_self != NULL ? 0 : 1;               // non-zero fails mc_create
+}
+
+static const mc_storage_adapter_vtable_t kKvStorage = {
+    .struct_size = sizeof(mc_storage_adapter_vtable_t),
+    .destroy = kv_close,                            // once, when the last cache lets go
+    .write_at = kv_write_at,
+    .read_at = kv_read_at,
+    .remove = kv_remove,
+};
+
+// Once at startup, before a cache that uses it is created:
+mc_register_storage_adapter("kv-store", &kKvStorage, kv_create, NULL, NULL);
+```
+
+Any binding then selects it with `storageAdapterType: "kv-store"`, exactly as
+it would a C++ adapter. From C you can also skip the registry and hand a single
+cache its own instance: `config.storage_adapter =
+mc_storage_adapter_wrap(&kKvStorage, self)`. `mc_create` takes the instance
+over, even when it fails.
+
+Where it differs from C++:
+
+- **Failing.** Where C++ would throw, call `mc_call_fail` with an `MC_ERROR_*`
+  code. The cache handles it the same way (see
+  [When an adapter, policy or plugin throws](#when-an-adapter-policy-or-plugin-throws)).
+  A `create` that returns non-zero fails `mc_create` with `EXTENSION_FAILED`.
+- **A backend that can't read its bytes back** completes `read_at` with
+  `MC_CALL_UNSUPPORTED`. The read then fails with `STORAGE_UNREADABLE`
+  instead of looking like a cache miss.
+- **Files are opt-in by method, not by caps.** Implement `file_path` and the
+  core may `mmap` your file and hand it out as the result's file. Implement
+  `install_file` and `putFromPath` adopts the source file instead of copying it
+  through `write_at`. Leave either NULL to turn it off, as `xor-fs` does.
+- **`size` and `total_bytes` are optional.** The core takes sizes from the
+  index and from what it has written, not from the adapter, so leaving them
+  out costs nothing today.
+- **Logging and paths** come from the host handed to `attach`: `mc_ext_log`
+  emits through the owning cache's logger, with its `cacheId`, and
+  `mc_ext_resolve_path` gives the path the cache's layout picks for a key, for
+  an adapter that keeps files of its own.
+- **Threading.** Storage methods run under the cache's store lock, from any
+  core thread. A runtime that can't answer synchronously on a foreign thread,
+  such as Dart's `NativeCallable.listener`, sets `MC_EXT_DEFERS` and completes
+  each call later.
+
+An index adapter has the same shape: `get_entry`, `put_entry`, `remove_entry`,
+`iterate`, `get_meta` and `put_meta`, moving opaque record strings. The
+granular-chunks and query tiers are declared in `caps`, and registration
+fails if a declared tier is missing a method. The full vtables are in the
+[C API reference](#extensions-mediacache_exth).
 
 <!-- docs:/platforms -->
 
@@ -14384,6 +14487,166 @@ function or field changes. New functions, vtable methods and config fields
 don't bump it. Each vtable starts with `struct_size`, and the core never reads
 past the size you compiled against. A host built against a newer header than
 the library it loads can compare `mc_ext_abi_version()` and refuse to start.
+
+#### Vtables
+
+Every vtable starts with the same fields, then the kind's methods:
+
+```c
+size_t struct_size;        // sizeof the vtable as you compiled it
+uint32_t flags;            // MC_EXT_* bits
+int64_t call_timeout_ms;   // MC_EXT_DEFERS only: 0 = 30 s, negative = wait forever
+void (*destroy)(void* self);                             // optional
+void (*attach)(void* self, const mc_ext_host_t* host);   // optional
+```
+
+`attach` runs once, before any other method, and hands over the host services
+below. `destroy` runs once, when the last cache using the instance lets go, on
+whichever thread that happens.
+
+The core copies the vtable when it is registered or wrapped, so yours need not
+outlive the call, and fields past `struct_size` read as NULL. A vtable the core
+can't use is rejected outright rather than failing on first use. The
+registration returns -1 (or the wrap returns NULL), `mc_last_error_code()` is
+`CONFIG_ERROR`, and `extension.registration_rejected` is logged with one of
+these reasons:
+
+| `reason` | Meaning |
+|---|---|
+| `null-vtable` | No vtable was passed. |
+| `struct-too-small` | `struct_size` doesn't cover the required methods. |
+| `unknown-flags` / `unknown-caps` | A bit this library doesn't know. |
+| `missing-method` | A required method is NULL; `message` names it. |
+| `incomplete-cap` | A declared capability tier is missing a method; `message` names it. |
+| `empty-type-name` / `null-create` | Registration only. |
+
+#### Host services
+
+```c
+typedef struct mc_ext_host mc_ext_host_t;   // valid from attach until destroy returns
+
+int mc_ext_log_enabled(const mc_ext_host_t* host, int level);
+// Emits through the owning cache's logger: the record carries its cacheId and
+// reaches its sink. Prefix event names with your extension's name.
+void mc_ext_log(const mc_ext_host_t* host, int level, const char* event,
+                const mc_log_field_t* fields, int field_count);
+// Storage adapters only: the path the cache's layout gives a physical key.
+// Returns the full length (call again when >= out_size), or -1 for no path.
+int64_t mc_ext_resolve_path(const mc_ext_host_t* host, mc_str_t key, char* out, size_t out_size);
+```
+
+#### Factories and instances
+
+```c
+// Builds one instance per cache, on the thread calling mc_create. config_json
+// is the JSON object from the cache's *_config_json, with basePath added.
+// Return 0 and set *out_self (NULL is allowed), or non-zero to fail mc_create
+// with EXTENSION_FAILED.
+typedef int (*mc_ext_create_fn)(void* factory_data, const char* config_json, void** out_self);
+typedef void (*mc_ext_release_fn)(void* factory_data);
+
+// mc_config_t fields: a wrapped instance wins over the *_type name.
+mc_storage_adapter_t storage_adapter;
+mc_index_adapter_t index_adapter;
+```
+
+A registration is selected by type name from every binding, exactly like a C++
+factory. Registering a name again replaces it, and unregistering returns 1 if
+something was removed; caches already created keep their instances. `release`
+runs once on `factory_data` after the registration is removed or replaced and
+every instance created from it is destroyed. It never runs at process exit,
+when your runtime may already be gone.
+
+A wrapped instance (`mc_*_wrap(vtable, self)`) is for one cache.
+`mc_create` takes ownership of it whether or not it succeeds, and
+`mc_*_release` disposes of one you end up not passing.
+
+#### Storage adapters
+
+```c
+typedef struct {
+    /* common header */
+    // Required.
+    void (*write_at)(void* self, mc_str_t key, int64_t offset, const uint8_t* data, size_t len,
+                     mc_call_t* call);
+    void (*read_at)(void* self, mc_str_t key, int64_t offset, uint8_t* dst, size_t len,
+                    mc_call_t* call);
+    void (*remove)(void* self, mc_str_t key, mc_call_t* call);
+    // Optional.
+    void (*size)(void* self, mc_str_t key, mc_call_t* call);
+    void (*total_bytes)(void* self, mc_call_t* call);
+    void (*file_path)(void* self, mc_str_t key, mc_call_t* call);
+    void (*install_file)(void* self, mc_str_t key, mc_str_t src_path, int move, mc_call_t* call);
+} mc_storage_adapter_vtable_t;
+
+int mc_register_storage_adapter(const char* type_name, const mc_storage_adapter_vtable_t* vtable,
+                                mc_ext_create_fn create, void* factory_data,
+                                mc_ext_release_fn release);
+int mc_unregister_storage_adapter(const char* type_name);
+mc_storage_adapter_t mc_storage_adapter_wrap(const mc_storage_adapter_vtable_t* vtable, void* self);
+void mc_storage_adapter_release(mc_storage_adapter_t adapter);
+```
+
+Keys are physical: `<cacheKey>`, or `<cacheKey>#seg<N>` for segmented video.
+The core keeps all the range logic and treats each key as a random-access
+blob. Every method is called with the cache's store lock held.
+
+| Method | Answers |
+|---|---|
+| `write_at` | Writes at `offset`, growing the object. A gap left by writing past the end reads back as zeros. |
+| `read_at` | `mc_call_set_int` with the count read, at most `len`, and 0 at or past the end. `MC_CALL_NOT_FOUND` for no such object. `MC_CALL_UNSUPPORTED` for bytes that can't be read back, which fails the read with `STORAGE_UNREADABLE`. |
+| `remove` | Absent is not an error. |
+| `size` / `total_bytes` | `mc_call_set_int`; `MC_CALL_NOT_FOUND` from `size` when absent. The core does not call either to size entries. |
+| `file_path` | `mc_call_set_bytes` with a file holding exactly the object's bytes. Present means results can have files (the core may `mmap` it); `MC_CALL_NOT_FOUND` means this object has none. |
+| `install_file` | Adopts `src_path`, moving it when `move` is non-zero: `mc_call_set_int` with its size. Absent or `MC_CALL_UNSUPPORTED` streams the file through `write_at` instead. |
+
+#### Index adapters
+
+```c
+#define MC_INDEX_CAP_GRANULAR_CHUNKS 0x1u   // put_chunk, remove_chunk, remove_chunks, iterate_chunks
+#define MC_INDEX_CAP_QUERY           0x2u   // eviction_candidates
+#define MC_INDEX_CAP_ATOMIC          0x4u   // native atomic counters, for shared stats
+
+typedef struct {
+    /* common header */
+    uint32_t caps;   // MC_INDEX_CAP_*
+    // Required.
+    void (*get_entry)(void* self, mc_str_t key, mc_call_t* call);
+    void (*put_entry)(void* self, mc_str_t key, mc_str_t record, mc_call_t* call);
+    void (*remove_entry)(void* self, mc_str_t key, mc_call_t* call);
+    void (*iterate)(void* self, mc_call_t* call);
+    void (*get_meta)(void* self, mc_call_t* call);
+    void (*put_meta)(void* self, mc_str_t json, mc_call_t* call);
+    // Optional.
+    void (*replace_all)(void* self, const mc_str_t* keys, const mc_str_t* records, size_t count,
+                        mc_call_t* call);
+    void (*set_follows_external_writes)(void* self, int follows);
+    // MC_INDEX_CAP_GRANULAR_CHUNKS.
+    void (*put_chunk)(void* self, mc_str_t parent, mc_str_t chunk_id, mc_str_t record,
+                      mc_call_t* call);
+    void (*remove_chunk)(void* self, mc_str_t parent, mc_str_t chunk_id, mc_call_t* call);
+    void (*remove_chunks)(void* self, mc_str_t parent, mc_call_t* call);
+    void (*iterate_chunks)(void* self, mc_call_t* call);
+    // MC_INDEX_CAP_QUERY.
+    void (*eviction_candidates)(void* self, mc_index_query_t query, int count,
+                                mc_index_filters_t filters, mc_call_t* call);
+} mc_index_adapter_vtable_t;
+
+// mc_register_index_adapter, mc_unregister_index_adapter, mc_index_adapter_wrap
+// and mc_index_adapter_release mirror the storage functions.
+```
+
+Records are opaque strings: the core owns serialisation and the adapter never
+parses them. Results that don't fit their method are failures with
+`EXTENSION_FAILED`, never quietly misread.
+
+| Method | Answers |
+|---|---|
+| `get_entry` / `get_meta` | `mc_call_set_bytes` with the record; `MC_CALL_NOT_FOUND` when absent. Completing OK with nothing set is a failure. |
+| `iterate` | `mc_call_push_pair(key, record)` for every record. |
+| `replace_all` | Stores exactly these records, dropping any others. NULL or `MC_CALL_UNSUPPORTED` makes the core put each record and remove the rest itself. |
+| `iterate_chunks` | `mc_call_push_triple(parent, chunk_id, record)` for every chunk. |
+| `eviction_candidates` | Up to `count` keys in eviction order, by `mc_call_push_str`. Pushing none makes the core rank in memory. |
 
 <!-- docs:/platforms -->
 

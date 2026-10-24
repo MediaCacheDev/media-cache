@@ -45,9 +45,14 @@ public:
     /** Ignores an empty name or factory. */
     void add(const std::string& typeName, Factory factory) {
         if (typeName.empty() || !factory) return;
+        // Dropped after unlocking: destroying a C registration's factory can
+        // release the host's factory data, which must not run under our lock.
+        Factory replaced;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            registered_[typeName] = std::move(factory);
+            Factory& slot = registered_[typeName];
+            replaced = std::move(slot);
+            slot = std::move(factory);
         }
         if (builtIns_.count(typeName) != 0) {
             MC_INFO(log::Logger(), MC_LOG_EVENT_EXTENSION_BUILTIN_OVERRIDDEN,
@@ -58,8 +63,15 @@ public:
 
     /** Whether a registration was removed. Caches already created keep theirs. */
     bool remove(const std::string& typeName) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return registered_.erase(typeName) != 0;
+        Factory removed;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto it = registered_.find(typeName);
+            if (it == registered_.end()) return false;
+            removed = std::move(it->second);
+            registered_.erase(it);
+        }
+        return true;
     }
 
     bool has(const std::string& typeName) const {
@@ -91,7 +103,9 @@ private:
 
 // The registries behind the public register / create / has functions. Each is
 // seeded inside its accessor rather than by a static constructor, so it cannot
-// lose a race with a registration made during static initialisation.
+// lose a race with a registration made during static initialisation, and never
+// destroyed, so a C registration's release never runs at process exit, when
+// the host runtime it calls into may already be gone.
 FactoryRegistry<IStorageAdapter>& storageAdapterFactories();
 FactoryRegistry<IIndexAdapter>& indexAdapterFactories();
 FactoryRegistry<IEvictionPolicy>& evictionPolicyFactories();

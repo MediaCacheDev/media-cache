@@ -155,6 +155,8 @@ class LogEvents {
   static const String extensionCallTimedOut = 'extension.call_timed_out';
   /// A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`.
   static const String extensionCallIncomplete = 'extension.call_incomplete';
+  /// A C vtable was refused by `mc_register_*` or `mc_*_wrap`, which returned failure and left `mc_last_error` saying why: `null-vtable`, `struct-too-small`, `unknown-flags`, `unknown-caps`, `missing-method` or `incomplete-cap` (with `message` naming the method), `empty-type-name` or `null-create`. Nothing was registered.
+  static const String extensionRegistrationRejected = 'extension.registration_rejected';
   /// A video streaming session was created.
   static const String videoSessionOpened = 'video.session_opened';
   /// A video streaming session was torn down.
@@ -314,4 +316,6 @@ class ErrorCodes {
   static const String extensionFailed = 'EXTENSION_FAILED';
   /// A host-supplied extension did not complete a deferred call within its timeout.
   static const String extensionTimeout = 'EXTENSION_TIMEOUT';
+  /// The storage adapter holds this entry's bytes but cannot read them back - a write-only or metadata-only backend. Unlike a miss, refetching would not help.
+  static const String storageUnreadable = 'STORAGE_UNREADABLE';
 }

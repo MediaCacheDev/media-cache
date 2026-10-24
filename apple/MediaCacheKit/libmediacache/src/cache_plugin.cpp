@@ -8,8 +8,8 @@ namespace mediacache {
 // ─── Factory registry ──────────────────────────────────────────────────
 
 FactoryRegistry<CachePlugin>& cachePluginFactories() {
-    static FactoryRegistry<CachePlugin> registry("cache-plugin");
-    return registry;
+    static auto* registry = new FactoryRegistry<CachePlugin>("cache-plugin");
+    return *registry;
 }
 
 void registerCachePluginFactory(const std::string& typeName,

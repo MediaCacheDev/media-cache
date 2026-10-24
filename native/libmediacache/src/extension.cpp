@@ -1,4 +1,5 @@
 #include <mediacache/extension.h>
+#include <mediacache/boundary.h>
 #include <mediacache/log_events.h>
 
 #include <algorithm>
@@ -29,6 +30,7 @@ struct mc_call {
     // Inputs copied for a deferring host. A deque never moves what it holds,
     // so views handed out earlier stay valid as more are added.
     std::deque<std::string> inputs;
+    std::deque<std::vector<mc_str_t>> arrays;
     std::vector<uint8_t> output;
 
     mc_call() { g_liveCalls.fetch_add(1, std::memory_order_relaxed); }
@@ -103,6 +105,13 @@ const uint8_t* Call::input(const uint8_t* data, size_t len) {
     return reinterpret_cast<const uint8_t*>(kept.data());
 }
 
+const mc_str_t* Call::input(std::vector<mc_str_t> values) {
+    if (policy_.defers) {
+        for (mc_str_t& value : values) value = input(std::string_view(value.ptr, value.len));
+    }
+    return call_->arrays.emplace_back(std::move(values)).data();
+}
+
 uint8_t* Call::output(uint8_t* dst, size_t len) {
     if (!policy_.defers) return dst;
     call_->output.assign(len, 0);
@@ -116,6 +125,11 @@ void Call::fail(const char* code, const std::string& message) const {
     if (!site_.typeName.empty()) what += " \"" + site_.typeName + "\"";
     what += std::string(" ") + site_.method + ": " + message;
     throw ExtensionError(code, what);
+}
+
+void Call::unexpected(int status) const {
+    fail(MC_ERROR_EXTENSION_FAILED,
+         "completed with status " + std::to_string(status) + ", which this method does not use");
 }
 
 const Result& Call::wait() {
@@ -166,12 +180,80 @@ const Result& Call::wait() {
 
 int64_t liveCalls() noexcept { return g_liveCalls.load(std::memory_order_relaxed); }
 
+CallPolicy policyFor(uint32_t flags, int64_t callTimeoutMs, const log::Logger& log) {
+    CallPolicy policy;
+    policy.defers = (flags & MC_EXT_DEFERS) != 0;
+    if (callTimeoutMs != 0) policy.timeoutMs = callTimeoutMs;
+    policy.log = log;
+    return policy;
+}
+
+void reportRejection(const char* function, const char* kind, const char* typeName,
+                     const Rejection& rejection) noexcept {
+    try {
+        std::string message = std::string("mediacache: ") + function + ": " + rejection.reason;
+        if (!rejection.message.empty()) message += " (" + rejection.message + ")";
+        boundary::setLastError(message.c_str(), MC_ERROR_CONFIG_ERROR);
+    } catch (...) {
+    }
+    MC_WARN(log::Logger(), MC_LOG_EVENT_EXTENSION_REGISTRATION_REJECTED,
+            log::str(MC_LOG_FIELD_METHOD, function), log::str(MC_LOG_FIELD_EXTENSION_KIND, kind),
+            log::reason(rejection.reason),
+            typeName != nullptr && *typeName != '\0' ? log::str(MC_LOG_FIELD_TYPE_NAME, typeName)
+                                                     : log::none(),
+            log::str(MC_LOG_FIELD_MESSAGE, rejection.message));
+}
+
+void* createInstance(mc_ext_create_fn create, const FactoryData& data, const char* kind,
+                     const std::string& typeName, const std::string& configJson) {
+    void* self = nullptr;
+    const int rc = create(data.get(), configJson.c_str(), &self);
+    if (rc != 0) {
+        throw ExtensionError(MC_ERROR_EXTENSION_FAILED, std::string(kind) + " \"" + typeName +
+                                                            "\" create failed (" +
+                                                            std::to_string(rc) + ")");
+    }
+    return self;
+}
+
 }  // namespace ext
 }  // namespace mediacache
 
 extern "C" {
 
 int mc_ext_abi_version(void) { return MC_EXT_ABI_VERSION; }
+
+int mc_ext_log_enabled(const mc_ext_host_t* host, int level) {
+    if (host == nullptr) return 0;
+    return host->log().enabled(level) ? 1 : 0;
+}
+
+void mc_ext_log(const mc_ext_host_t* host, int level, const char* event,
+                const mc_log_field_t* fields, int field_count) {
+    if (host == nullptr || event == nullptr || field_count < 0) return;
+    const mediacache::log::Logger log = host->log();
+    if (!log.enabled(level)) return;
+    log.emit(level, event, fields, static_cast<size_t>(field_count));
+}
+
+int64_t mc_ext_resolve_path(const mc_ext_host_t* host, mc_str_t key, char* out, size_t out_size) {
+    if (host == nullptr) return -1;
+    try {
+        const auto resolve = host->resolver();
+        if (!resolve) return -1;
+        const auto path = resolve(std::string_view(key.ptr != nullptr ? key.ptr : "", key.len));
+        if (!path) return -1;
+        const std::string s = path->string();
+        if (out != nullptr && out_size > 0) {
+            const size_t n = std::min(s.size(), out_size - 1);
+            std::memcpy(out, s.data(), n);
+            out[n] = '\0';
+        }
+        return static_cast<int64_t>(s.size());
+    } catch (...) {
+        return -1;
+    }
+}
 
 void mc_call_set_int(mc_call_t* call, int64_t value) {
     update(call, [&](Result& r) {

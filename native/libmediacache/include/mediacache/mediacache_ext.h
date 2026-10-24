@@ -18,6 +18,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "log_events.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -131,6 +133,229 @@ void mc_call_fail(mc_call_t* call, const char* error_code, const char* message);
  * an eviction pass. Each kind lists them; a deferring vtable must leave them
  * NULL, and registration fails if it does not.
  */
+
+/* ── Vtables ─────────────────────────────────────────────────────────────
+ *
+ * Every vtable starts with the same three fields:
+ *
+ *   struct_size      sizeof the vtable as the host compiled it
+ *   flags            MC_EXT_* bits
+ *   call_timeout_ms  for MC_EXT_DEFERS: 0 = 30 s, negative = wait forever
+ *
+ * then `destroy` and `attach`, then the kind's methods. The core copies the
+ * vtable when it is registered or wrapped, so it need not outlive the call.
+ * Fields past `struct_size` read as NULL, which is how a host built against
+ * an older header keeps working.
+ *
+ * `destroy(self)` runs once, when the last cache using the instance lets go,
+ * on whichever thread that happens. `attach(self, host)` runs once, before any
+ * other method, and hands over services the cache provides. Both are optional.
+ */
+
+/* ── Host services ───────────────────────────────────────────────────────
+ *
+ * What a cache offers the extensions it uses. Valid from `attach` until
+ * `destroy` returns, from any thread.
+ */
+typedef struct mc_ext_host mc_ext_host_t;
+
+/* Whether a record at `level` would go anywhere. Lets a host skip building
+ * fields nobody will read. */
+int mc_ext_log_enabled(const mc_ext_host_t* host, int level);
+
+/* Emits a record through the owning cache's logger, so it carries the cache's
+ * cacheId and reaches the cache's sink. Before the instance belongs to a cache,
+ * records go to the process-wide sink. Event names are the host's own: prefix
+ * them with the extension's name. Fields are copied by the sink, not here. */
+void mc_ext_log(const mc_ext_host_t* host, int level, const char* event,
+                const mc_log_field_t* fields, int field_count);
+
+/* Storage adapters only: the path the cache's layout gives a physical key,
+ * for an adapter that keeps its bytes in files of its own. Writes up to
+ * `out_size` bytes including a NUL, and returns the path's full length - call
+ * again with a bigger buffer when that is >= out_size. Returns -1 when the key
+ * has no path, or the host is not a storage adapter's. */
+int64_t mc_ext_resolve_path(const mc_ext_host_t* host, mc_str_t key, char* out, size_t out_size);
+
+/* ── Factories and instances ─────────────────────────────────────────────
+ *
+ * Each kind can be registered under a type name, which every host language
+ * then selects by name in its config (`storage_adapter_type = "my-store"`), or
+ * wrapped as a one-off instance and passed in `mc_config_t` directly.
+ *
+ * Registering a name again replaces it; replacing a built-in ("filesystem")
+ * logs extension.builtin_overridden. A registration that fails returns -1,
+ * logs extension.registration_rejected, and leaves mc_last_error saying why.
+ */
+
+/* Builds one instance for a cache being created, on the thread calling
+ * mc_create. `config_json` is the JSON object of scalars from the cache's
+ * `*_config_json`, with `basePath` added. Return 0 and set `*out_self` (NULL is
+ * allowed), or non-zero to fail mc_create with EXTENSION_FAILED. */
+typedef int (*mc_ext_create_fn)(void* factory_data, const char* config_json, void** out_self);
+
+/* Called once on `factory_data` when its registration is unregistered or
+ * replaced, after the last mc_create using it has finished. Never at process
+ * exit, when the host's runtime may already be gone. */
+typedef void (*mc_ext_release_fn)(void* factory_data);
+
+/* ── Storage adapters ────────────────────────────────────────────────────
+ *
+ * Where a cache keeps its bytes. The core keeps every piece of range logic and
+ * hands the adapter physical keys - `<cacheKey>`, or `<cacheKey>#seg<N>` for
+ * segmented video - to store as random-access blobs.
+ *
+ * Every method is called with the cache's store lock held, so a slow adapter
+ * slows every byte operation of that cache, and calling back into the cache
+ * from a method deadlocks.
+ */
+typedef struct {
+    size_t struct_size;
+    uint32_t flags;
+    int64_t call_timeout_ms;
+    void (*destroy)(void* self);
+    void (*attach)(void* self, const mc_ext_host_t* host);
+
+    /* Required. */
+
+    /* Writes `len` bytes at `offset`, growing the object as needed. */
+    void (*write_at)(void* self, mc_str_t key, int64_t offset, const uint8_t* data, size_t len,
+                     mc_call_t* call);
+    /* Reads up to `len` bytes at `offset` into `dst`: mc_call_set_int with the
+     * count read. MC_CALL_NOT_FOUND for no such object or offset.
+     * MC_CALL_UNSUPPORTED for a backend whose bytes cannot be read back: the
+     * read then fails with STORAGE_UNREADABLE rather than looking like a miss. */
+    void (*read_at)(void* self, mc_str_t key, int64_t offset, uint8_t* dst, size_t len,
+                    mc_call_t* call);
+    /* Removes the object. Absent is not an error. */
+    void (*remove)(void* self, mc_str_t key, mc_call_t* call);
+
+    /* Optional. */
+
+    /* mc_call_set_int with the object's size; MC_CALL_NOT_FOUND when absent. */
+    void (*size)(void* self, mc_str_t key, mc_call_t* call);
+    /* mc_call_set_int with the bytes held across every object. */
+    void (*total_bytes)(void* self, mc_call_t* call);
+    /* mc_call_set_bytes with a file holding exactly the object's bytes, which
+     * the core may mmap and hand to callers as the result's file. Present means
+     * results can have files; MC_CALL_NOT_FOUND means this object has none. */
+    void (*file_path)(void* self, mc_str_t key, mc_call_t* call);
+    /* Adopts the file at `src_path` as the object, moving it when `move` is
+     * non-zero: mc_call_set_int with its size. MC_CALL_UNSUPPORTED makes the
+     * core read the file and write it through write_at instead. */
+    void (*install_file)(void* self, mc_str_t key, mc_str_t src_path, int move, mc_call_t* call);
+} mc_storage_adapter_vtable_t;
+
+int mc_register_storage_adapter(const char* type_name, const mc_storage_adapter_vtable_t* vtable,
+                                mc_ext_create_fn create, void* factory_data,
+                                mc_ext_release_fn release);
+/* 1 if a registration was removed, else 0. Removing an override of
+ * "filesystem" brings the built-in back. Caches already created keep theirs. */
+int mc_unregister_storage_adapter(const char* type_name);
+
+/* A one-off instance for mc_config_t.storage_adapter, which takes ownership.
+ * NULL if the vtable is rejected, in which case `self` is still the host's. */
+typedef struct mc_storage_adapter* mc_storage_adapter_t;
+mc_storage_adapter_t mc_storage_adapter_wrap(const mc_storage_adapter_vtable_t* vtable, void* self);
+/* For an instance that will not be passed to mc_create after all. */
+void mc_storage_adapter_release(mc_storage_adapter_t adapter);
+
+/* ── Index adapters ──────────────────────────────────────────────────────
+ *
+ * Where a cache keeps its metadata. The core owns the in-memory index, the
+ * flush cadence and all serialisation; the adapter stores opaque records keyed
+ * by cache key and never parses them.
+ *
+ * Called mostly from the cache's flush thread and while it loads. Calling back
+ * into the cache from a method deadlocks.
+ */
+
+/* Capability tiers, set in `caps`. Each one requires its methods. */
+#define MC_INDEX_CAP_GRANULAR_CHUNKS 0x1u /* put_chunk, remove_chunk, remove_chunks, iterate_chunks */
+#define MC_INDEX_CAP_QUERY 0x2u           /* eviction_candidates */
+#define MC_INDEX_CAP_ATOMIC 0x4u          /* native atomic counters, for shared stats */
+
+/* How an eviction policy ranks entries, for an adapter that can rank them
+ * itself. `order_by` is an entry field (`lastAccessedAt`, `accessCount`) or
+ * `decayRank`: ln(score) + lambda * lastAccessedAt, ascending, with rows whose
+ * score <= 0 first. `params_json` holds the numbers a derived order needs,
+ * such as {"lambda": ...}. */
+typedef struct {
+    mc_str_t order_by;
+    int ascending;
+    mc_str_t params_json;
+} mc_index_query_t;
+
+/* Filters every eviction query must honour. */
+typedef struct {
+    int exclude_pinned;
+    int not_expired;  /* size eviction keeps expired entries as candidates */
+} mc_index_filters_t;
+
+typedef struct {
+    size_t struct_size;
+    uint32_t flags;
+    int64_t call_timeout_ms;
+    void (*destroy)(void* self);
+    void (*attach)(void* self, const mc_ext_host_t* host);
+    uint32_t caps; /* MC_INDEX_CAP_* */
+
+    /* Required. */
+
+    /* mc_call_set_bytes with the record; MC_CALL_NOT_FOUND when absent. */
+    void (*get_entry)(void* self, mc_str_t key, mc_call_t* call);
+    /* Inserts or replaces the record. */
+    void (*put_entry)(void* self, mc_str_t key, mc_str_t record, mc_call_t* call);
+    /* Removes the record. Absent is not an error. */
+    void (*remove_entry)(void* self, mc_str_t key, mc_call_t* call);
+    /* mc_call_push_pair(key, record) for every record. */
+    void (*iterate)(void* self, mc_call_t* call);
+    /* mc_call_set_bytes with the index-wide meta document; MC_CALL_NOT_FOUND
+     * when none has been written. */
+    void (*get_meta)(void* self, mc_call_t* call);
+    void (*put_meta)(void* self, mc_str_t json, mc_call_t* call);
+
+    /* Optional. */
+
+    /* "These are all the records": store exactly these, dropping any others.
+     * NULL or MC_CALL_UNSUPPORTED: the core puts each record and removes the
+     * rest itself. */
+    void (*replace_all)(void* self, const mc_str_t* keys, const mc_str_t* records, size_t count,
+                        mc_call_t* call);
+    /* Another process or cache may write the same store, so anything cached
+     * about its layout can go stale between calls. */
+    void (*set_follows_external_writes)(void* self, int follows);
+
+    /* MC_INDEX_CAP_GRANULAR_CHUNKS: one row per chunk of a composite entry,
+     * keyed by parent and chunk id, instead of a chunk table packed into the
+     * parent's record. */
+    void (*put_chunk)(void* self, mc_str_t parent, mc_str_t chunk_id, mc_str_t record,
+                      mc_call_t* call);
+    void (*remove_chunk)(void* self, mc_str_t parent, mc_str_t chunk_id, mc_call_t* call);
+    void (*remove_chunks)(void* self, mc_str_t parent, mc_call_t* call);
+    /* mc_call_push_triple(parent, chunk_id, record) for every chunk. */
+    void (*iterate_chunks)(void* self, mc_call_t* call);
+
+    /* MC_INDEX_CAP_QUERY: up to `count` keys in eviction order, first to go
+     * first, by mc_call_push_str. Pushing none - for an `order_by` the adapter
+     * does not know - makes the core rank in memory. */
+    void (*eviction_candidates)(void* self, mc_index_query_t query, int count,
+                                mc_index_filters_t filters, mc_call_t* call);
+} mc_index_adapter_vtable_t;
+
+int mc_register_index_adapter(const char* type_name, const mc_index_adapter_vtable_t* vtable,
+                              mc_ext_create_fn create, void* factory_data,
+                              mc_ext_release_fn release);
+/* 1 if a registration was removed, else 0. Removing an override of
+ * "filesystem" brings the built-in back. Caches already created keep theirs. */
+int mc_unregister_index_adapter(const char* type_name);
+
+/* A one-off instance for mc_config_t.index_adapter, which takes ownership.
+ * NULL if the vtable is rejected, in which case `self` is still the host's. */
+typedef struct mc_index_adapter* mc_index_adapter_t;
+mc_index_adapter_t mc_index_adapter_wrap(const mc_index_adapter_vtable_t* vtable, void* self);
+/* For an instance that will not be passed to mc_create after all. */
+void mc_index_adapter_release(mc_index_adapter_t adapter);
 
 #ifdef __cplusplus
 }
