@@ -1,9 +1,10 @@
 import Foundation
 import CMediaCache
 
-/// Reference to a C++ `CachePlugin` registered via the factory registry.
+/// Reference to a native `CachePlugin` registered via the factory registry -
+/// a C++ class, or a C vtable registered with `mc_register_cache_plugin`.
 ///
-/// MediaCache's plugin system is **pure C++ by design** - to avoid expensive
+/// MediaCache's plugin system is **native by design** - to avoid expensive
 /// bridge crossings on every cache read/write, plugin hook logic (size limits,
 /// checksums, signature checks, key rewriting, eviction vetoes) runs entirely
 /// in the native layer and never copies file data across the Swift ↔ C++
@@ -68,25 +69,27 @@ public final class NativeCustomCachePlugin: @unchecked Sendable {
     /// - Parameters:
     ///   - type: **Required.** The factory type name registered with
     ///     `registerCachePluginFactory()` in C++.
-    ///   - config: Key-value parameters forwarded to the C++ factory.
+    ///   - config: Key-value parameters forwarded to the factory as JSON.
     ///     Values can be `Int`, `Double`, `String`, or `Bool`.
     public init(type: String, config: [String: Any] = [:]) {
         self.type = type
         self.config = config
     }
 
-    /// Creates a fresh native handle by invoking the registered C++ factory.
-    /// Returns `nil` if no factory is registered for this type.
+    /// Creates a fresh native handle through the registry. `nil` when nothing
+    /// is registered as `type`, or `config` is not representable as JSON.
     internal func createNativeHandle() -> UnsafeMutableRawPointer? {
-        if config.isEmpty {
-            return mc_create_cache_plugin_from_factory(type)
-        }
-        let dict = config as NSDictionary
-        let ptr = Unmanaged.passUnretained(dict).toOpaque()
-        return mc_create_cache_plugin_from_factory_with_dict(type, ptr)
+        guard JSONSerialization.isValidJSONObject(config),
+              let data = try? JSONSerialization.data(withJSONObject: config),
+              let json = String(data: data, encoding: .utf8),
+              let handle = mc_cache_plugin_create(type, json)
+        else { return nil }
+        return UnsafeMutableRawPointer(handle)
     }
 
-    /// Returns `true` if a C++ factory is registered for this `type`.
+    /// Returns `true` if `type` names a plugin: a C++ factory registered with
+    /// `mediacache::registerCachePluginFactory(...)`, or a C vtable registered
+    /// with `mc_register_cache_plugin(...)`.
     public static func isRegistered(type: String) -> Bool {
         return mc_has_cache_plugin_factory(type) != 0
     }

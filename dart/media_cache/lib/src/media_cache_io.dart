@@ -317,6 +317,34 @@ class MediaCache {
         indexTuning.isNotEmpty ? jsonEncode(indexTuning).toNativeUtf8() : nullptr;
     configPtr.ref.indexTuningJson = indexTuningPtr;
 
+    // Each plugin is built by name through the registry - a C++ factory or a C
+    // vtable. A name nothing is registered under is left out, as on mobile.
+    final pluginHandles = <Pointer<Void>>[];
+    final unregisteredPlugins = <String>[];
+    for (final plugin in config.plugins) {
+      final (type, params) = plugin is CachePluginConfig
+          ? (plugin.type, plugin.config)
+          : (plugin.toString(), const <String, Object>{});
+      final typePtr = type.toNativeUtf8();
+      final paramsPtr = params.isNotEmpty ? jsonEncode(params).toNativeUtf8() : nullptr;
+      final handle = b.cachePluginCreate(typePtr, paramsPtr);
+      calloc.free(typePtr);
+      if (paramsPtr != nullptr) calloc.free(paramsPtr);
+      if (handle == nullptr) {
+        unregisteredPlugins.add(type);
+      } else {
+        pluginHandles.add(handle);
+      }
+    }
+    final pluginsPtr = pluginHandles.isEmpty
+        ? nullptr
+        : calloc<Pointer<Void>>(pluginHandles.length);
+    for (var i = 0; i < pluginHandles.length; i++) {
+      pluginsPtr[i] = pluginHandles[i];
+    }
+    configPtr.ref.plugins = pluginsPtr;
+    configPtr.ref.pluginCount = pluginHandles.length;
+
     if ((Platform.isIOS || Platform.isMacOS) && b.createWithUrlsession != null) {
       _native = b.createWithUrlsession!(configPtr);
     } else {
@@ -337,6 +365,7 @@ class MediaCache {
     calloc.free(evictionPolicyTypePtr);
     if (evictionPolicyConfigPtr != nullptr) calloc.free(evictionPolicyConfigPtr);
     if (indexTuningPtr != nullptr) calloc.free(indexTuningPtr);
+    if (pluginsPtr != nullptr) calloc.free(pluginsPtr);
     calloc.free(configPtr);
 
     if (_native == nullptr) {
@@ -346,6 +375,13 @@ class MediaCache {
         _ffiReadString((buf, cap) => b.getStrategy(_native, buf, cap)));
 
     _installNativeLogBridge(config);
+    for (final type in unregisteredPlugins) {
+      _log.warn(LogEvents.configOptionDowngraded, () => {
+            LogFields.field: 'plugins',
+            LogFields.plugin: type,
+            LogFields.reason: 'factory_not_registered',
+          });
+    }
   }
 
   /// Routes records emitted by the C++ core into this cache's Dart logger.
@@ -745,6 +781,7 @@ class MediaCache {
     return CachedMedia(
       src: '',
       fromCache: media.fromCache,
+      fromFallback: media.fromFallback,
       sizeBytes: media.sizeBytes,
       cacheKey: cacheKey,
       error: media.error,
@@ -914,6 +951,7 @@ class MediaCache {
       return CachedMedia(
         src: src,
         fromCache: fromCache,
+        fromFallback: result.fromFallback != 0,
         sizeBytes: sizeBytes,
         cacheKey: cacheKey,
         body: body,

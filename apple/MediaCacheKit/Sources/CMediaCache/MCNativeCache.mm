@@ -254,12 +254,12 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 // MARK: - Data class implementations
 
 @implementation MCGetResult
-- (instancetype)initWithUri:(NSString *)uri fromCache:(BOOL)fromCache
+- (instancetype)initWithUri:(NSString *)uri fromCache:(BOOL)fromCache fromFallback:(BOOL)fromFallback
                   sizeBytes:(int64_t)sizeBytes cacheKey:(NSString *)cacheKey error:(NSString *)error
                   errorCode:(NSString *)errorCode body:(NSData *)body {
     self = [super init];
     if (self) {
-        _uri = [uri copy]; _fromCache = fromCache; _sizeBytes = sizeBytes;
+        _uri = [uri copy]; _fromCache = fromCache; _fromFallback = fromFallback; _sizeBytes = sizeBytes;
         _cacheKey = [cacheKey copy]; _error = [error copy]; _errorCode = [errorCode copy];
         _body = body;
     }
@@ -895,16 +895,11 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
         };
     }
 
-    // Consume plugin handles (ownership transferred from Swift).
-    // Each NSValue wraps an opaque `shared_ptr<CachePlugin>*` returned by
-    // mc_create_cache_plugin_from_factory(_with_dict). We take ownership,
-    // copy the shared_ptr into config.plugins, then free the heap handle.
+    // Each NSValue wraps an mc_cache_plugin_t from mc_cache_plugin_create;
+    // taking it here consumes it.
     for (NSValue *v in plugins) {
-        void *raw = [v pointerValue];
-        if (!raw) continue;
-        auto* sp = static_cast<std::shared_ptr<mediacache::CachePlugin>*>(raw);
-        if (*sp) cfg.plugins.push_back(*sp);
-        delete sp;
+        auto handle = static_cast<mc_cache_plugin_t>([v pointerValue]);
+        if (auto plugin = mediacache::ext::takeCachePlugin(handle)) cfg.plugins.push_back(std::move(plugin));
     }
 
     // Pluggable storage/index backends (design §11). Only a type name + a small
@@ -1130,6 +1125,7 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     auto r = _cache->get(std::string(url.UTF8String), cOpts);
     return [[MCGetResult alloc] initWithUri:[NSString stringWithUTF8String:r.uri.c_str()]
                                   fromCache:r.fromCache
+                               fromFallback:r.fromFallback
                                   sizeBytes:r.sizeBytes
                                    cacheKey:[NSString stringWithUTF8String:r.cacheKey.c_str()]
                                       error:r.error.empty() ? nil : [NSString stringWithUTF8String:r.error.c_str()]
@@ -1775,59 +1771,3 @@ toNativeListener(MCEventHandler handler) {
 }
 
 @end
-
-// MARK: - Cache plugin factory C API
-
-extern "C" {
-
-// Hybrid SDKs stay off the bridge for every hook call - all transforms happen
-// purely in C++.
-
-void* mc_create_cache_plugin_from_factory(const char* type_name) {
-    if (!type_name) return nullptr;
-    auto sp = mediacache::createCachePluginFromFactory(type_name, {});
-    if (!sp) return nullptr;
-    return new std::shared_ptr<mediacache::CachePlugin>(std::move(sp));
-}
-
-int mc_has_cache_plugin_factory(const char* type_name) {
-    if (!type_name) return 0;
-    return mediacache::hasCachePluginFactory(type_name) ? 1 : 0;
-}
-
-void mc_destroy_cache_plugin_handle(void* handle) {
-    if (!handle) return;
-    delete static_cast<std::shared_ptr<mediacache::CachePlugin>*>(handle);
-}
-
-void* mc_create_cache_plugin_from_factory_with_dict(
-    const char* type_name, const void* _Nullable config_dict) {
-    if (!type_name) return nullptr;
-    NSDictionary *config = (__bridge NSDictionary *)config_dict;
-    mediacache::ScalarConfig cfg;
-    if (config) {
-        for (NSString *key in config) {
-            id val = config[key];
-            if ([val isKindOfClass:[NSString class]]) {
-                cfg[key.UTF8String] = std::string([(NSString *)val UTF8String]);
-            } else if (val == (id)kCFBooleanTrue) {
-                cfg[key.UTF8String] = true;
-            } else if (val == (id)kCFBooleanFalse) {
-                cfg[key.UTF8String] = false;
-            } else if ([val isKindOfClass:[NSNumber class]]) {
-                NSNumber *num = (NSNumber *)val;
-                const char *objcType = num.objCType;
-                if (objcType[0] == 'f' || objcType[0] == 'd') {
-                    cfg[key.UTF8String] = num.doubleValue;
-                } else {
-                    cfg[key.UTF8String] = static_cast<int64_t>(num.longLongValue);
-                }
-            }
-        }
-    }
-    auto sp = mediacache::createCachePluginFromFactory(type_name, cfg);
-    if (!sp) return nullptr;
-    return new std::shared_ptr<mediacache::CachePlugin>(std::move(sp));
-}
-
-} // extern "C"

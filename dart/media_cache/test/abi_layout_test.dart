@@ -25,7 +25,7 @@ void main() {
     test('mc_entry_t', () => expect(sizeOf<McEntry>(), 176));
     test('mc_video_member_config_t',
         () => expect(sizeOf<McVideoMemberConfig>(), 184));
-    test('mc_get_result_t', () => expect(sizeOf<McGetResult>(), 56));
+    test('mc_get_result_t', () => expect(sizeOf<McGetResult>(), 64));
     test('mc_metrics_t', () => expect(sizeOf<McMetrics>(), 136));
     test('mc_event_t', () => expect(sizeOf<McEvent>(), 96));
     test('mc_revalidate_result_t',

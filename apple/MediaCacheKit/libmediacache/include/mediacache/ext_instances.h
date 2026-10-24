@@ -1,6 +1,7 @@
 #ifndef MEDIACACHE_EXT_INSTANCES_H
 #define MEDIACACHE_EXT_INSTANCES_H
 
+#include "cache_plugin.h"
 #include "eviction_policy.h"
 #include "index_adapter.h"
 #include "mediacache_ext.h"
@@ -24,6 +25,7 @@ namespace mediacache::ext {
 std::shared_ptr<IStorageAdapter> takeStorageAdapter(mc_storage_adapter_t handle);
 std::shared_ptr<IIndexAdapter> takeIndexAdapter(mc_index_adapter_t handle);
 std::shared_ptr<IEvictionPolicy> takeEvictionPolicy(mc_eviction_policy_t handle);
+std::shared_ptr<CachePlugin> takeCachePlugin(mc_cache_plugin_t handle);
 
 }  // namespace mediacache::ext
 

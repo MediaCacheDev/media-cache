@@ -147,6 +147,8 @@ class LogEvents {
   static const String evictionVetoed = 'eviction.vetoed';
   /// An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy. A throw from `cacheWillEvict` counts as a veto: the entry is kept.
   static const String pluginHookFailed = 'plugin.hook_failed';
+  /// A `get()` failed and a plugin's `handlerDidError` answered it with a different stored entry, such as a placeholder or an offline page. The caller gets a successful result marked `fromFallback`; `error` is the failure it stands in for.
+  static const String pluginFallbackServed = 'plugin.fallback_served';
   /// An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained.
   static const String listenerThrew = 'listener.threw';
   /// A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise.
@@ -256,6 +258,7 @@ class LogFields {
   static const String rangeLength = 'rangeLength';
   static const String port = 'port';
   static const String plugin = 'plugin';
+  static const String fallbackKey = 'fallbackKey';
   static const String extensionKind = 'extensionKind';
   static const String typeName = 'typeName';
   static const String hook = 'hook';

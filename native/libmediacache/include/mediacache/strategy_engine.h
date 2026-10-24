@@ -24,6 +24,7 @@ namespace mediacache {
 class RangeStore;
 class EvictionManager;
 class CachePluginRegistry;
+struct PluginContext;
 class ICacheStrategy;
 class StrategyHandler;
 class StrategyRegistry;
@@ -215,6 +216,13 @@ struct GetResult {
      * `STRATEGY_RESULT_INVALID` and `DEADLINE_EXCEEDED`.
      */
     std::string errorCode;
+    /**
+     * The get failed and a plugin answered it with another stored entry
+     * (`PluginContext::cacheMatch` in `handlerDidError`): `cacheKey` is that
+     * entry's, not the one requested, and `error` is empty. The failure it
+     * stands in for is logged as `plugin.fallback_served`.
+     */
+    bool fromFallback = false;
 };
 
 /** What an explicit {@link StrategyEngine::revalidate} did (docs/revalidate-design.md). */
@@ -607,6 +615,14 @@ private:
     std::optional<GetResult> tryServeStaleOnError(const std::string& cacheKey,
                                                   const std::string& url,
                                                   const GetOptions& opts);
+
+    /** Offers a failed get to the plugins' `handlerDidError`, with
+        `ctx.cacheMatch` wired to {@link serveFallback}. */
+    std::optional<GetResult> recoverWithPlugins(PluginContext& ctx, const std::string& errorMessage);
+
+    /** The entry at `cacheKey` as a `fromFallback` hit, regardless of its
+        freshness; nullopt when nothing servable is stored there. */
+    std::optional<GetResult> serveFallback(const std::string& cacheKey);
 
     /**
      * Servability probe with lazy self-heal (design §9.7 #4). Returns true when

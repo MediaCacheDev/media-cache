@@ -1479,6 +1479,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 // rename it on the bridge boundary.
                 @"src":       [NSString stringWithUTF8String:r.uri.c_str()],
                 @"fromCache": @(r.fromCache),
+                @"fromFallback": @(r.fromFallback),
                 @"sizeBytes": @(r.sizeBytes),
                 @"cacheKey":       [NSString stringWithUTF8String:r.cacheKey.c_str()],
                 @"error":     r.error.empty() ? (id)[NSNull null] : [NSString stringWithUTF8String:r.error.c_str()],

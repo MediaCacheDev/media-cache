@@ -35,6 +35,11 @@ const char* mc_test_marker_last_url(const char* id);
 /* Clears all marker state. Safe to call between test cases. */
 void mc_test_marker_reset(void);
 
+/* Registers the C "c-gatekeeper" example (tester-plugins/cache_plugin_example.h,
+ * symlinked) with only these two settings; either may be NULL. Returns 0 on
+ * success. Registering again replaces the previous settings. */
+int mc_test_register_gatekeeper(const char* blockedHost, const char* fallbackKey);
+
 /* ── Example SQLite adapter counters ─────────────────────────────────────
  * Re-declarations of the TEST-ONLY counter API from
  * tester-plugins/sqlite_adapters_example.h (compiled into this target via

@@ -78,6 +78,7 @@ export type LogEventName =
   | "eviction.failed"
   | "eviction.vetoed"
   | "plugin.hook_failed"
+  | "plugin.fallback_served"
   | "listener.threw"
   | "extension.builtin_overridden"
   | "extension.call_timed_out"
@@ -230,6 +231,8 @@ export const LogEvent = {
   evictionVetoed: "eviction.vetoed",
   /** An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy. A throw from `cacheWillEvict` counts as a veto: the entry is kept. */
   pluginHookFailed: "plugin.hook_failed",
+  /** A `get()` failed and a plugin's `handlerDidError` answered it with a different stored entry, such as a placeholder or an offline page. The caller gets a successful result marked `fromFallback`; `error` is the failure it stands in for. */
+  pluginFallbackServed: "plugin.fallback_served",
   /** An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained. */
   listenerThrew: "listener.threw",
   /** A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise. */
@@ -357,6 +360,7 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "eviction.failed": "error",
   "eviction.vetoed": "debug",
   "plugin.hook_failed": "error",
+  "plugin.fallback_served": "warn",
   "listener.threw": "error",
   "extension.builtin_overridden": "info",
   "extension.call_timed_out": "warn",
@@ -432,6 +436,7 @@ export type LogFieldName =
   | "rangeLength"
   | "port"
   | "plugin"
+  | "fallbackKey"
   | "extensionKind"
   | "typeName"
   | "hook"
@@ -483,6 +488,7 @@ export const LOG_FIELD_NAMES: readonly LogFieldName[] = Object.freeze([
   "rangeLength",
   "port",
   "plugin",
+  "fallbackKey",
   "extensionKind",
   "typeName",
   "hook",
@@ -579,6 +585,8 @@ export interface LogContextFields {
   port?: number;
   /** Plugin name. */
   plugin?: string;
+  /** Cache key a plugin served in place of the one requested. */
+  fallbackKey?: string;
   /** Which extension point a host-supplied implementation fills: storage-adapter, index-adapter, eviction-policy, cache-plugin or cache-strategy. */
   extensionKind?: string;
   /** Type name an extension is registered and selected under. */

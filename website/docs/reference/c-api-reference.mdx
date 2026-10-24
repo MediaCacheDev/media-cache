@@ -30,6 +30,8 @@ mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t
 int mc_has(mc_cache_t cache, const char* cache_key);
 ```
 
+`mc_get_result_t.from_fallback` is 1 when the get failed and a plugin's `handler_did_error` answered it with another stored entry (see [Answering a failed get with a placeholder](/advanced/cache-plugins#answering-a-failed-get-with-a-placeholder)). `cache_key` is then that entry's and `error` is NULL.
+
 ## Streaming
 
 ```c
@@ -435,6 +437,68 @@ under a key the core made up: push it back like any other key. A failing
 method ends the pass the way a throwing C++ policy does, with
 `eviction.failed` and `policy-threw`. Nothing is evicted, and the next pass
 tries again.
+
+### Plugins
+
+```c
+// The request a hook is called for; valid until the hook's call completes.
+typedef struct mc_plugin_ctx mc_plugin_ctx_t;
+mc_str_t mc_plugin_ctx_url(const mc_plugin_ctx_t* ctx);
+mc_str_t mc_plugin_ctx_cache_key(const mc_plugin_ctx_t* ctx);
+int64_t mc_plugin_ctx_size(const mc_plugin_ctx_t* ctx);      // -1 outside read/write
+// Copies [from, to) of the stored body into dst; a range past the end is cut
+// short. -1 outside read/write, or once the call is over.
+int64_t mc_plugin_ctx_read_range(const mc_plugin_ctx_t* ctx, int64_t from, int64_t to,
+                                 uint8_t* dst);
+
+typedef struct {
+    /* common header */
+    // All optional.
+    void (*request_will_start)(void* self, const mc_plugin_ctx_t* ctx, mc_call_t* call);
+    void (*cache_key_will_resolve)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t key,
+                                   mc_call_t* call);
+    void (*cache_will_read)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t file_path,
+                            mc_call_t* call);
+    void (*cache_will_write)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t file_path,
+                             mc_call_t* call);
+    void (*cache_will_evict)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t key,
+                             mc_call_t* call);
+    void (*handler_did_error)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t error,
+                              mc_call_t* call);
+} mc_cache_plugin_vtable_t;
+
+int mc_register_cache_plugin(const char* type_name, const mc_cache_plugin_vtable_t* vtable,
+                             mc_ext_create_fn create, void* factory_data,
+                             mc_ext_release_fn release);
+int mc_unregister_cache_plugin(const char* type_name);
+int mc_has_cache_plugin_factory(const char* type_name);     // C and C++ registrations
+mc_cache_plugin_t mc_cache_plugin_wrap(const mc_cache_plugin_vtable_t* vtable, void* self);
+// Any registered name - C or C++ - with a JSON object of scalars. NULL with
+// CONFIG_ERROR for a name nothing is registered under.
+mc_cache_plugin_t mc_cache_plugin_create(const char* type_name, const char* config_json);
+void mc_cache_plugin_release(mc_cache_plugin_t plugin);
+
+// mc_config_t: consumed by mc_create, even when it fails.
+mc_cache_plugin_t* plugins;
+int plugin_count;
+```
+
+A vtable may stop at the common header: it is a plugin that does nothing. A
+hook's file path is empty when the storage adapter keeps no files, so read the
+body through `mc_plugin_ctx_read_range` instead. The core holds no lock while a
+hook runs, so every hook may defer with `MC_EXT_DEFERS`.
+
+| Hook | Answers |
+|---|---|
+| `request_will_start` | Complete OK to go on; fail to refuse the request. |
+| `cache_key_will_resolve` | `mc_call_set_bytes` with the key to use. Completing without bytes keeps `key`, which is the previous plugin's answer. An empty key is a failure. |
+| `cache_will_read` / `cache_will_write` | Complete OK to accept the body. Failing a read fails the get and leaves the entry cached; failing a write rejects the download. |
+| `cache_will_evict` | `mc_call_set_int(call, 0)` keeps the entry. Anything else lets it go. Failing keeps it too, and is logged as `plugin.hook_failed`. |
+| `handler_did_error` | `mc_call_set_bytes` with the key of a stored entry, which is served marked `from_fallback`. `MC_CALL_NOT_FOUND`, no bytes, or a key with nothing stored under it lets the next plugin try. When none answers, the failure stands. |
+
+`MC_CALL_UNSUPPORTED` from any hook means "as if the hook were NULL". Any other
+status a hook has no use for, such as `MC_CALL_NOT_FOUND` from
+`request_will_start`, is a failure.
 
 
 </PlatformSection>

@@ -452,6 +452,97 @@ mc_eviction_policy_t mc_eviction_policy_create(const char* type_name, const char
 /* For an instance that will not be passed to mc_create after all. */
 void mc_eviction_policy_release(mc_eviction_policy_t policy);
 
+/* ── Cache plugins ───────────────────────────────────────────────────────
+ *
+ * Hooks around every get, run in the order mc_config_t.plugins lists them.
+ * Every hook is optional: NULL does what the C++ default does (nothing, the
+ * key unchanged, allow). A hook that fails does what a throwing C++ hook
+ * does: request_will_start, cache_key_will_resolve and cache_will_read fail
+ * the get, cache_will_write discards the download, and cache_will_evict
+ * keeps the entry. A failed get is then offered to handler_did_error.
+ *
+ * The read and write hooks observe or reject; they never change the bytes.
+ * Encryption at rest belongs in a storage adapter.
+ */
+
+/* The request a hook is called for. It and the strings it returns are valid
+ * until the hook's call completes. */
+typedef struct mc_plugin_ctx mc_plugin_ctx_t;
+
+mc_str_t mc_plugin_ctx_url(const mc_plugin_ctx_t* ctx);
+mc_str_t mc_plugin_ctx_cache_key(const mc_plugin_ctx_t* ctx);
+/* Size of the stored body in cache_will_read and cache_will_write; -1 in the
+ * other hooks. */
+int64_t mc_plugin_ctx_size(const mc_plugin_ctx_t* ctx);
+/* Copies [from, to) of that body into `dst`, which has room for to - from
+ * bytes, through the storage adapter - so it works when there is no file. A
+ * range past the end is cut short there, as read(2) would. Returns the count
+ * copied (0 from the end on), or -1 when the range is not stored, in the
+ * other hooks, or once the call has completed (or timed out). */
+int64_t mc_plugin_ctx_read_range(const mc_plugin_ctx_t* ctx, int64_t from, int64_t to,
+                                 uint8_t* dst);
+
+typedef struct {
+    size_t struct_size;
+    uint32_t flags;
+    int64_t call_timeout_ms;
+    void (*destroy)(void* self);
+    void (*attach)(void* self, const mc_ext_host_t* host);
+
+    /* All optional. */
+
+    /* Once per get, before the cache or the network is consulted. Fail it to
+     * refuse the request. */
+    void (*request_will_start)(void* self, const mc_plugin_ctx_t* ctx, mc_call_t* call);
+    /* mc_call_set_bytes with the key to use instead of `key`, or complete
+     * without one to keep it. `key` is the previous plugin's answer. */
+    void (*cache_key_will_resolve)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t key,
+                                   mc_call_t* call);
+    /* A whole-file hit, before it is returned. Failing fails the get; the
+     * entry stays cached. `file_path` is empty when the storage adapter keeps
+     * no files: read through mc_plugin_ctx_read_range instead. */
+    void (*cache_will_read)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t file_path,
+                            mc_call_t* call);
+    /* A whole-file download, stored but not yet indexed. Failing discards it
+     * and fails the get. */
+    void (*cache_will_write)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t file_path,
+                             mc_call_t* call);
+    /* Before `key` is evicted: mc_call_set_int(call, 0) keeps it, and the
+     * pass moves on to the next candidate. Failing keeps it too, and is
+     * logged as plugin.hook_failed. */
+    void (*cache_will_evict)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t key,
+                             mc_call_t* call);
+    /* A get failed with `error`. mc_call_set_bytes with the key of a stored
+     * entry - a placeholder, an offline page - answers it with that entry,
+     * whatever its freshness: the result has from_fallback set, and
+     * plugin.fallback_served is logged. Complete without bytes, or
+     * MC_CALL_NOT_FOUND, to let the next plugin try; a key with nothing
+     * stored under it does the same. */
+    void (*handler_did_error)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t error,
+                              mc_call_t* call);
+} mc_cache_plugin_vtable_t;
+
+int mc_register_cache_plugin(const char* type_name, const mc_cache_plugin_vtable_t* vtable,
+                             mc_ext_create_fn create, void* factory_data,
+                             mc_ext_release_fn release);
+/* 1 if a registration was removed, else 0. Caches already created keep their
+ * plugins. */
+int mc_unregister_cache_plugin(const char* type_name);
+/* 1 if `type_name` is a registered plugin, from C or C++. */
+int mc_has_cache_plugin_factory(const char* type_name);
+
+/* A plugin instance for mc_config_t.plugins, which takes ownership. */
+typedef struct mc_cache_plugin* mc_cache_plugin_t;
+/* Wraps a vtable. NULL if it is rejected, in which case `self` is still the
+ * host's. */
+mc_cache_plugin_t mc_cache_plugin_wrap(const mc_cache_plugin_vtable_t* vtable, void* self);
+/* Builds the plugin registered as `type_name` - C or C++ - from a JSON object
+ * of scalars (NULL for none). NULL when the name is unknown or the factory
+ * fails; mc_last_error says which. */
+mc_cache_plugin_t mc_cache_plugin_create(const char* type_name, const char* config_json);
+/* For an instance that will not be passed to mc_create after all. */
+void mc_cache_plugin_release(mc_cache_plugin_t plugin);
+
 #ifdef __cplusplus
 }
 #endif

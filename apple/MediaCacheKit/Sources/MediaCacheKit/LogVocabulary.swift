@@ -132,6 +132,8 @@ public enum LogEvents {
     public static let evictionVetoed: String = "eviction.vetoed"
     /// An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy. A throw from `cacheWillEvict` counts as a veto: the entry is kept.
     public static let pluginHookFailed: String = "plugin.hook_failed"
+    /// A `get()` failed and a plugin's `handlerDidError` answered it with a different stored entry, such as a placeholder or an offline page. The caller gets a successful result marked `fromFallback`; `error` is the failure it stands in for.
+    public static let pluginFallbackServed: String = "plugin.fallback_served"
     /// An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained.
     public static let listenerThrew: String = "listener.threw"
     /// A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise.
@@ -239,6 +241,7 @@ public enum LogFields {
     public static let rangeLength: String = "rangeLength"
     public static let port: String = "port"
     public static let plugin: String = "plugin"
+    public static let fallbackKey: String = "fallbackKey"
     public static let extensionKind: String = "extensionKind"
     public static let typeName: String = "typeName"
     public static let hook: String = "hook"

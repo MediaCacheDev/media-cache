@@ -32,6 +32,10 @@ media-cache stack.
 - [`memory_adapters_example.c`](./memory_adapters_example.c) - in-memory
   storage and index adapters in plain C99, through the `mediacache_ext.h`
   vtables.
+- [`eviction_policy_example.c`](./eviction_policy_example.c) - an eviction
+  policy in plain C99.
+- [`cache_plugin_example.c`](./cache_plugin_example.c) - a cache plugin in
+  plain C99, with every hook.
 
 ## Plugins
 
@@ -95,6 +99,20 @@ build it.
 and only the core `mediacache_tests` suite builds it: it runs wrapped, behind a
 deferring vtable and by name through the same eviction passes
 (`tests/test_ext_eviction_policy.cpp`).
+
+## Cache plugins written in C
+
+| Type name      | Hooks | Settings |
+|----------------|-------|----------|
+| `c-gatekeeper` | all six: refuses URLs containing `blocked_host`, prepends `key_prefix` to keys, requires stored bodies to start with `magic` (read through `mc_plugin_ctx_read_range`, so any storage adapter works), keeps keys starting with `keep_prefix` from eviction, and answers a failed get with the entry stored under `fallback_key` | `mc_gatekeeper_example_settings_t`, each field optional |
+
+`c-gatekeeper` is the reference for cache plugins written in C. An unset
+setting leaves its hook doing nothing, so each hook can be shown on its own.
+It registers when `mc_gatekeeper_example_register(&settings)` is called. The
+core `mediacache_tests` suite runs it through real gets wrapped, behind a
+deferring vtable and by name (`tests/test_ext_cache_plugin.cpp`), and the
+`MediaCacheKit` tests run its fallback end to end from Swift. The tester apps
+don't build it.
 
 ## How each tester app picks these up
 

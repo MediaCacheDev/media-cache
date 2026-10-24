@@ -12,6 +12,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "cache_plugin_example.h"
 #include "include/CMediaCacheTestSupport.h"
 
 namespace {
@@ -116,6 +117,13 @@ void mc_test_marker_reset(void) {
     std::lock_guard<std::mutex> lock(markerMutex());
     markerCounters().clear();
     markerUrls().clear();
+}
+
+int mc_test_register_gatekeeper(const char* blockedHost, const char* fallbackKey) {
+    mc_gatekeeper_example_settings_t settings{};
+    settings.blocked_host = blockedHost;
+    settings.fallback_key = fallbackKey;
+    return mc_gatekeeper_example_register(&settings);
 }
 
 } // extern "C"

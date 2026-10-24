@@ -410,6 +410,22 @@ void main() {
       expect(result!.src, '/cached/video.mp4');
       expect(result.fromCache, true);
       expect(result.sizeBytes, 2048);
+      expect(result.fromFallback, isFalse);
+    });
+
+    test('get reads a plugin fallback', () async {
+      await initWithDefaults();
+      nextResult = getReply({
+        'src': '/cached/placeholder.jpg',
+        'fromCache': true,
+        'fromFallback': true,
+        'sizeBytes': 10,
+        'cacheKey': 'placeholder',
+      });
+      final result =
+          await cache.get('https://cdn.example.com/offline.jpg', const GetOptions());
+      expect(result!.fromFallback, isTrue);
+      expect(result.cacheKey, 'placeholder');
     });
 
     test('get omits an unset strategy so native resolves it', () async {

@@ -28,7 +28,7 @@ The two tiers differ in one way that matters. JS byte hooks take and return an `
 | `cacheWillRead` | After a cached body is found, before returning it | JS: transform the bytes (decompress). C++: inspect the body; throwing fails this `get()` and leaves the entry cached |
 | `cacheWillWrite` | After a download completes, before the entry is stored | JS: transform the bytes (compress). C++: inspect the body; throwing rejects the download - it is discarded, not cached |
 | `cacheWillEvict` | Before the eviction manager removes an entry | Veto to keep the entry |
-| `handlerDidError` | After any hook throws or a handler fails | Recover by returning a replacement value |
+| `handlerDidError` | After any hook throws or a get fails - natively that includes offline, an HTTP error and a cache-only miss, never a cancellation | Recover. JS returns a replacement value; native answers with another stored entry, and the result is marked `fromFallback` |
 
 All hooks are **synchronous and blocking** - the cache operation waits for them to complete. For passive observation (analytics, metrics, logging of hits/misses) use the [event system](/core-concepts/event-system) instead; events are async and fire-and-forget.
 
@@ -64,7 +64,7 @@ const cache = await createCache({ name: "my-cache", plugins: [sizeGuard] });
 
 ## Native C++ Plugins
 
-Native plugins live in your app's native code - no data ever leaves C++. The byte hooks observe or reject; they never modify the stored body. Each is handed the body's file path, plus `ctx.sizeBytes` and `ctx.readRange(from, to)`, which read the body through the storage adapter. The path is empty when the adapter keeps no files (SQLite, an encrypting store), so a plugin meant for any backend should use those two rather than open the path. To encrypt or compress what's stored natively, write a [storage adapter](/storage/metadata-index#writing-a-custom-c-adapter) instead.
+Native plugins live in your app's native code - no data ever leaves C++. They are C++ classes, or C vtables for languages without C++ interop (see [Writing a plugin in C](#writing-a-plugin-in-c)). The byte hooks observe or reject; they never modify the stored body. Each is handed the body's file path, plus `ctx.sizeBytes` and `ctx.readRange(from, to)`, which read the body through the storage adapter. The path is empty when the adapter keeps no files (SQLite, an encrypting store), so a plugin meant for any backend should use those two rather than open the path. To encrypt or compress what's stored natively, write a [storage adapter](/storage/metadata-index#writing-a-custom-c-adapter) instead.
 
 ### Step 1: Write the C++ plugin
 
@@ -178,6 +178,83 @@ The cache does not ship a built-in content-integrity feature - you own the trust
 ```
 
 For a server-revalidation model (ETag / If-None-Match / `stale-while-revalidate`), use the [`stale-while-revalidate` strategy](/core-concepts/cache-strategies#reactive-stale-while-revalidate) - revalidation is already built in.
+
+### Answering a failed get with a placeholder
+
+`handlerDidError` runs when a `get()` fails: a hook threw, or the result is an error - offline, an HTTP error, a cache-only miss. A cancellation is not offered, since the caller asked for it. To answer the failure with something already stored, such as a placeholder image or an offline page, return `ctx.cacheMatch(key)`:
+
+```cpp
+class OfflinePlaceholder : public mediacache::CachePlugin {
+ public:
+  std::string name() const override { return "offline-placeholder"; }
+
+  std::optional<mediacache::GetResult> handlerDidError(
+      const mediacache::PluginContext& ctx, const std::string& /*error*/) override {
+    if (!ctx.cacheMatch) return std::nullopt;
+    return ctx.cacheMatch("placeholder");   // nullopt when nothing is stored under it
+  }
+};
+```
+
+Store the placeholder yourself first, for example with `put()` under the cache key `"placeholder"`. `cacheMatch` serves that entry as a hit, without running any plugin hooks, and the caller gets a successful result marked `fromFallback` (`CachedMedia.fromFallback` in Swift, Kotlin and Dart; `from_fallback` in C), with the placeholder's `cacheKey`. The failure it stands in for is logged as `plugin.fallback_served` at warn level. Plugins are asked in order and the first answer wins. A plugin whose `handlerDidError` throws is logged as `plugin.hook_failed`, and the next plugin is asked.
+
+### Writing a plugin in C
+
+A plugin can also be written against the C vtable in `mediacache_ext.h`, the route for a language with no C++ interop (Rust, Zig, Go via cgo, Dart FFI). The core wraps it in a `CachePlugin`, so it is registered by name, called and contained exactly like the C++ one above. The [`"c-gatekeeper"` example](https://github.com/MediaCacheDev/media-cache/tree/main/native/tester-plugins/cache_plugin_example.c) is a complete reference in plain C99, with every hook.
+
+Every hook is optional. A NULL hook behaves as if the C++ method were not overridden, so set only the ones you need:
+
+```c
+#include <mediacache/mediacache.h>
+#include <string.h>
+
+static void https_only(void* self, const mc_plugin_ctx_t* ctx, mc_call_t* call) {
+    mc_str_t url = mc_plugin_ctx_url(ctx);           // not NUL-terminated
+    if (url.len >= 7 && memcmp(url.ptr, "http://", 7) == 0) {
+        mc_call_fail(call, NULL, "https-only: refusing a plain-http URL");
+        return;
+    }
+    mc_call_complete(call, MC_CALL_OK);
+}
+
+static void answer_with_placeholder(void* self, const mc_plugin_ctx_t* ctx, mc_str_t error,
+                                    mc_call_t* call) {
+    mc_call_set_bytes(call, "placeholder", strlen("placeholder"));   // a stored cache key
+    mc_call_complete(call, MC_CALL_OK);
+}
+
+static int create(void* factory_data, const char* config_json, void** out_self) {
+    *out_self = NULL;                      // stateless; config_json holds your params
+    return 0;
+}
+
+static const mc_cache_plugin_vtable_t kHttpsOnly = {
+    .struct_size = sizeof(mc_cache_plugin_vtable_t),
+    .request_will_start = https_only,
+    .handler_did_error = answer_with_placeholder,
+};
+
+// Once at startup, before a cache that names it is created:
+mc_register_cache_plugin("https-only", &kHttpsOnly, create, NULL, NULL);
+```
+
+Swift and Kotlin then pass `NativeCustomCachePlugin(type: "https-only")`, the hybrid bindings `plugins: [{ type: "https-only" }]`, and Dart `'https-only'` or `CachePluginConfig('https-only')` - on desktop too - exactly as for a C++ factory. From C, build the handles yourself; `mc_create` takes them, even when it fails:
+
+```c
+mc_cache_plugin_t plugins[] = {
+    mc_cache_plugin_create("https-only", NULL),        // any registered name, C or C++
+    mc_cache_plugin_wrap(&kHttpsOnly, my_self),        // or a one-off instance
+};
+config.plugins = plugins;
+config.plugin_count = 2;
+```
+
+Where it differs from C++:
+
+- **The request.** Each hook gets a `mc_plugin_ctx_t`, read through accessors: `mc_plugin_ctx_url`, `mc_plugin_ctx_cache_key`, and in `cache_will_read` / `cache_will_write` the body's `mc_plugin_ctx_size` and `mc_plugin_ctx_read_range`. The range is read through the storage adapter, so it works when there is no file, and a range past the end is cut short there. The context is valid until the hook's call completes. After that, or once the call has timed out, reading the body returns -1.
+- **Answers.** `cache_key_will_resolve` sets bytes with the new key, or completes without any to keep it. `cache_will_evict` sets the int 0 to keep the entry. `handler_did_error` sets bytes with the key of a stored entry, the C form of `ctx.cacheMatch`, or completes `MC_CALL_NOT_FOUND` to let the next plugin try. `MC_CALL_UNSUPPORTED` from any hook means "carry on as if I weren't here". Any other status the hook has no use for is a failure.
+- **Deferring.** The core holds no lock while a hook runs, so every hook may answer later from another thread. Set `MC_EXT_DEFERS` and a `call_timeout_ms`; a hook that doesn't answer in time has failed.
+- **Failing.** `mc_call_fail` is the C form of throwing, with the same results: `request_will_start`, `cache_key_will_resolve` and `cache_will_read` fail the get, and `cache_will_write` rejects the download. A failing `cache_will_evict` keeps the entry, and a failing `handler_did_error` lets the next plugin try. Both of those are logged as `plugin.hook_failed`.
 
 ### Working examples in the tester apps
 

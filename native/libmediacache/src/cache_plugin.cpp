@@ -33,6 +33,13 @@ bool unregisterCachePluginFactory(const std::string& typeName) {
 
 // ─── Registry dispatcher ───────────────────────────────────────────────
 
+void CachePluginRegistry::setLog(log::Logger log) {
+    log_ = std::move(log);
+    for (auto& p : plugins_) {
+        if (p) p->attachLog(log_);
+    }
+}
+
 void CachePluginRegistry::runRequestWillStart(const PluginContext& ctx) {
     for (auto& p : plugins_) {
         if (p) p->requestWillStart(ctx);
@@ -69,26 +76,29 @@ bool CachePluginRegistry::runCacheWillEvict(const PluginContext& ctx,
         try {
             if (!p->cacheWillEvict(ctx, cacheKey)) return false;
         } catch (const std::exception& e) {
-            reportEvictHookThrow(*p, cacheKey, e.what());
+            reportHookThrow(*p, "cacheWillEvict", cacheKey, e.what());
             return false;
         } catch (...) {
-            reportEvictHookThrow(*p, cacheKey, "unknown exception");
+            reportHookThrow(*p, "cacheWillEvict", cacheKey, "unknown exception");
             return false;
         }
     }
     return true;
 }
 
-void CachePluginRegistry::reportEvictHookThrow(CachePlugin& plugin, const std::string& cacheKey,
-                                               const char* what) noexcept {
-    std::string name;
+// `name()` is plugin code too; a record about the plugin goes out either way.
+static std::string nameOf(const CachePlugin& plugin) noexcept {
     try {
-        name = plugin.name();
+        return plugin.name();
     } catch (...) {
-        // `name()` is plugin code too. The veto stands either way.
+        return {};
     }
-    MC_ERROR(log_, MC_LOG_EVENT_PLUGIN_HOOK_FAILED, log::str(MC_LOG_FIELD_HOOK, "cacheWillEvict"),
-             log::str(MC_LOG_FIELD_PLUGIN, name), log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
+}
+
+void CachePluginRegistry::reportHookThrow(CachePlugin& plugin, const char* hook,
+                                          const std::string& cacheKey, const char* what) noexcept {
+    MC_ERROR(log_, MC_LOG_EVENT_PLUGIN_HOOK_FAILED, log::str(MC_LOG_FIELD_HOOK, hook),
+             log::str(MC_LOG_FIELD_PLUGIN, nameOf(plugin)), log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
              log::str(MC_LOG_FIELD_ERROR, what));
 }
 
@@ -96,7 +106,23 @@ std::optional<GetResult> CachePluginRegistry::runHandlerDidError(
     const PluginContext& ctx, const std::string& errorMessage) {
     for (auto& p : plugins_) {
         if (!p) continue;
-        if (auto res = p->handlerDidError(ctx, errorMessage)) {
+        std::optional<GetResult> res;
+        try {
+            res = p->handlerDidError(ctx, errorMessage);
+        } catch (const std::exception& e) {
+            reportHookThrow(*p, "handlerDidError", ctx.cacheKey, e.what());
+            continue;
+        } catch (...) {
+            reportHookThrow(*p, "handlerDidError", ctx.cacheKey, "unknown exception");
+            continue;
+        }
+        if (res) {
+            if (res->fromFallback) {
+                MC_WARN(log_, MC_LOG_EVENT_PLUGIN_FALLBACK_SERVED, log::str(MC_LOG_FIELD_PLUGIN, nameOf(*p)),
+                        log::str(MC_LOG_FIELD_CACHE_KEY, ctx.cacheKey),
+                        log::str(MC_LOG_FIELD_FALLBACK_KEY, res->cacheKey),
+                        log::str(MC_LOG_FIELD_ERROR, errorMessage));
+            }
             return res;
         }
     }

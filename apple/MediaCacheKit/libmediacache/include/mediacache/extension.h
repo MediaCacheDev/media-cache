@@ -142,6 +142,12 @@ public:
         keepAlive(std::move(held));
         return data;
     }
+    template <typename T>
+    T* keep(std::shared_ptr<T> value) {
+        T* data = value.get();
+        keepAlive(std::move(value));
+        return data;
+    }
 
     /**
      * Where the host writes a result of up to `len` bytes. A synchronous host

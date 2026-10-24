@@ -1001,6 +1001,10 @@ public struct CachedMedia: Sendable {
         return rawSrc
     }
     public let fromCache: Bool
+    /// True when the get failed and a plugin's `handlerDidError` answered it
+    /// with another stored entry - a placeholder, an offline page. `cacheKey`
+    /// is that entry's; the failure is logged as `plugin.fallback_served`.
+    public let fromFallback: Bool
     public let sizeBytes: Int64
     public let cacheKey: String
 
@@ -1021,15 +1025,16 @@ public struct CachedMedia: Sendable {
     private let onEmptySrcRead: (@Sendable () -> Void)?
 
     public init(src: String, fromCache: Bool, sizeBytes: Int64, cacheKey: String) {
-        self.init(src: src, fromCache: fromCache, sizeBytes: sizeBytes, cacheKey: cacheKey,
-                  body: nil, readStored: nil, onEmptySrcRead: nil)
+        self.init(src: src, fromCache: fromCache, fromFallback: false, sizeBytes: sizeBytes,
+                  cacheKey: cacheKey, body: nil, readStored: nil, onEmptySrcRead: nil)
     }
 
-    internal init(src: String, fromCache: Bool, sizeBytes: Int64, cacheKey: String,
+    internal init(src: String, fromCache: Bool, fromFallback: Bool, sizeBytes: Int64, cacheKey: String,
                   body: Data?, readStored: (@Sendable () -> Data?)?,
                   onEmptySrcRead: (@Sendable () -> Void)?) {
         self.rawSrc = src
         self.fromCache = fromCache
+        self.fromFallback = fromFallback
         self.sizeBytes = sizeBytes
         self.cacheKey = cacheKey
         self.body = body
@@ -2241,6 +2246,7 @@ public final class MediaCache: @unchecked Sendable {
         return CachedMedia(
             src: r.uri,
             fromCache: r.fromCache,
+            fromFallback: r.fromFallback,
             sizeBytes: r.sizeBytes,
             cacheKey: cacheKey,
             body: r.body,

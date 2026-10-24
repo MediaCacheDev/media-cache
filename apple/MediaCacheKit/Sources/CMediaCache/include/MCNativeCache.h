@@ -5,6 +5,11 @@ NS_ASSUME_NONNULL_BEGIN
 @interface MCGetResult : NSObject
 @property (nonatomic, copy, readonly) NSString *uri;
 @property (nonatomic, readonly) BOOL fromCache;
+/**
+ * YES when the get failed and a plugin's `handlerDidError` answered it with
+ * another stored entry: `cacheKey` is that entry's and `error` is nil.
+ */
+@property (nonatomic, readonly) BOOL fromFallback;
 @property (nonatomic, readonly) int64_t sizeBytes;
 @property (nonatomic, copy, readonly) NSString *cacheKey;
 @property (nonatomic, copy, readonly, nullable) NSString *error;

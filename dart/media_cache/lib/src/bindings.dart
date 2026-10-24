@@ -129,6 +129,8 @@ final class McConfig extends Struct {
   // but they must occupy their slots.
   external Pointer<NativeFunction<McResolveSignedUrlNative>> resolveSignedUrl;
   external Pointer<Void> resolveSignedUrlCtx;
+  /// Handles from `mc_cache_plugin_create`; `mc_create` consumes them, even
+  /// when it fails.
   external Pointer<Pointer<Void>> plugins;
   @Int32()
   external int pluginCount;
@@ -209,6 +211,11 @@ typedef McCreateDart = Pointer<Void> Function(Pointer<McConfig> config);
 typedef McDestroyNative = Void Function(Pointer<Void> cache);
 typedef McDestroyDart = void Function(Pointer<Void> cache);
 
+typedef McCachePluginCreateNative = Pointer<Void> Function(
+    Pointer<Utf8> typeName, Pointer<Utf8> configJson);
+typedef McCachePluginCreateDart = Pointer<Void> Function(
+    Pointer<Utf8> typeName, Pointer<Utf8> configJson);
+
 // ── Connectivity observer ────────────────────────────────────────────────
 typedef McCreateConnectivityObserverNative = Pointer<Void> Function();
 typedef McCreateConnectivityObserverDart = Pointer<Void> Function();
@@ -235,6 +242,10 @@ final class McGetResult extends Struct {
   /// In-memory bytes of a result that was never stored (network-only); NULL
   /// otherwise. Owned by the caller - free it with `mc_body_release`.
   external Pointer<Void> body;
+  /// 1 when a plugin's `handler_did_error` answered a failed get with another
+  /// stored entry; `cacheKey` is that entry's and `error` is NULL.
+  @Int32()
+  external int fromFallback;
 }
 
 // ── mc_revalidate_result_t ───────────────────────────────────────────────
@@ -1097,6 +1108,7 @@ class MediaCacheBindings {
   late final DynamicLibrary _lib;
 
   late final McCreateDart create;
+  late final McCachePluginCreateDart cachePluginCreate;
   McCreateDart? createWithUrlsession;
   late final McDestroyDart destroy;
   late final McGetDart get;
@@ -1221,6 +1233,8 @@ class MediaCacheBindings {
     }
     destroy =
         _lib.lookupFunction<McDestroyNative, McDestroyDart>('mc_destroy');
+    cachePluginCreate = _lib.lookupFunction<McCachePluginCreateNative,
+        McCachePluginCreateDart>('mc_cache_plugin_create');
     get = _lib.lookupFunction<McGetNative, McGetDart>('mc_get');
     bodyData =
         _lib.lookupFunction<McBodyDataNative, McBodyDataDart>('mc_body_data');

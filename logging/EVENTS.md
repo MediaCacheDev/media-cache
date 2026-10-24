@@ -26,7 +26,7 @@ level means the same thing in every SDK.
 
 ## Events
 
-91 events across 18 subsystems. **Always** lists the fields
+92 events across 18 subsystems. **Always** lists the fields
 every record of that event carries; **Sometimes** lists those that appear when
 the situation provides them.
 
@@ -155,6 +155,7 @@ the situation provides them.
 | Event | Level | Meaning | Always | Sometimes |
 |---|---|---|---|---|
 | `plugin.hook_failed` | `error` | An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy. A throw from `cacheWillEvict` counts as a veto: the entry is kept. | `hook`, `plugin` | `error`, `errorCode`, `cacheKey` |
+| `plugin.fallback_served` | `warn` | A `get()` failed and a plugin's `handlerDidError` answered it with a different stored entry, such as a placeholder or an offline page. The caller gets a successful result marked `fromFallback`; `error` is the failure it stands in for. | `plugin`, `cacheKey`, `fallbackKey` | `error` |
 
 ### `listener`
 
@@ -258,6 +259,7 @@ reach a sink unless `redactUrls` is off.
 | `rangeLength` | int | Length in bytes of a range operation. |
 | `port` | int | TCP port a local server is listening on. |
 | `plugin` | string | Plugin name. |
+| `fallbackKey` | string | Cache key a plugin served in place of the one requested. |
 | `extensionKind` | string | Which extension point a host-supplied implementation fills: storage-adapter, index-adapter, eviction-policy, cache-plugin or cache-strategy. |
 | `typeName` | string | Type name an extension is registered and selected under. |
 | `hook` | string | Plugin hook name. |

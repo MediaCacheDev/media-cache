@@ -29,7 +29,7 @@ final class CachePluginTests: XCTestCase {
         XCTAssertNotNil(handle)
         // Handle ownership normally transfers to MCNativeCache; since we never
         // pass it in here, manually release via the C API to avoid a leak.
-        mc_destroy_cache_plugin_handle(handle)
+        mc_cache_plugin_release(OpaquePointer(handle))
     }
 
     func testCreateNativeHandle_returnsNil_whenFactoryMissing() {
@@ -122,6 +122,29 @@ final class CachePluginTests: XCTestCase {
         _ = try await cache.get(server.url("/tolerant")).value
 
         XCTAssertEqual(mc_test_marker_get_request_count("tolerant"), 1)
+    }
+
+    // MARK: - A plugin written in C
+
+    func testCPluginAnswersAFailedGetWithItsFallback() async throws {
+        let server = try makeServer(body: "placeholder-body")
+        defer { server.stop() }
+        let placeholder = server.url("/placeholder")
+        XCTAssertEqual(mc_test_register_gatekeeper("/blocked/", placeholder), 0)
+        XCTAssertTrue(NativeCustomCachePlugin.isRegistered(type: "c-gatekeeper"))
+
+        let cache = makeCache(
+            basePath: makeTempDir(),
+            plugins: [NativeCustomCachePlugin(type: "c-gatekeeper")]
+        )
+        let stored = try await cache.get(placeholder).value
+        XCTAssertEqual(stored?.fromFallback, false)
+
+        let answered = try await cache.get(server.url("/blocked/photo.jpg")).value
+        XCTAssertEqual(answered?.fromFallback, true)
+        XCTAssertEqual(answered?.fromCache, true)
+        XCTAssertEqual(answered?.cacheKey, stored?.cacheKey)
+        XCTAssertEqual(try answered.map { String(decoding: try $0.data(), as: UTF8.self) }, "placeholder-body")
     }
 
     // MARK: - Helpers

@@ -687,7 +687,8 @@ class EvictionPolicyWithConfig {
 /// CachePluginConfig('my-encrypt', {'key': 42, 'mode': 'xor'})
 /// ```
 class CachePluginConfig {
-  /// Required. The C++ factory name registered via `registerCachePluginFactory()`.
+  /// Required. The name registered via `registerCachePluginFactory()` (C++)
+  /// or `mc_register_cache_plugin()` (C).
   final String type;
   /// Scalar config values: `int`, `double`, `String`, or `bool`.
   final Map<String, Object> config;
@@ -1112,15 +1113,18 @@ class CacheConfig {
   final int? maxInMemoryBodyBytes;
   final SignedUrlResolver? resolveSignedUrl;
 
-  /// Native C++ cache plugins registered via `registerCachePluginFactory()`
-  /// in your app's native code. Each entry can be:
+  /// Native cache plugins registered in your app's native code - a C++ class
+  /// via `registerCachePluginFactory()`, or a C vtable via
+  /// `mc_register_cache_plugin()`. Each entry can be:
   ///
   /// * A `String` - factory name with default (empty) config.
   /// * A [CachePluginConfig] - factory name + scalar config map.
   ///
-  /// Plugin hook logic runs entirely in C++; no cache data crosses the
-  /// Flutter method channel during plugin execution. Only the factory name
-  /// and scalar config cross the channel once, during [MediaCache.create].
+  /// Plugin hook logic runs entirely in native code; no cache data crosses
+  /// the Flutter method channel during plugin execution. Only the factory
+  /// name and scalar config cross, once, during [MediaCache.create]. A name
+  /// nothing is registered under is skipped and logged as
+  /// `config.option_downgraded`.
   ///
   /// Ignored on Flutter web (plugins there are wired via the JS plugin
   /// interface from the web runtime instead).
@@ -1721,6 +1725,11 @@ class CachedMedia {
 
   final String _src;
   final bool fromCache;
+
+  /// True when the get failed and a plugin's `handlerDidError` answered it
+  /// with another stored entry - a placeholder, an offline page. [cacheKey]
+  /// is that entry's; the failure is logged as `plugin.fallback_served`.
+  final bool fromFallback;
   final int sizeBytes;
   final String cacheKey;
   final String? error;
@@ -1731,6 +1740,7 @@ class CachedMedia {
   const CachedMedia({
     required String src,
     required this.fromCache,
+    this.fromFallback = false,
     required this.sizeBytes,
     required this.cacheKey,
     this.error,

@@ -1064,6 +1064,7 @@ static jstring resultToJson(JNIEnv* env, const mediacache::GetResult& result) {
     // unchanged (canonical C++ name).
     obj["src"] = result.uri;
     obj["fromCache"] = result.fromCache;
+    if (result.fromFallback) obj["fromFallback"] = true;
     obj["sizeBytes"] = result.sizeBytes;
     obj["cacheKey"] = result.cacheKey;
     if (!result.error.empty()) {
@@ -2045,7 +2046,8 @@ Java_dev_mediacache_NativeBridge_isKnownStrategyType(JNIEnv* env, jobject, jstri
 // --- Cache plugin factory registry JNI ---
 // Mirrors the eviction-policy registry above. Users register their
 // plugin factories from their app's native code (linked into the same
-// .so as libmediacache) via mediacache::registerCachePluginFactory().
+// .so as libmediacache) via mediacache::registerCachePluginFactory(), or
+// mc_register_cache_plugin() for a plugin written in C.
 
 JNIEXPORT jlong JNICALL
 Java_dev_mediacache_NativeBridge_createCachePluginFromFactory__Ljava_lang_String_2(
@@ -2061,17 +2063,7 @@ Java_dev_mediacache_NativeBridge_createCachePluginFromFactory__Ljava_lang_String
         JNIEnv* env, jobject, jstring jTypeName, jstring jConfigJson) {
     auto typeName = jstringToString(env, jTypeName);
     mediacache::ScalarConfig cfg;
-    if (jConfigJson) {
-        try {
-            auto j = json::parse(jstringToString(env, jConfigJson));
-            for (auto& [cacheKey, val] : j.items()) {
-                if (val.is_boolean()) cfg[cacheKey] = val.get<bool>();
-                else if (val.is_number_integer()) cfg[cacheKey] = val.get<int64_t>();
-                else if (val.is_number_float()) cfg[cacheKey] = val.get<double>();
-                else if (val.is_string()) cfg[cacheKey] = val.get<std::string>();
-            }
-        } catch (...) {}
-    }
+    if (jConfigJson) cfg = mediacache::scalarConfigFromJson(jstringToString(env, jConfigJson));
     auto sp = mediacache::createCachePluginFromFactory(typeName, cfg);
     if (!sp) return 0;
     return reinterpret_cast<jlong>(new std::shared_ptr<mediacache::CachePlugin>(std::move(sp)));

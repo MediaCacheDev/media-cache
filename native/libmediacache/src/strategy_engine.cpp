@@ -223,11 +223,11 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
             cacheKey = plugins_->runCacheKeyWillResolve(pluginCtx, cacheKey);
             pluginCtx.cacheKey = cacheKey;
         } catch (const std::exception& e) {
-            auto recovered = plugins_->runHandlerDidError(pluginCtx, e.what());
+            auto recovered = recoverWithPlugins(pluginCtx, e.what());
             if (recovered.has_value()) return *recovered;
             GetResult r{}; r.cacheKey = cacheKey; r.error = e.what(); return r;
         } catch (...) {
-            auto recovered = plugins_->runHandlerDidError(pluginCtx, "unknown error");
+            auto recovered = recoverWithPlugins(pluginCtx, "unknown error");
             if (recovered.has_value()) return *recovered;
             GetResult r{}; r.cacheKey = cacheKey; r.error = "unknown error"; return r;
         }
@@ -294,16 +294,49 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
     }
 
     try {
-        return dispatch();
+        // A failed result - offline, an HTTP error, a cache-only miss - is
+        // offered for recovery just like a throw. A cancellation is not: the
+        // caller asked for it.
+        GetResult result = dispatch();
+        if (result.error.empty() || result.error == "Cancelled") return result;
+        auto recovered = recoverWithPlugins(pluginCtx, result.error);
+        return recovered.has_value() ? *recovered : result;
     } catch (const std::exception& e) {
-        auto recovered = plugins_->runHandlerDidError(pluginCtx, e.what());
+        auto recovered = recoverWithPlugins(pluginCtx, e.what());
         if (recovered.has_value()) return *recovered;
         GetResult r{}; r.cacheKey = cacheKey; r.error = e.what(); return r;
     } catch (...) {
-        auto recovered = plugins_->runHandlerDidError(pluginCtx, "unknown error");
+        auto recovered = recoverWithPlugins(pluginCtx, "unknown error");
         if (recovered.has_value()) return *recovered;
         GetResult r{}; r.cacheKey = cacheKey; r.error = "unknown error"; return r;
     }
+}
+
+std::optional<GetResult> StrategyEngine::recoverWithPlugins(PluginContext& ctx,
+                                                            const std::string& errorMessage) {
+    ctx.cacheMatch = [this](const std::string& fallbackKey) { return serveFallback(fallbackKey); };
+    return plugins_->runHandlerDidError(ctx, errorMessage);
+}
+
+std::optional<GetResult> StrategyEngine::serveFallback(const std::string& cacheKey) {
+    auto entry = index_.get(cacheKey);
+    if (!entry.has_value() || !canServeCachedOrSelfHeal(cacheKey, *entry)) return std::nullopt;
+    eviction_.touch(cacheKey);
+
+    GetResult result;
+    result.cacheKey = cacheKey;
+    result.fromCache = true;
+    result.fromFallback = true;
+    result.sizeBytes = entry->cachedBytes;
+    if (auto file = store_.wholeFile(cacheKey, entry->totalSize)) result.uri = file->string();
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::CacheHit;
+        ev.cacheKey = cacheKey;
+        ev.sizeBytes = entry->cachedBytes;
+        events_->emit(ev);
+    }
+    return result;
 }
 
 // What `cacheWillRead` / `cacheWillWrite` see of a stored body. The reader goes

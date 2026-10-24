@@ -190,10 +190,10 @@ typedef struct {
     int64_t (*resolve_signed_url)(const char* cache_key, char* url_out, int url_out_size, void* ctx);
     void* resolve_signed_url_ctx;
 
-    // Cache plugins (opaque handles from mc_create_cache_plugin_from_factory*).
-    // Ownership transfers to the cache; each handle is consumed by mc_create
-    // and deleted when the cache is destroyed.
-    void** plugins;
+    // Cache plugins, run in this order: handles from mc_cache_plugin_create
+    // (a registered type) or mc_cache_plugin_wrap (a C vtable), see
+    // mediacache_ext.h. mc_create takes every handle over, even when it fails.
+    mc_cache_plugin_t* plugins;
     int plugin_count;
 
     // ── Host-swappable persistence backends (design §11.5) ──────────────
@@ -439,6 +439,10 @@ typedef struct {
     // and free it with mc_body_release. Appended last for the Dart mirror (see
     // mc_config_t.negative_cache_json).
     mc_body_t body;
+    // 1 when the get failed and a plugin's handler_did_error answered it with
+    // another stored entry: cache_key is that entry's and error is NULL. The
+    // failure is logged as plugin.fallback_served.
+    int from_fallback;
 } mc_get_result_t;
 
 // Get options - fromBytes from mc_get_options_init (declared after the struct), or
@@ -1312,30 +1316,14 @@ void mc_clear_progress_cadence(mc_cache_t cache, int kind, const char* cache_key
 
 // ───────────────────────── Cache Plugins ─────────────────────────────
 //
-// Plugin factory registry - mirrors the eviction-policy story (see
-// eviction_policy.h). Hybrid SDKs (RN / Capacitor / Flutter) MUST NOT
-// cross the bridge with plugin bytes. Instead, users drop a .cpp into
-// their native target and register a factory:
-//
-//     #include <mediacache/cache_plugin.h>
-//     __attribute__((constructor))
-//     static void reg() {
-//         mediacache::registerCachePluginFactory("my-encrypt", createMyPlugin);
-//     }
-//
-// From the host language they then pass only the type name + a scalar
-// config map. All hook byte transforms run purely in C++.
-//
-// The C API helper functions that expose the factory registry to host
-// languages (mc_create_cache_plugin_from_factory,
-// mc_has_cache_plugin_factory, mc_destroy_cache_plugin_handle,
-// mc_create_cache_plugin_from_factory_with_dict) are defined per-platform:
-//  - MediaCacheKit/Sources/CMediaCache/MCNativeCache.mm   (iOS / macOS - NSDictionary)
-//  - media-cache-android/src/main/cpp/jni_bridge.cpp        (Android - jobject/JSON)
-//  - flutter bindings (when added)                         (Dart - JSON)
-//
-// This keeps ObjC / JNI shims isolated to their own translation units
-// while the portable C API stays runtime-free.
+// A plugin observes and steers every get: it can refuse a request, rewrite
+// its cache key, verify bytes as they are stored or served, veto evictions
+// and answer a failure with another stored entry. Write it in C++
+// (mediacache::CachePlugin, cache_plugin.h, registered with
+// registerCachePluginFactory) or in C (mc_cache_plugin_vtable_t,
+// mediacache_ext.h). Either way hosts select it by type name, and hook calls
+// never cross a language bridge: only the name and a scalar config do, once.
+// mc_cache_plugin_create builds a handle for mc_config_t.plugins.
 
 // ───────────────────────── Cache Strategies ──────────────────────────
 //

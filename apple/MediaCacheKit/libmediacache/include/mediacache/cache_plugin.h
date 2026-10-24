@@ -34,6 +34,12 @@ struct PluginContext {
         only for the duration of the hook. */
     std::function<std::optional<std::vector<uint8_t>>(int64_t fromBytes, int64_t toBytes)>
         readRange;
+    /** `handlerDidError` only: the stored entry at `cacheKey` as a successful
+        result marked `fromFallback`, whatever its freshness - a placeholder
+        or an offline page to answer the failed get with. nullopt when nothing
+        servable is stored there. No plugin hooks run for it. Unset in the
+        other hooks. */
+    std::function<std::optional<GetResult>(const std::string& cacheKey)> cacheMatch;
 };
 
 /**
@@ -83,6 +89,9 @@ public:
     /** Stable identifier, primarily for debugging / logging. */
     virtual std::string name() const = 0;
 
+    /** The owning cache's logger, handed over when the plugin is installed. */
+    virtual void attachLog(const log::Logger& /*log*/) {}
+
     /** Fired once per `MediaCache::get()` before cache lookup and network.
         Throwing here aborts the request. */
     virtual void requestWillStart(const PluginContext& /*ctx*/) {}
@@ -119,9 +128,11 @@ public:
         return true;
     }
 
-    /** Called when a get() throws before any plugin has been able to
-        satisfy it. Returning a non-nullopt result short-circuits the error:
+    /** Called when a get() fails - a hook or the engine threw, or the result
+        is an error (offline, an HTTP error, a cache-only miss), though not a
+        cancellation. Returning a non-nullopt result short-circuits the error:
         subsequent plugins are skipped and the caller receives the result.
+        `ctx.cacheMatch(key)` builds that result from another stored entry.
         Default: propagate the error. */
     virtual std::optional<GetResult> handlerDidError(const PluginContext& /*ctx*/,
                                                      const std::string& /*errorMessage*/) {
@@ -183,8 +194,9 @@ public:
     bool empty() const { return plugins_.empty(); }
     size_t size() const { return plugins_.size(); }
 
-    /** Where contained hook failures are reported. Silent until set. */
-    void setLog(log::Logger log) { log_ = std::move(log); }
+    /** Where contained hook failures are reported, also handed to each
+        plugin's `attachLog`. Silent until set. */
+    void setLog(log::Logger log);
 
     /** Run `requestWillStart` across all plugins. Plugin exceptions
         propagate to the caller. */
@@ -206,13 +218,15 @@ public:
     bool runCacheWillEvict(const PluginContext& ctx, const std::string& cacheKey);
 
     /** Short-circuits on the first non-nullopt. Returns nullopt when every
-        plugin declines to recover. */
+        plugin declines to recover. A plugin that throws is logged as
+        `plugin.hook_failed` and skipped; a `fromFallback` answer is logged as
+        `plugin.fallback_served`. Never throws. */
     std::optional<GetResult> runHandlerDidError(const PluginContext& ctx,
                                                 const std::string& errorMessage);
 
 private:
-    void reportEvictHookThrow(CachePlugin& plugin, const std::string& cacheKey,
-                              const char* what) noexcept;
+    void reportHookThrow(CachePlugin& plugin, const char* hook, const std::string& cacheKey,
+                         const char* what) noexcept;
 
     std::vector<std::shared_ptr<CachePlugin>> plugins_;
     log::Logger log_;

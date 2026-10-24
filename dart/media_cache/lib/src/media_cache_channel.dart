@@ -464,6 +464,7 @@ class MediaCacheChannel {
     return CachedMedia(
       src: src,
       fromCache: fromCache,
+      fromFallback: map['fromFallback'] as bool? ?? false,
       sizeBytes: sizeBytes,
       cacheKey: cacheKey,
       body: body,

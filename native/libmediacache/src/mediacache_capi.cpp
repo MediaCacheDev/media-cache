@@ -322,16 +322,12 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
 
     // Handles mc_create consumes, taken before anything below can throw, so
     // they are released rather than leaked whether or not the cache comes up.
-    // A plugin handle is a heap-allocated std::shared_ptr<CachePlugin>* from
-    // the factory helpers further down.
     cfg.storageAdapter = ext::takeStorageAdapter(c->storage_adapter);
     cfg.indexAdapter = ext::takeIndexAdapter(c->index_adapter);
     cfg.evictionPolicy = ext::takeEvictionPolicy(c->eviction_policy_instance);
     if (c->plugin_count > 0 && c->plugins) {
         for (int i = 0; i < c->plugin_count; ++i) {
-            std::unique_ptr<std::shared_ptr<CachePlugin>> holder(
-                static_cast<std::shared_ptr<CachePlugin>*>(c->plugins[i]));
-            if (holder && *holder) cfg.plugins.push_back(std::move(*holder));
+            if (auto plugin = ext::takeCachePlugin(c->plugins[i])) cfg.plugins.push_back(std::move(plugin));
         }
     }
 
@@ -612,6 +608,7 @@ static mc_get_result_t getResultFromCpp(const GetResult& r) {
     out.error = storedError.empty() ? nullptr : storedError.c_str();
     out.error_code = storedErrorCode.empty() ? nullptr : storedErrorCode.c_str();
     out.body = r.body ? static_cast<mc_body_t>(new BodyWrapper{r.body}) : nullptr;
+    out.from_fallback = r.fromFallback ? 1 : 0;
     return out;
 }
 
@@ -2030,20 +2027,6 @@ void mc_resize_tee(mc_cache_t cache, const char* cacheKey, size_t capacity) {
     cast(cache)->teeBuffer().resize(cacheKey, capacity);
     MC_CAPI_EXIT_VOID("mc_resize_tee");
 }
-
-// --- Cache plugin factory registry ---
-//
-// The factory helpers (mc_create_cache_plugin_from_factory,
-// mc_has_cache_plugin_factory, mc_destroy_cache_plugin_handle,
-// mc_create_cache_plugin_from_factory_with_dict) are intentionally defined
-// PER-PLATFORM rather than here, mirroring the custom-eviction-policy
-// pattern (see MCNativeCache.mm for iOS and jni_bridge.cpp for Android).
-//
-// Why: the *_with_dict form needs to accept whatever native map type the
-// host language uses (NSDictionary, JNI jobject, etc.) and flatten it into
-// a ScalarConfig without a bridge crossing per hook. Keeping the
-// conversion code next to the platform shim avoids a universal dependency
-// on ObjC/JNI runtime headers inside the portable capi translation unit.
 
 // --- Logging ---
 //

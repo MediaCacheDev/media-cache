@@ -1111,6 +1111,12 @@ data class CachedMedia(
     val fromCache: Boolean,
     val sizeBytes: Long,
     val cacheKey: String,
+    /**
+     * True when the get failed and a plugin's `handlerDidError` answered it
+     * with another stored entry - a placeholder, an offline page. [cacheKey]
+     * is that entry's; the failure is logged as `plugin.fallback_served`.
+     */
+    val fromFallback: Boolean = false,
 ) {
     /**
      * The in-memory body of a network-only result, which [src] serves as a
@@ -1133,8 +1139,8 @@ data class CachedMedia(
 
     internal constructor(
         src: String, fromCache: Boolean, sizeBytes: Long, cacheKey: String,
-        body: ByteArray?, storedBody: StoredBody? = null,
-    ) : this(src, fromCache, sizeBytes, cacheKey) {
+        body: ByteArray?, storedBody: StoredBody? = null, fromFallback: Boolean = false,
+    ) : this(src, fromCache, sizeBytes, cacheKey, fromFallback) {
         this.body = body
         this.storedBody = storedBody
     }
@@ -3251,6 +3257,7 @@ class MediaCache private constructor(nativePtr: Long) {
             return null
         }
         val cacheKey = json.optString("cacheKey", "")
+        val fromFallback = json.optBoolean("fromFallback", false)
         // A ranged result is a window into the entry, so only a whole-file
         // result can stand for "the body" when there is no file.
         val storedBody = if (src.isEmpty() && body == null && wholeFile) {
@@ -3263,9 +3270,9 @@ class MediaCache private constructor(nativePtr: Long) {
         } else {
             null
         }
-        if (body == null && storedBody == null) return CachedMedia(src, fromCache, sizeBytes, cacheKey)
+        if (body == null && storedBody == null) return CachedMedia(src, fromCache, sizeBytes, cacheKey, fromFallback)
         val uri = ResultBodies.newUri()
-        return CachedMedia(uri?.toString() ?: src, fromCache, sizeBytes, cacheKey, body, storedBody).also { media ->
+        return CachedMedia(uri?.toString() ?: src, fromCache, sizeBytes, cacheKey, body, storedBody, fromFallback).also { media ->
             uri?.let { ResultBodies.register(it, media) }
         }
     }

@@ -166,6 +166,8 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_EVENT_EVICTION_VETOED "eviction.vetoed"
 /* An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy. A throw from `cacheWillEvict` counts as a veto: the entry is kept. */
 #define MC_LOG_EVENT_PLUGIN_HOOK_FAILED "plugin.hook_failed"
+/* A `get()` failed and a plugin's `handlerDidError` answered it with a different stored entry, such as a placeholder or an offline page. The caller gets a successful result marked `fromFallback`; `error` is the failure it stands in for. */
+#define MC_LOG_EVENT_PLUGIN_FALLBACK_SERVED "plugin.fallback_served"
 /* An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained. */
 #define MC_LOG_EVENT_LISTENER_THREW "listener.threw"
 /* A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise. */
@@ -272,6 +274,7 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_FIELD_RANGE_LENGTH "rangeLength"
 #define MC_LOG_FIELD_PORT "port"
 #define MC_LOG_FIELD_PLUGIN "plugin"
+#define MC_LOG_FIELD_FALLBACK_KEY "fallbackKey"
 #define MC_LOG_FIELD_EXTENSION_KIND "extensionKind"
 #define MC_LOG_FIELD_TYPE_NAME "typeName"
 #define MC_LOG_FIELD_HOOK "hook"
