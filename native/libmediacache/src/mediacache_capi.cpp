@@ -28,6 +28,10 @@
 
 using namespace mediacache;
 
+struct mc_connectivity {
+    std::shared_ptr<ConnectivityObserver> observer;
+};
+
 namespace {
 
 // Tri-state across the boundary: MC_VIDEO_SHAPE_UNSET (and any value a caller
@@ -365,10 +369,7 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     }
     cfg.timeouts = timeoutsFromC(c->connect_timeout_ms, c->stall_timeout_ms).over(cfg.timeouts);
     if (c->max_in_memory_body_bytes > 0) cfg.maxInMemoryBodyBytes = c->max_in_memory_body_bytes;
-    if (c->connectivity) {
-        auto* obs = static_cast<ConnectivityObserver*>(c->connectivity);
-        cfg.connectivity = std::shared_ptr<ConnectivityObserver>(obs, [](ConnectivityObserver*){});
-    }
+    if (c->connectivity) cfg.connectivity = c->connectivity->observer;
 
     if (!cfg.evictionPolicy) {
         DecayConfig dc;
@@ -1432,6 +1433,18 @@ int64_t mc_check_storage_pressure(mc_cache_t cache, int64_t device_free_bytes,
     MC_CAPI_EXIT("mc_check_storage_pressure", 0);
 }
 
+void mc_set_device_free_bytes_provider(mc_cache_t cache, int64_t (*provider)(void* ctx),
+                                       void* ctx) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_set_device_free_bytes_provider", "null-handle");
+    if (provider == nullptr) {
+        cast(cache)->setDeviceFreeBytesProvider(nullptr);
+        return;
+    }
+    cast(cache)->setDeviceFreeBytesProvider([provider, ctx] { return provider(ctx); });
+    MC_CAPI_EXIT_VOID("mc_set_device_free_bytes_provider");
+}
+
 void mc_cancel_all_downloads(mc_cache_t cache) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_cancel_all_downloads", "null-handle");
@@ -1993,23 +2006,17 @@ void mc_clear_progress_cadence(mc_cache_t cache, int kind, const char* cacheKey)
 
 // --- Connectivity ---
 
-void* mc_create_connectivity_observer(void) {
+mc_connectivity_t mc_create_connectivity_observer(void) {
     MC_CAPI_ENTER();
-    return static_cast<void*>(new ConnectivityObserver());
+    return new mc_connectivity{std::make_shared<ConnectivityObserver>()};
     MC_CAPI_EXIT("mc_create_connectivity_observer", nullptr);
 }
 
-void mc_destroy_connectivity_observer(void* observer) {
-    MC_CAPI_ENTER();
-    delete static_cast<ConnectivityObserver*>(observer);
-    MC_CAPI_EXIT_VOID("mc_destroy_connectivity_observer");
-}
+void mc_destroy_connectivity_observer(mc_connectivity_t observer) { delete observer; }
 
-void mc_set_online(void* observer, int online) {
+void mc_set_online(mc_connectivity_t observer, int online) {
     MC_CAPI_ENTER();
-    if (observer) {
-        static_cast<ConnectivityObserver*>(observer)->setOnline(online != 0);
-    }
+    if (observer) observer->observer->setOnline(online != 0);
     MC_CAPI_EXIT_VOID("mc_set_online");
 }
 

@@ -291,6 +291,7 @@ if(MC_BUILD_TESTS)
         tests/test_ext_adapters.cpp
         tests/test_ext_eviction_policy.cpp
         tests/test_ext_cache_plugin.cpp
+        tests/test_capi_platform.cpp
     )
 
     # The tester-plugins "xor-fs" encrypting storage example needs only the

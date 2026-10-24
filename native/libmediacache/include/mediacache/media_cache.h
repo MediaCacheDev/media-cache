@@ -643,7 +643,10 @@ public:
      * Override the free-bytes probe used by the background poll (§2.3). The
      * default measures `std::filesystem::space(basePath)`; iOS installs
      * `volumeAvailableCapacityForImportantUsage` instead (includes
-     * system-purgeable space).
+     * system-purgeable space). A negative answer means unknown and is never
+     * pressure. An empty function restores the default. It is
+     * called from the background poll, so it must answer quickly and must not
+     * call back into the cache.
      */
     void setDeviceFreeBytesProvider(std::function<int64_t()> provider);
 

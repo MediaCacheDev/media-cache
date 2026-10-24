@@ -19,6 +19,18 @@
 namespace mediacache {
 
 namespace {
+
+/// Free space on the volume that actually holds the cache - basePath may not
+/// be on the primary data volume. Unknown reads as unlimited: no pressure.
+std::function<int64_t()> volumeFreeBytesProbe(std::string basePath) {
+    return [basePath = std::move(basePath)]() -> int64_t {
+        std::error_code ec;
+        auto info = std::filesystem::space(basePath, ec);
+        if (ec) return std::numeric_limits<int64_t>::max();
+        return static_cast<int64_t>(info.available);
+    };
+}
+
 /**
  * How many streamed bytes may accumulate between `enforceSizeLimit()` passes.
  *
@@ -408,18 +420,9 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         eviction_->setLog(log_);
         // Emit reason-tagged CacheEvicted (ttl/size) as entries are reaped.
         eviction_->setEventEmitter(events_.get());
+        // iOS overrides this with volumeAvailableCapacityForImportantUsage.
         if (ecfg.storagePressure.enabled) {
-            // Default probe: free space on the volume that actually holds the
-            // cache (basePath may not be on the primary data volume). iOS
-            // overrides via setDeviceFreeBytesProvider with
-            // volumeAvailableCapacityForImportantUsage.
-            std::string basePath = config.basePath;
-            eviction_->setDeviceFreeBytesProvider([basePath]() -> int64_t {
-                std::error_code ec;
-                auto info = std::filesystem::space(basePath, ec);
-                if (ec) return std::numeric_limits<int64_t>::max();  // unknown → no pressure
-                return static_cast<int64_t>(info.available);
-            });
+            eviction_->setDeviceFreeBytesProvider(volumeFreeBytesProbe(config.basePath));
         }
     }
 
@@ -1325,6 +1328,7 @@ int64_t MediaCache::checkStoragePressure(int64_t deviceFreeBytes, bool signalled
 }
 
 void MediaCache::setDeviceFreeBytesProvider(std::function<int64_t()> provider) {
+    if (!provider) provider = volumeFreeBytesProbe(config_.basePath);
     eviction_->setDeviceFreeBytesProvider(std::move(provider));
 }
 

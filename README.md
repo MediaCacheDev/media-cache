@@ -8699,6 +8699,20 @@ final evicted = await cache.checkStoragePressure();               // -1 = self-m
 
 <!-- docs:/platforms -->
 
+<!-- docs:platforms cpp -->
+
+```c
+int64_t evicted = mc_check_storage_pressure(cache, -1, 0);          // measures free space itself
+int64_t evicted = mc_check_storage_pressure(cache, 0, 1);           // synthetic push, OS-signalled
+
+// Replace the measurement - the default is std::filesystem::space on base_path.
+int64_t free_bytes(void* ctx) { return my_platform_free_bytes(ctx); }  // < 0 = unknown
+mc_set_device_free_bytes_provider(cache, free_bytes, my_ctx);
+mc_set_device_free_bytes_provider(cache, NULL, NULL);               // back to the default
+```
+
+<!-- docs:/platforms -->
+
 `deviceFreeBytes = -1` (the default) tells the native layer to measure free space itself. `signalled: true` marks the check as OS-signal-driven, bypassing the `thresholdBytes` gate (the OS trigger level may be lower than yours); the deficit math, aggressiveness cap, and cooldown still apply. Returns the number of bytes evicted (`0` = no pressure, cooldown active, or feature disabled).
 
 ### Interactions
@@ -14566,11 +14580,45 @@ void mc_remove_event(mc_cache_t cache, int listener_id);
 ### Connectivity / Retry
 
 ```c
-// mc_config_t includes const char* retry_config_json and void* connectivity.
-void* mc_create_connectivity_observer(void);
-void mc_destroy_connectivity_observer(void* observer);
-void mc_set_online(void* observer, int online);
+// mc_config_t includes const char* retry_config_json and mc_connectivity_t connectivity.
+typedef struct mc_connectivity* mc_connectivity_t;
+
+mc_connectivity_t mc_create_connectivity_observer(void);   // starts online
+void mc_destroy_connectivity_observer(mc_connectivity_t observer);
+void mc_set_online(mc_connectivity_t observer, int online);
 ```
+
+One observer holds one online flag, and every cache created with it reads
+that flag: transport retries with `waitForReconnect` park while it reports
+offline and resume when `mc_set_online(observer, 1)` arrives. Each cache keeps
+its own reference, so destroying the observer only drops yours - a cache
+created with it keeps the last state it was set to, and it is freed with the
+last cache. Leave `connectivity` NULL to treat the device as always online.
+
+```c
+mc_connectivity_t net = mc_create_connectivity_observer();
+config.connectivity = net;
+mc_cache_t images = mc_create(&config);
+mc_cache_t videos = mc_create(&video_config_with_same_net);
+
+on_reachability_changed(bool up) { mc_set_online(net, up); }   // reaches both caches
+```
+
+### Storage pressure
+
+```c
+int64_t mc_check_storage_pressure(mc_cache_t cache, int64_t device_free_bytes, int signalled);
+void mc_set_device_free_bytes_provider(mc_cache_t cache, int64_t (*provider)(void* ctx), void* ctx);
+```
+
+`mc_check_storage_pressure` with `device_free_bytes = -1` asks the provider.
+The default provider is `std::filesystem::space` on `base_path`; a host whose
+platform reports something better (iOS's "available for important usage",
+say) installs its own. A negative answer means unknown and never counts as
+pressure. The provider is called from `mc_check_storage_pressure` and the
+background sweep, on any thread, so it must be thread-safe and must not call
+back into the cache. NULL restores the default. See
+[Storage Pressure Eviction](#storage-pressure-eviction) for thresholds and triggers.
 
 ### Extensions (`mediacache_ext.h`)
 

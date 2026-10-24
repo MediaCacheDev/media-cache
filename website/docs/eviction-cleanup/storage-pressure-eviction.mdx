@@ -82,6 +82,22 @@ final evicted = await cache.checkStoragePressure();               // -1 = self-m
 
 </PlatformSection>
 
+<PlatformSection platforms="cpp">
+
+
+```c
+int64_t evicted = mc_check_storage_pressure(cache, -1, 0);          // measures free space itself
+int64_t evicted = mc_check_storage_pressure(cache, 0, 1);           // synthetic push, OS-signalled
+
+// Replace the measurement - the default is std::filesystem::space on base_path.
+int64_t free_bytes(void* ctx) { return my_platform_free_bytes(ctx); }  // < 0 = unknown
+mc_set_device_free_bytes_provider(cache, free_bytes, my_ctx);
+mc_set_device_free_bytes_provider(cache, NULL, NULL);               // back to the default
+```
+
+
+</PlatformSection>
+
 `deviceFreeBytes = -1` (the default) tells the native layer to measure free space itself. `signalled: true` marks the check as OS-signal-driven, bypassing the `thresholdBytes` gate (the OS trigger level may be lower than yours); the deficit math, aggressiveness cap, and cooldown still apply. Returns the number of bytes evicted (`0` = no pressure, cooldown active, or feature disabled).
 
 ## Interactions

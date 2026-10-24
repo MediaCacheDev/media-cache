@@ -14,6 +14,8 @@ extern "C" {
 typedef void* mc_cache_t;
 typedef void* mc_session_t;
 typedef void* mc_body_t;
+/* Shared online/offline state, from mc_create_connectivity_observer. */
+typedef struct mc_connectivity* mc_connectivity_t;
 
 /*
  * Retry configuration is expressed as a JSON string and applied identically at
@@ -123,7 +125,7 @@ typedef struct {
     int ignore_server_headers;    // boolean – ignore Cache-Control/Expires globally
     void* http;                   // shared_ptr<PlatformHttp>* or NULL
     const char* retry_config_json; // RetryPolicy JSON; NULL = engine defaults
-    void* connectivity;           // ConnectivityObserver* or NULL
+    mc_connectivity_t connectivity; // NULL = always online; the cache keeps its own reference
     int eviction_policy;          // MC_EVICTION_* (0=LRU, 1=LFU, 2=Decay); default Decay.
                                   // eviction_policy_type / _instance, below, win over it.
     int64_t decay_half_life_ms;   // 0 = use default (604800000 = 7 days)
@@ -926,11 +928,14 @@ mc_sync_result_t mc_sync(mc_cache_t cache, int remove_orphans);
  */
 int mc_wait_for_startup_sync(mc_cache_t cache, int64_t timeout_ms);
 
-// Connectivity - create/destroy a ConnectivityObserver, set online state.
-// Pass the returned pointer as mc_config_t.connectivity before mc_create().
-void* mc_create_connectivity_observer(void);
-void mc_destroy_connectivity_observer(void* observer);
-void mc_set_online(void* observer, int online);
+// Connectivity - one online/offline state, shared by every cache it is passed
+// to as mc_config_t.connectivity. Each cache keeps its own reference, so the
+// handle may be destroyed before or after the caches; destroying it only
+// drops the host's reference. mc_set_online reaches every cache still using
+// it. Starts online.
+mc_connectivity_t mc_create_connectivity_observer(void);
+void mc_destroy_connectivity_observer(mc_connectivity_t observer);
+void mc_set_online(mc_connectivity_t observer, int online);
 
 // Tee buffer - resize the in-memory sliding window for a cache key.
 // Compute an ideal capacity from video totalSize (bytes) and duration (ms).
@@ -964,6 +969,17 @@ int mc_run_background_sweep(mc_cache_t cache);
  */
 int64_t mc_check_storage_pressure(mc_cache_t cache, int64_t device_free_bytes,
                                   int signalled);
+
+/**
+ * Replace the free-space probe behind the storage-pressure poll and
+ * mc_check_storage_pressure(cache, -1, ...) - Android's
+ * StorageManager.getAllocatableBytes, say, which counts space the OS can
+ * reclaim. It runs on the background thread, so it must answer quickly and
+ * must not call back into the cache. A negative answer reads as unknown: no
+ * pressure. NULL restores the default, std::filesystem::space(base_path).
+ */
+void mc_set_device_free_bytes_provider(mc_cache_t cache, int64_t (*provider)(void* ctx),
+                                       void* ctx);
 
 // Cancel every in-flight + queued download owned by this cache.
 void mc_cancel_all_downloads(mc_cache_t cache);

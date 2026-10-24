@@ -250,6 +250,22 @@ TEST_F(StoragePressureTest, NegativeFreeBytesDelegatesToProvider) {
     EXPECT_FALSE(index_->has("a"));  // LRU-coldest went first
 }
 
+TEST_F(StoragePressureTest, AProviderThatCannotTellIsNoPressure) {
+    addEntry("a", 10 * KB, 100);
+    StoragePressureConfig sp;
+    sp.enabled = true;
+    sp.thresholdBytes = 1 * GB;
+    sp.targetFreeBytes = 2 * GB;
+    sp.minBudgetBytes = 0;
+    sp.aggressiveness = StoragePressureAggressiveness::Aggressive;
+    auto em = makeManager(sp);
+
+    em.setDeviceFreeBytesProvider([]() -> int64_t { return -1; });
+    EXPECT_EQ(em.checkStoragePressure(-1), 0);
+    EXPECT_EQ(em.checkStoragePressure(-1, /*signalled=*/true), 0);
+    EXPECT_TRUE(index_->has("a"));
+}
+
 // ── Cooldown / hysteresis ────────────────────────────────────────────────
 
 TEST_F(StoragePressureTest, CooldownSuppressesImmediateSecondRound) {

@@ -508,6 +508,7 @@ int64_t EvictionManager::checkStoragePressure(int64_t deviceFreeBytes,
         }
         if (!provider) return 0;
         deviceFreeBytes = provider();
+        if (deviceFreeBytes < 0) return 0;  // the provider doesn't know either
     }
 
     // The OS signal is authoritative (design §2.2): a developer may configure
