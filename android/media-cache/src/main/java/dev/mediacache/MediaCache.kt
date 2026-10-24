@@ -83,8 +83,9 @@ data class PrefetchItem(
 
 /**
  * How [MediaCache.invalidate] and its batch forms treat an entry. [SOFT] keeps
- * the bytes and marks the entry expired: a stale-while-revalidate read serves
- * it once more while it refreshes, and stale-if-error can still fall back to it.
+ * the bytes and marks the entry stale: the next get revalidates, a
+ * stale-while-revalidate read serves it once more while it refreshes, and
+ * stale-if-error can still fall back to it.
  */
 enum class InvalidationMode { HARD, SOFT }
 

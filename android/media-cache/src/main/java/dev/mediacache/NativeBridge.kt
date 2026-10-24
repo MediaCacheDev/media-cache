@@ -373,7 +373,7 @@ object NativeBridge {
         credentials: String?, naming: String?, filename: String?, version: String?
     ): String?
 
-    /** `soft = true` keeps the bytes and marks the entry expired instead of deleting it. */
+    /** `soft = true` keeps the bytes and marks the entry stale instead of deleting it. */
     external fun invalidate(ptr: Long, cacheKey: String, soft: Boolean = false)
     external fun invalidateMany(ptr: Long, cacheKeys: Array<String>, soft: Boolean = false): Int
     external fun invalidateByTag(ptr: Long, tag: String, soft: Boolean = false): Int

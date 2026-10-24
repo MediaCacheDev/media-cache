@@ -686,12 +686,29 @@ TEST_F(MediaCacheTest, InvalidateManySoftKeepsTheBytesAndExpiresTheEntries) {
 
     EXPECT_EQ(cache->invalidateMany({r1.cacheKey, r2.cacheKey}, InvalidationMode::Soft), 2);
 
-    // Soft leaves the rows in place, expired, so stale-while-revalidate can
+    // Soft leaves the rows in place, stale, so stale-while-revalidate can
     // still serve them - the opposite of the hard pass above.
     EXPECT_EQ(cache->listAll().size(), 2u);
     auto e1 = cache->getMetadata(r1.cacheKey);
     ASSERT_TRUE(e1.has_value());
-    EXPECT_EQ(e1->expiresAt, 0);
+    EXPECT_TRUE(e1->stale);
+}
+
+TEST_F(MediaCacheTest, AfterASoftInvalidateTheNextGetGoesBackToTheServer) {
+    std::string url = "https://example.com/soft-refresh.bin";
+    setMockResponse(url, {1, 2, 3});
+    auto first = cache->get(url);
+    ASSERT_TRUE(first.error.empty()) << first.error;
+    ASSERT_EQ(mockHttp->getRequestCount(url), 1);
+
+    cache->invalidate(first.cacheKey, InvalidationMode::Soft);
+    auto second = cache->get(url);
+    ASSERT_TRUE(second.error.empty()) << second.error;
+    EXPECT_EQ(mockHttp->getRequestCount(url), 2);
+
+    auto third = cache->get(url);
+    ASSERT_TRUE(third.error.empty()) << third.error;
+    EXPECT_EQ(mockHttp->getRequestCount(url), 2) << "the refresh made it fresh again";
 }
 
 TEST_F(MediaCacheTest, MapFileReturnsValidMapping) {

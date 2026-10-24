@@ -1565,9 +1565,9 @@ public struct SyncResult: Sendable {
 public enum InvalidationMode: String, Sendable {
     /// Delete the bytes and the entry.
     case hard
-    /// Keep the bytes and mark the entry expired: a stale-while-revalidate read
-    /// serves it once more while it refreshes, and stale-if-error can still
-    /// fall back to it.
+    /// Keep the bytes and mark the entry stale: the next get revalidates, a
+    /// stale-while-revalidate read serves it once more while it refreshes, and
+    /// stale-if-error can still fall back to it.
     case soft
 }
 

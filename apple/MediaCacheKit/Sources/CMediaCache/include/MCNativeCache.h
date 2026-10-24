@@ -541,7 +541,7 @@ NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
 - (void)invalidate:(NSString *)cacheKey;
 - (int)invalidateMany:(NSArray<NSString *> *)cacheKeys;
 - (int)invalidateByTag:(NSString *)tag;
-/// `soft = YES` keeps the bytes and marks the entry expired instead of deleting it.
+/// `soft = YES` keeps the bytes and marks the entry stale instead of deleting it.
 - (void)invalidate:(NSString *)cacheKey soft:(BOOL)soft;
 - (int)invalidateMany:(NSArray<NSString *> *)cacheKeys soft:(BOOL)soft;
 - (int)invalidateByTag:(NSString *)tag soft:(BOOL)soft;

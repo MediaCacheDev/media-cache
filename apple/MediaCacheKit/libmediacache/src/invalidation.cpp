@@ -89,7 +89,9 @@ bool InvalidationEngine::doInvalidate(const std::string& cacheKey, InvalidationM
         affected = entry.has_value();
         if (entry.has_value()) {
             CacheEntry updated = *entry;
-            updated.expiresAt = 0;
+            // Must-revalidate, not a cleared expiry: expiresAt 0 means "never
+            // expires", which would make the entry fresh forever.
+            updated.stale = true;
             // A soft invalidation says "check this again", which is the same
             // instruction an active suppression window is currently refusing.
             // Leaving the record would make `invalidate(key, Soft)` a no-op on

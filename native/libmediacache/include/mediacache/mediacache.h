@@ -694,8 +694,8 @@ int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
 /*
  * Invalidation mode for the *_mode variants. HARD (what the plain functions
  * do) deletes the bytes and the row. SOFT keeps the bytes and marks the entry
- * expired, so a stale-while-revalidate read serves it once more while it
- * refreshes, and stale-if-error can still fall back to it.
+ * stale, so the next get revalidates, a stale-while-revalidate read serves it
+ * once more while it refreshes, and stale-if-error can still fall back to it.
  */
 #define MC_INVALIDATE_HARD 0
 #define MC_INVALIDATE_SOFT 1
