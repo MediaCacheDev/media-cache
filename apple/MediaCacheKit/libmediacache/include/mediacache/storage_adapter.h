@@ -162,5 +162,8 @@ void registerStorageAdapterFactory(const std::string& typeName, StorageAdapterFa
 std::shared_ptr<IStorageAdapter> createStorageAdapterFromFactory(const std::string& typeName,
                                                                  const ScalarConfig& config = {});
 bool hasStorageAdapterFactory(const std::string& typeName);
+/** Whether a registration was removed. Removing an override of the built-in
+    "filesystem" brings the built-in back; the built-in itself stays. */
+bool unregisterStorageAdapterFactory(const std::string& typeName);
 
 }  // namespace mediacache

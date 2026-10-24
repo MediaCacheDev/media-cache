@@ -79,6 +79,9 @@ export type LogEventName =
   | "eviction.vetoed"
   | "plugin.hook_failed"
   | "listener.threw"
+  | "extension.builtin_overridden"
+  | "extension.call_timed_out"
+  | "extension.call_incomplete"
   | "video.session_opened"
   | "video.session_closed"
   | "video.window_extended"
@@ -228,6 +231,12 @@ export const LogEvent = {
   pluginHookFailed: "plugin.hook_failed",
   /** An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained. */
   listenerThrew: "listener.threw",
+  /** A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise. */
+  extensionBuiltinOverridden: "extension.builtin_overridden",
+  /** A host-supplied extension that completes its calls later (`MC_EXT_DEFERS`) did not complete one within its timeout, so the operation failed with `EXTENSION_TIMEOUT`. A completion that arrives afterwards is ignored. A host that is blocked inside a cache call on the thread meant to complete this one would look exactly like this. */
+  extensionCallTimedOut: "extension.call_timed_out",
+  /** A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`. */
+  extensionCallIncomplete: "extension.call_incomplete",
   /** A video streaming session was created. */
   videoSessionOpened: "video.session_opened",
   /** A video streaming session was torn down. */
@@ -346,6 +355,9 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "eviction.vetoed": "debug",
   "plugin.hook_failed": "error",
   "listener.threw": "error",
+  "extension.builtin_overridden": "info",
+  "extension.call_timed_out": "warn",
+  "extension.call_incomplete": "error",
   "video.session_opened": "debug",
   "video.session_closed": "debug",
   "video.window_extended": "trace",
@@ -416,6 +428,8 @@ export type LogFieldName =
   | "rangeLength"
   | "port"
   | "plugin"
+  | "extensionKind"
+  | "typeName"
   | "hook"
   | "method"
   | "event"
@@ -465,6 +479,8 @@ export const LOG_FIELD_NAMES: readonly LogFieldName[] = Object.freeze([
   "rangeLength",
   "port",
   "plugin",
+  "extensionKind",
+  "typeName",
   "hook",
   "method",
   "event",
@@ -559,6 +575,10 @@ export interface LogContextFields {
   port?: number;
   /** Plugin name. */
   plugin?: string;
+  /** Which extension point a host-supplied implementation fills: storage-adapter, index-adapter, eviction-policy, cache-plugin or cache-strategy. */
+  extensionKind?: string;
+  /** Type name an extension is registered and selected under. */
+  typeName?: string;
   /** Plugin hook name. */
   hook?: string;
   /** API or bridge method name, e.g. "get" or "prefetch". */
@@ -619,6 +639,10 @@ export const ERROR_CODES = {
   ENTRY_NOT_FOUND: "ENTRY_NOT_FOUND",
   /** The entry has no URL to fetch from - it was stored with put() and no URL. */
   NO_SOURCE_URL: "NO_SOURCE_URL",
+  /** A host-supplied extension (adapter, policy, plugin or strategy implemented through the C API) reported failure without a more specific code. */
+  EXTENSION_FAILED: "EXTENSION_FAILED",
+  /** A host-supplied extension did not complete a deferred call within its timeout. */
+  EXTENSION_TIMEOUT: "EXTENSION_TIMEOUT",
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

@@ -168,6 +168,12 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_EVENT_PLUGIN_HOOK_FAILED "plugin.hook_failed"
 /* An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained. */
 #define MC_LOG_EVENT_LISTENER_THREW "listener.threw"
+/* A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise. */
+#define MC_LOG_EVENT_EXTENSION_BUILTIN_OVERRIDDEN "extension.builtin_overridden"
+/* A host-supplied extension that completes its calls later (`MC_EXT_DEFERS`) did not complete one within its timeout, so the operation failed with `EXTENSION_TIMEOUT`. A completion that arrives afterwards is ignored. A host that is blocked inside a cache call on the thread meant to complete this one would look exactly like this. */
+#define MC_LOG_EVENT_EXTENSION_CALL_TIMED_OUT "extension.call_timed_out"
+/* A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`. */
+#define MC_LOG_EVENT_EXTENSION_CALL_INCOMPLETE "extension.call_incomplete"
 /* A video streaming session was created. */
 #define MC_LOG_EVENT_VIDEO_SESSION_OPENED "video.session_opened"
 /* A video streaming session was torn down. */
@@ -264,6 +270,8 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_FIELD_RANGE_LENGTH "rangeLength"
 #define MC_LOG_FIELD_PORT "port"
 #define MC_LOG_FIELD_PLUGIN "plugin"
+#define MC_LOG_FIELD_EXTENSION_KIND "extensionKind"
+#define MC_LOG_FIELD_TYPE_NAME "typeName"
 #define MC_LOG_FIELD_HOOK "hook"
 #define MC_LOG_FIELD_METHOD "method"
 #define MC_LOG_FIELD_EVENT "event"
@@ -295,5 +303,7 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_ERROR_BODY_TOO_LARGE "BODY_TOO_LARGE"
 #define MC_ERROR_ENTRY_NOT_FOUND "ENTRY_NOT_FOUND"
 #define MC_ERROR_NO_SOURCE_URL "NO_SOURCE_URL"
+#define MC_ERROR_EXTENSION_FAILED "EXTENSION_FAILED"
+#define MC_ERROR_EXTENSION_TIMEOUT "EXTENSION_TIMEOUT"
 
 #endif /* MEDIACACHE_LOG_EVENTS_H */

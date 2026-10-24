@@ -164,6 +164,9 @@ std::shared_ptr<CachePlugin> createCachePluginFromFactory(
 
 bool hasCachePluginFactory(const std::string& typeName);
 
+/** Whether a registration was removed. Caches already created keep theirs. */
+bool unregisterCachePluginFactory(const std::string& typeName);
+
 // ─── Runtime plumbing helpers ─────────────────────────────────────────
 
 /**

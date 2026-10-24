@@ -150,4 +150,7 @@ std::shared_ptr<IEvictionPolicy> createEvictionPolicyFromFactory(
 
 bool hasEvictionPolicyFactory(const std::string& typeName);
 
+/** Whether a registration was removed. Caches already created keep theirs. */
+bool unregisterEvictionPolicyFactory(const std::string& typeName);
+
 }  // namespace mediacache

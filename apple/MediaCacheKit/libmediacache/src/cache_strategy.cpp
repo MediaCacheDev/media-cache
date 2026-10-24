@@ -1,4 +1,5 @@
 #include <mediacache/cache_strategy.h>
+#include <mediacache/factory_registry.h>
 #include <mediacache/log_events.h>
 
 #include <mutex>
@@ -96,44 +97,34 @@ std::shared_ptr<ICacheStrategy> createStrategy(const std::string& type, const Sc
     return createCacheStrategyFromFactory(type, config);
 }
 
+}  // namespace
+
 // ─── Factory registry ──────────────────────────────────────────────────
 
-std::mutex& factoryMutex() {
-    static std::mutex m;
-    return m;
-}
-
-std::unordered_map<std::string, CacheStrategyFactory>& factoryRegistry() {
-    static std::unordered_map<std::string, CacheStrategyFactory> registry;
+FactoryRegistry<ICacheStrategy>& cacheStrategyFactories() {
+    static FactoryRegistry<ICacheStrategy> registry("cache-strategy");
     return registry;
 }
-
-}  // namespace
 
 bool registerCacheStrategyFactory(const std::string& type, CacheStrategyFactory factory) {
     // Built-in types are reserved: the type is what entries persist, so a
     // factory claiming one would silently change how every such entry behaves.
     if (type.empty() || !factory || isBuiltInStrategyType(type)) return false;
-    std::lock_guard<std::mutex> lock(factoryMutex());
-    factoryRegistry()[type] = factory;
+    cacheStrategyFactories().add(type, factory);
     return true;
 }
 
 std::shared_ptr<ICacheStrategy> createCacheStrategyFromFactory(const std::string& type,
                                                                const ScalarConfig& config) {
-    CacheStrategyFactory factory = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(factoryMutex());
-        auto it = factoryRegistry().find(type);
-        if (it == factoryRegistry().end()) return nullptr;
-        factory = it->second;
-    }
-    return factory(config);
+    return cacheStrategyFactories().create(type, config);
 }
 
 bool hasCacheStrategyFactory(const std::string& type) {
-    std::lock_guard<std::mutex> lock(factoryMutex());
-    return factoryRegistry().count(type) > 0;
+    return cacheStrategyFactories().has(type);
+}
+
+bool unregisterCacheStrategyFactory(const std::string& type) {
+    return cacheStrategyFactories().remove(type);
 }
 
 // ─── StrategyRegistry ──────────────────────────────────────────────────

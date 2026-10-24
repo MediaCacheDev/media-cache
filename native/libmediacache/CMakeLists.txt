@@ -56,6 +56,7 @@ endif()
 set(MC_SOURCES
     src/logging.cpp
     src/boundary.cpp
+    src/extension.cpp
     src/range_map.cpp
     src/range_store.cpp
     src/storage_adapter.cpp
@@ -282,6 +283,7 @@ if(MC_BUILD_TESTS)
         tests/test_query_pushdown.cpp
         tests/test_xor_fs_adapter.cpp
         tests/test_background_failures.cpp
+        tests/test_extension.cpp
     )
 
     # The tester-plugins "xor-fs" encrypting storage example needs only the

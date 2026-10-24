@@ -9130,6 +9130,20 @@ whether it exists (`hasIndexAdapterFactory` / `hasStorageAdapterFactory`), or
 name is a hard error** at construction (it won't silently fall back to plaintext
 filesystem - important for an encrypted store).
 
+Every factory registry - storage and index adapters, eviction policies,
+plugins, strategies - works the same way:
+
+- **Registering a name again replaces its factory.** Replacing a built-in logs
+  `extension.builtin_overridden`, so an override is never silent.
+- **`unregister*Factory(name)` removes a registration** and returns whether
+  there was one. Unregistering an override of `"filesystem"` brings the
+  built-in back. The built-in itself can't be unregistered.
+- **Registries are safe from any thread.** A factory runs outside the
+  registry's lock, so it can use a registry itself.
+- **A change applies from then on.** Adapters, policies and plugins are created
+  with the cache, so existing caches keep theirs. A strategy is resolved the
+  first time a cache uses its type, and then kept.
+
 > **Results from an adapter that keeps no files.** When the stored bytes aren't
 > one file - an adapter that can't hand back a path (SQLite, an encrypting
 > adapter), or a video streamed with chunked storage - nothing is copied out to
@@ -14291,6 +14305,85 @@ void* mc_create_connectivity_observer(void);
 void mc_destroy_connectivity_observer(void* observer);
 void mc_set_online(void* observer, int online);
 ```
+
+### Extensions (`mediacache_ext.h`)
+
+`mediacache_ext.h` (included by `mediacache.h`) is the model shared by
+extensions written in C, or in any language that can export a C function:
+Rust, Zig, Go via cgo, Dart FFI, Python cffi. Each extension kind - storage
+adapter, index adapter, eviction policy, plugin, strategy - is a vtable of
+function pointers plus a `self` pointer you own. The core wraps the vtable in
+the C++ interface a C++ implementation would subclass, so nothing downstream
+can tell them apart. Until a kind's vtable is listed in this reference,
+implement that kind in C++ (see [Custom adapters](#custom-adapters)).
+
+```c
+int mc_ext_abi_version(void);       // the MC_EXT_ABI_VERSION the library was built with
+
+typedef struct { const char* ptr; size_t len; } mc_str_t;   // UTF-8, never NUL-terminated
+
+#define MC_EXT_DEFERS 0x1u          // vtable flag: methods may complete later
+
+typedef struct mc_call mc_call_t;   // passed to every vtable method
+
+// Results. Every value is copied.
+void mc_call_set_int(mc_call_t* call, int64_t value);
+void mc_call_set_bytes(mc_call_t* call, const void* data, size_t len);
+void mc_call_push_str(mc_call_t* call, mc_str_t value);
+void mc_call_push_pair(mc_call_t* call, mc_str_t first, mc_str_t second);
+void mc_call_push_triple(mc_call_t* call, mc_str_t first, mc_str_t second, mc_str_t third);
+
+// Finishing the call: exactly one of these, exactly once.
+void mc_call_complete(mc_call_t* call, int status);   // MC_CALL_OK, _NOT_FOUND, _UNSUPPORTED
+void mc_call_fail(mc_call_t* call, const char* error_code, const char* message);
+```
+
+Every vtable method returns `void` and receives an `mc_call_t*`. It reports
+its result through the setters, then finishes the call with `mc_call_complete`
+or `mc_call_fail`. After that the call belongs to the core again: setters on a
+finished call are ignored, and the method must not touch it.
+
+| Status | Meaning |
+|---|---|
+| `MC_CALL_OK` | Success. |
+| `MC_CALL_NOT_FOUND` | The method's "absent" answer: no such key, a read miss. |
+| `MC_CALL_FAILED` | Failure. Use `mc_call_fail`, which says why. |
+| `MC_CALL_UNSUPPORTED` | Declined. The core does what it would if the method were missing. |
+
+`mc_call_fail` takes an `MC_ERROR_*` code such as `MC_ERROR_STORAGE_ERROR`, or
+`NULL` for `EXTENSION_FAILED`. The failure becomes an exception at the point
+where a C++ implementation would have thrown. It's handled the same way, under
+the same code: on a background thread it's logged and contained (see
+[When an adapter, policy or plugin throws](#when-an-adapter-policy-or-plugin-throws)),
+and at the C API it becomes `mc_last_error_code()`.
+
+**Synchronous by default.** A method completes before it returns, and the core
+carries on with no thread hop and no copy of its inputs. Inputs (keys, data,
+buffers) are valid until the method returns. Returning without completing is a
+bug: the operation fails with `EXTENSION_FAILED`, and
+`extension.call_incomplete` is logged.
+
+**Deferred completion.** A vtable with `MC_EXT_DEFERS` set may return first and
+complete later, from any thread. That's the only option for a runtime that
+can't answer synchronously on a foreign thread, such as Dart's
+`NativeCallable.listener`. The core copies the inputs into the call, so they
+stay valid until completion. It waits up to the registration's timeout, 30
+seconds by default. On timeout the operation fails with `EXTENSION_TIMEOUT` and
+`extension.call_timed_out` is logged. The call stays alive until you complete
+it, so a late completion is safe, and ignored. The thread that will complete a
+call must never be blocked inside a cache call that is waiting on it: that
+deadlock looks exactly like a timeout.
+
+**Threading.** Methods run on core threads: download workers, the index flush
+thread, eviction and sync passes, and whichever thread called into the cache.
+They must be thread-safe, must not unwind out of the function (a Rust panic, a
+C++ exception), and must not call back into the cache that called them.
+
+**ABI.** `MC_EXT_ABI_VERSION` changes only when the meaning of an existing
+function or field changes. New functions, vtable methods and config fields
+don't bump it. Each vtable starts with `struct_size`, and the core never reads
+past the size you compiled against. A host built against a newer header than
+the library it loads can compare `mc_ext_abi_version()` and refuse to start.
 
 <!-- docs:/platforms -->
 

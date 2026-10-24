@@ -1,48 +1,34 @@
 #include <mediacache/cache_plugin.h>
+#include <mediacache/factory_registry.h>
 #include <mutex>
 #include <unordered_map>
 
 namespace mediacache {
 
-// ─── Factory registry (thread-safe) ────────────────────────────────────
+// ─── Factory registry ──────────────────────────────────────────────────
 
-namespace {
-
-std::mutex& factoryMutex() {
-    static std::mutex m;
-    return m;
+FactoryRegistry<CachePlugin>& cachePluginFactories() {
+    static FactoryRegistry<CachePlugin> registry("cache-plugin");
+    return registry;
 }
-
-std::unordered_map<std::string, CachePluginFactory>& factoryRegistry() {
-    static std::unordered_map<std::string, CachePluginFactory> reg;
-    return reg;
-}
-
-}  // namespace
 
 void registerCachePluginFactory(const std::string& typeName,
                                 CachePluginFactory factory) {
-    if (typeName.empty() || !factory) return;
-    std::lock_guard<std::mutex> lock(factoryMutex());
-    factoryRegistry()[typeName] = factory;
+    if (factory != nullptr) cachePluginFactories().add(typeName, factory);
 }
 
 std::shared_ptr<CachePlugin> createCachePluginFromFactory(
     const std::string& typeName,
     const ScalarConfig& config) {
-    CachePluginFactory f = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(factoryMutex());
-        auto it = factoryRegistry().find(typeName);
-        if (it == factoryRegistry().end()) return nullptr;
-        f = it->second;
-    }
-    return f ? f(config) : nullptr;
+    return cachePluginFactories().create(typeName, config);
 }
 
 bool hasCachePluginFactory(const std::string& typeName) {
-    std::lock_guard<std::mutex> lock(factoryMutex());
-    return factoryRegistry().count(typeName) > 0;
+    return cachePluginFactories().has(typeName);
+}
+
+bool unregisterCachePluginFactory(const std::string& typeName) {
+    return cachePluginFactories().remove(typeName);
 }
 
 // ─── Registry dispatcher ───────────────────────────────────────────────

@@ -292,6 +292,20 @@ whether it exists (`hasIndexAdapterFactory` / `hasStorageAdapterFactory`), or
 name is a hard error** at construction (it won't silently fall back to plaintext
 filesystem - important for an encrypted store).
 
+Every factory registry - storage and index adapters, eviction policies,
+plugins, strategies - works the same way:
+
+- **Registering a name again replaces its factory.** Replacing a built-in logs
+  `extension.builtin_overridden`, so an override is never silent.
+- **`unregister*Factory(name)` removes a registration** and returns whether
+  there was one. Unregistering an override of `"filesystem"` brings the
+  built-in back. The built-in itself can't be unregistered.
+- **Registries are safe from any thread.** A factory runs outside the
+  registry's lock, so it can use a registry itself.
+- **A change applies from then on.** Adapters, policies and plugins are created
+  with the cache, so existing caches keep theirs. A strategy is resolved the
+  first time a cache uses its type, and then kept.
+
 > **Results from an adapter that keeps no files.** When the stored bytes aren't
 > one file - an adapter that can't hand back a path (SQLite, an encrypting
 > adapter), or a video streamed with chunked storage - nothing is copied out to

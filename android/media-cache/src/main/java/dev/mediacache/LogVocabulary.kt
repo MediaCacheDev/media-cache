@@ -145,6 +145,12 @@ public object LogEvents {
     public const val PLUGIN_HOOK_FAILED: String = "plugin.hook_failed"
     /** An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained. */
     public const val LISTENER_THREW: String = "listener.threw"
+    /** A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise. */
+    public const val EXTENSION_BUILTIN_OVERRIDDEN: String = "extension.builtin_overridden"
+    /** A host-supplied extension that completes its calls later (`MC_EXT_DEFERS`) did not complete one within its timeout, so the operation failed with `EXTENSION_TIMEOUT`. A completion that arrives afterwards is ignored. A host that is blocked inside a cache call on the thread meant to complete this one would look exactly like this. */
+    public const val EXTENSION_CALL_TIMED_OUT: String = "extension.call_timed_out"
+    /** A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`. */
+    public const val EXTENSION_CALL_INCOMPLETE: String = "extension.call_incomplete"
     /** A video streaming session was created. */
     public const val VIDEO_SESSION_OPENED: String = "video.session_opened"
     /** A video streaming session was torn down. */
@@ -242,6 +248,8 @@ public object LogFields {
     public const val RANGE_LENGTH: String = "rangeLength"
     public const val PORT: String = "port"
     public const val PLUGIN: String = "plugin"
+    public const val EXTENSION_KIND: String = "extensionKind"
+    public const val TYPE_NAME: String = "typeName"
     public const val HOOK: String = "hook"
     public const val METHOD: String = "method"
     public const val EVENT: String = "event"
@@ -294,4 +302,8 @@ public object ErrorCodes {
     public const val ENTRY_NOT_FOUND: String = "ENTRY_NOT_FOUND"
     /** The entry has no URL to fetch from - it was stored with put() and no URL. */
     public const val NO_SOURCE_URL: String = "NO_SOURCE_URL"
+    /** A host-supplied extension (adapter, policy, plugin or strategy implemented through the C API) reported failure without a more specific code. */
+    public const val EXTENSION_FAILED: String = "EXTENSION_FAILED"
+    /** A host-supplied extension did not complete a deferred call within its timeout. */
+    public const val EXTENSION_TIMEOUT: String = "EXTENSION_TIMEOUT"
 }

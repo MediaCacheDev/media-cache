@@ -1,4 +1,5 @@
 #include <mediacache/eviction_policy.h>
+#include <mediacache/factory_registry.h>
 #include <cstdint>
 #include <algorithm>
 #include <chrono>
@@ -166,29 +167,28 @@ std::shared_ptr<IEvictionPolicy> createEvictionPolicy(
 
 // ─── Custom policy factory registry ─────────────────────────
 
-static std::unordered_map<std::string, EvictionPolicyFactory>& factoryRegistry() {
-    static std::unordered_map<std::string, EvictionPolicyFactory> registry;
+FactoryRegistry<IEvictionPolicy>& evictionPolicyFactories() {
+    static FactoryRegistry<IEvictionPolicy> registry("eviction-policy");
     return registry;
 }
 
 void registerEvictionPolicyFactory(const std::string& typeName,
                                    EvictionPolicyFactory factory) {
-    if (!typeName.empty() && factory) {
-        factoryRegistry()[typeName] = factory;
-    }
+    if (factory != nullptr) evictionPolicyFactories().add(typeName, factory);
 }
 
 std::shared_ptr<IEvictionPolicy> createEvictionPolicyFromFactory(
     const std::string& typeName,
     const ScalarConfig& config) {
-    auto& reg = factoryRegistry();
-    auto it = reg.find(typeName);
-    if (it == reg.end()) return nullptr;
-    return it->second(config);
+    return evictionPolicyFactories().create(typeName, config);
 }
 
 bool hasEvictionPolicyFactory(const std::string& typeName) {
-    return factoryRegistry().count(typeName) != 0;
+    return evictionPolicyFactories().has(typeName);
+}
+
+bool unregisterEvictionPolicyFactory(const std::string& typeName) {
+    return evictionPolicyFactories().remove(typeName);
 }
 
 }  // namespace mediacache

@@ -1,4 +1,5 @@
 #include <mediacache/storage_adapter.h>
+#include <mediacache/factory_registry.h>
 #include <cstdint>
 #include <mediacache/scalar_config.h>
 
@@ -307,43 +308,39 @@ ScalarConfig scalarConfigFromJson(const std::string& json) {
  * The layout policy is not passed here; it arrives via `attachPathResolver`
  * once `RangeStore` has one to give (see the class docs for why it cannot be
  * configuration).
- *
- * Seeded inside the accessor rather than by a static constructor so it cannot
- * lose a race with a user's registration during static initialisation.
  */
-static std::unordered_map<std::string, StorageAdapterFactory>& storageFactoryRegistry() {
-    static std::unordered_map<std::string, StorageAdapterFactory> registry = {
-        {FilesystemStorageAdapter::kTypeName,
-         [](const ScalarConfig& config) -> std::shared_ptr<IStorageAdapter> {
-             // `dataDir` names the byte root outright; `basePath` is the cache
-             // root, whose data lives in a `data` subdirectory. Either is enough.
-             std::string dir = configString(config, "dataDir", "");
-             if (dir.empty()) {
-                 const std::string basePath = configString(config, "basePath", "");
-                 dir = basePath.empty() ? "." : basePath + "/data";
-             }
-             return std::make_shared<FilesystemStorageAdapter>(std::filesystem::path(dir));
-         }},
-    };
+FactoryRegistry<IStorageAdapter>& storageAdapterFactories() {
+    static FactoryRegistry<IStorageAdapter> registry(
+        "storage-adapter",
+        {{FilesystemStorageAdapter::kTypeName,
+          [](const ScalarConfig& config) -> std::shared_ptr<IStorageAdapter> {
+              // `dataDir` names the byte root outright; `basePath` is the cache
+              // root, whose data lives in a `data` subdirectory. Either is enough.
+              std::string dir = configString(config, "dataDir", "");
+              if (dir.empty()) {
+                  const std::string basePath = configString(config, "basePath", "");
+                  dir = basePath.empty() ? "." : basePath + "/data";
+              }
+              return std::make_shared<FilesystemStorageAdapter>(std::filesystem::path(dir));
+          }}});
     return registry;
 }
 
 void registerStorageAdapterFactory(const std::string& typeName, StorageAdapterFactory factory) {
-    if (!typeName.empty() && factory) {
-        storageFactoryRegistry()[typeName] = factory;
-    }
+    if (factory != nullptr) storageAdapterFactories().add(typeName, factory);
 }
 
 std::shared_ptr<IStorageAdapter> createStorageAdapterFromFactory(const std::string& typeName,
                                                                  const ScalarConfig& config) {
-    auto& reg = storageFactoryRegistry();
-    auto it = reg.find(typeName);
-    if (it == reg.end()) return nullptr;
-    return it->second(config);
+    return storageAdapterFactories().create(typeName, config);
 }
 
 bool hasStorageAdapterFactory(const std::string& typeName) {
-    return storageFactoryRegistry().count(typeName) != 0;
+    return storageAdapterFactories().has(typeName);
+}
+
+bool unregisterStorageAdapterFactory(const std::string& typeName) {
+    return storageAdapterFactories().remove(typeName);
 }
 
 }  // namespace mediacache

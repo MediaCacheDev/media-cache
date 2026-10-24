@@ -26,7 +26,7 @@ level means the same thing in every SDK.
 
 ## Events
 
-87 events across 17 subsystems. **Always** lists the fields
+90 events across 18 subsystems. **Always** lists the fields
 every record of that event carries; **Sometimes** lists those that appear when
 the situation provides them.
 
@@ -162,6 +162,14 @@ the situation provides them.
 |---|---|---|---|---|
 | `listener.threw` | `error` | An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained. | `event` | `error`, `errorCode` |
 
+### `extension`
+
+| Event | Level | Meaning | Always | Sometimes |
+|---|---|---|---|---|
+| `extension.builtin_overridden` | `info` | A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise. | `extensionKind`, `typeName` | - |
+| `extension.call_timed_out` | `warn` | A host-supplied extension that completes its calls later (`MC_EXT_DEFERS`) did not complete one within its timeout, so the operation failed with `EXTENSION_TIMEOUT`. A completion that arrives afterwards is ignored. A host that is blocked inside a cache call on the thread meant to complete this one would look exactly like this. | `method`, `durationMs` | `extensionKind`, `typeName` |
+| `extension.call_incomplete` | `error` | A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`. | `method` | `extensionKind`, `typeName` |
+
 ### `video`
 
 | Event | Level | Meaning | Always | Sometimes |
@@ -249,6 +257,8 @@ reach a sink unless `redactUrls` is off.
 | `rangeLength` | int | Length in bytes of a range operation. |
 | `port` | int | TCP port a local server is listening on. |
 | `plugin` | string | Plugin name. |
+| `extensionKind` | string | Which extension point a host-supplied implementation fills: storage-adapter, index-adapter, eviction-policy, cache-plugin or cache-strategy. |
+| `typeName` | string | Type name an extension is registered and selected under. |
 | `hook` | string | Plugin hook name. |
 | `method` | string | API or bridge method name, e.g. "get" or "prefetch". |
 | `event` | string | Name of an event being referenced by another record. |
@@ -285,3 +295,5 @@ Attached as `errorCode` on records that carry a failure, and returned by
 | `BODY_TOO_LARGE` | A network-only body exceeded maxInMemoryBodyBytes (default 100 MB, set on the cache config or per request). Network-only bodies are held in memory; raise the cap, use stream() for video or network-first for large files. |
 | `ENTRY_NOT_FOUND` | The operation needs a cached entry for the key and there is none. |
 | `NO_SOURCE_URL` | The entry has no URL to fetch from - it was stored with put() and no URL. |
+| `EXTENSION_FAILED` | A host-supplied extension (adapter, policy, plugin or strategy implemented through the C API) reported failure without a more specific code. |
+| `EXTENSION_TIMEOUT` | A host-supplied extension did not complete a deferred call within its timeout. |

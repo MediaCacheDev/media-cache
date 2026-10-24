@@ -134,6 +134,12 @@ public enum LogEvents {
     public static let pluginHookFailed: String = "plugin.hook_failed"
     /// An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained.
     public static let listenerThrew: String = "listener.threw"
+    /// A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise.
+    public static let extensionBuiltinOverridden: String = "extension.builtin_overridden"
+    /// A host-supplied extension that completes its calls later (`MC_EXT_DEFERS`) did not complete one within its timeout, so the operation failed with `EXTENSION_TIMEOUT`. A completion that arrives afterwards is ignored. A host that is blocked inside a cache call on the thread meant to complete this one would look exactly like this.
+    public static let extensionCallTimedOut: String = "extension.call_timed_out"
+    /// A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`.
+    public static let extensionCallIncomplete: String = "extension.call_incomplete"
     /// A video streaming session was created.
     public static let videoSessionOpened: String = "video.session_opened"
     /// A video streaming session was torn down.
@@ -231,6 +237,8 @@ public enum LogFields {
     public static let rangeLength: String = "rangeLength"
     public static let port: String = "port"
     public static let plugin: String = "plugin"
+    public static let extensionKind: String = "extensionKind"
+    public static let typeName: String = "typeName"
     public static let hook: String = "hook"
     public static let method: String = "method"
     public static let event: String = "event"
@@ -283,4 +291,8 @@ public enum ErrorCodes {
     public static let entryNotFound: String = "ENTRY_NOT_FOUND"
     /// The entry has no URL to fetch from - it was stored with put() and no URL.
     public static let noSourceUrl: String = "NO_SOURCE_URL"
+    /// A host-supplied extension (adapter, policy, plugin or strategy implemented through the C API) reported failure without a more specific code.
+    public static let extensionFailed: String = "EXTENSION_FAILED"
+    /// A host-supplied extension did not complete a deferred call within its timeout.
+    public static let extensionTimeout: String = "EXTENSION_TIMEOUT"
 }

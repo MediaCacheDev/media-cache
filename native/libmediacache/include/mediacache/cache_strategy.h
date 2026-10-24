@@ -209,6 +209,10 @@ std::shared_ptr<ICacheStrategy> createCacheStrategyFromFactory(const std::string
 
 bool hasCacheStrategyFactory(const std::string& type);
 
+/** Whether a registration was removed. A cache keeps a strategy it has already
+    resolved; one that has not yet used the type no longer finds it. */
+bool unregisterCacheStrategyFactory(const std::string& type);
+
 /**
  * One cache's strategies by type. Resolves, in order: the cache-level strategy,
  * the configured `strategies` list, the built-ins, then the factory registry

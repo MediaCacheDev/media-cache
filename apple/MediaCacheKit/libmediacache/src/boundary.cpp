@@ -1,4 +1,5 @@
 #include <mediacache/boundary.h>
+#include <mediacache/extension.h>
 
 #include <filesystem>
 #include <new>
@@ -29,6 +30,7 @@ const char* codeForException(const std::exception& e) noexcept {
     // The exception type is all the core hands us here, and the mapping is
     // coarse but useful: a host that retries on STORAGE_ERROR and gives up on
     // CONFIG_ERROR is a reasonable thing to want to write.
+    if (const auto* extension = dynamic_cast<const ExtensionError*>(&e)) return extension->code();
     if (dynamic_cast<const std::filesystem::filesystem_error*>(&e) != nullptr) {
         return MC_ERROR_STORAGE_ERROR;
     }

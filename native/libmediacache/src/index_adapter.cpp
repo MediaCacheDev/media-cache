@@ -1,4 +1,5 @@
 #include <mediacache/index_adapter.h>
+#include <mediacache/factory_registry.h>
 #include <functional>
 #include <cstdint>
 #include <mediacache/cache_key.h>
@@ -400,43 +401,39 @@ void FilesystemIndexAdapter::replaceAll(
  * `hasIndexAdapterFactory`, and - the reason it matters - override, since a
  * host that registers its own `"filesystem"` factory now replaces the default
  * instead of having no way to reach it.
- *
- * Seeded inside the accessor rather than by a static constructor so it cannot
- * lose a race with a user's registration during static initialisation.
  */
-static std::unordered_map<std::string, IndexAdapterFactory>& indexFactoryRegistry() {
-    static std::unordered_map<std::string, IndexAdapterFactory> registry = {
-        {FilesystemIndexAdapter::kTypeName,
-         [](const ScalarConfig& config) -> std::shared_ptr<IIndexAdapter> {
-             // `indexFilePath` names the meta doc outright; `basePath` is the
-             // cache root, which is what crosses the bridges. Either is enough.
-             std::string path = configString(config, "indexFilePath", "");
-             if (path.empty()) {
-                 const std::string basePath = configString(config, "basePath", "");
-                 path = basePath.empty() ? "index.json" : basePath + "/index.json";
-             }
-             return std::make_shared<FilesystemIndexAdapter>(std::move(path));
-         }},
-    };
+FactoryRegistry<IIndexAdapter>& indexAdapterFactories() {
+    static FactoryRegistry<IIndexAdapter> registry(
+        "index-adapter",
+        {{FilesystemIndexAdapter::kTypeName,
+          [](const ScalarConfig& config) -> std::shared_ptr<IIndexAdapter> {
+              // `indexFilePath` names the meta doc outright; `basePath` is the
+              // cache root, which is what crosses the bridges. Either is enough.
+              std::string path = configString(config, "indexFilePath", "");
+              if (path.empty()) {
+                  const std::string basePath = configString(config, "basePath", "");
+                  path = basePath.empty() ? "index.json" : basePath + "/index.json";
+              }
+              return std::make_shared<FilesystemIndexAdapter>(std::move(path));
+          }}});
     return registry;
 }
 
 void registerIndexAdapterFactory(const std::string& typeName, IndexAdapterFactory factory) {
-    if (!typeName.empty() && factory) {
-        indexFactoryRegistry()[typeName] = factory;
-    }
+    if (factory != nullptr) indexAdapterFactories().add(typeName, factory);
 }
 
 std::shared_ptr<IIndexAdapter> createIndexAdapterFromFactory(const std::string& typeName,
                                                              const ScalarConfig& config) {
-    auto& reg = indexFactoryRegistry();
-    auto it = reg.find(typeName);
-    if (it == reg.end()) return nullptr;
-    return it->second(config);
+    return indexAdapterFactories().create(typeName, config);
 }
 
 bool hasIndexAdapterFactory(const std::string& typeName) {
-    return indexFactoryRegistry().count(typeName) != 0;
+    return indexAdapterFactories().has(typeName);
+}
+
+bool unregisterIndexAdapterFactory(const std::string& typeName) {
+    return indexAdapterFactories().remove(typeName);
 }
 
 }  // namespace mediacache

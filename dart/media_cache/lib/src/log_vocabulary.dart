@@ -149,6 +149,12 @@ class LogEvents {
   static const String pluginHookFailed = 'plugin.hook_failed';
   /// An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained.
   static const String listenerThrew = 'listener.threw';
+  /// A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise.
+  static const String extensionBuiltinOverridden = 'extension.builtin_overridden';
+  /// A host-supplied extension that completes its calls later (`MC_EXT_DEFERS`) did not complete one within its timeout, so the operation failed with `EXTENSION_TIMEOUT`. A completion that arrives afterwards is ignored. A host that is blocked inside a cache call on the thread meant to complete this one would look exactly like this.
+  static const String extensionCallTimedOut = 'extension.call_timed_out';
+  /// A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`.
+  static const String extensionCallIncomplete = 'extension.call_incomplete';
   /// A video streaming session was created.
   static const String videoSessionOpened = 'video.session_opened';
   /// A video streaming session was torn down.
@@ -248,6 +254,8 @@ class LogFields {
   static const String rangeLength = 'rangeLength';
   static const String port = 'port';
   static const String plugin = 'plugin';
+  static const String extensionKind = 'extensionKind';
+  static const String typeName = 'typeName';
   static const String hook = 'hook';
   static const String method = 'method';
   static const String event = 'event';
@@ -302,4 +310,8 @@ class ErrorCodes {
   static const String entryNotFound = 'ENTRY_NOT_FOUND';
   /// The entry has no URL to fetch from - it was stored with put() and no URL.
   static const String noSourceUrl = 'NO_SOURCE_URL';
+  /// A host-supplied extension (adapter, policy, plugin or strategy implemented through the C API) reported failure without a more specific code.
+  static const String extensionFailed = 'EXTENSION_FAILED';
+  /// A host-supplied extension did not complete a deferred call within its timeout.
+  static const String extensionTimeout = 'EXTENSION_TIMEOUT';
 }

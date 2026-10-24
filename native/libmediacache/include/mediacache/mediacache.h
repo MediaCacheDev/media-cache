@@ -5,6 +5,7 @@
 #include <stddef.h>
 
 #include "log_events.h"
+#include "mediacache_ext.h"
 
 #ifdef __cplusplus
 extern "C" {

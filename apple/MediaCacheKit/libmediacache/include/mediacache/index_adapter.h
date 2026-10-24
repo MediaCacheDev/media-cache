@@ -289,5 +289,8 @@ void registerIndexAdapterFactory(const std::string& typeName, IndexAdapterFactor
 std::shared_ptr<IIndexAdapter> createIndexAdapterFromFactory(const std::string& typeName,
                                                              const ScalarConfig& config = {});
 bool hasIndexAdapterFactory(const std::string& typeName);
+/** Whether a registration was removed. Removing an override of the built-in
+    "filesystem" brings the built-in back; the built-in itself stays. */
+bool unregisterIndexAdapterFactory(const std::string& typeName);
 
 }  // namespace mediacache

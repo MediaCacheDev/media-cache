@@ -61,6 +61,8 @@
     "rangeLength": { "type": "int", "doc": "Length in bytes of a range operation." },
     "port": { "type": "int", "doc": "TCP port a local server is listening on." },
     "plugin": { "type": "string", "doc": "Plugin name." },
+    "extensionKind": { "type": "string", "doc": "Which extension point a host-supplied implementation fills: storage-adapter, index-adapter, eviction-policy, cache-plugin or cache-strategy." },
+    "typeName": { "type": "string", "doc": "Type name an extension is registered and selected under." },
     "hook": { "type": "string", "doc": "Plugin hook name." },
     "method": { "type": "string", "doc": "API or bridge method name, e.g. \"get\" or \"prefetch\"." },
     "event": { "type": "string", "doc": "Name of an event being referenced by another record." },
@@ -487,6 +489,26 @@
       "optional": ["error", "errorCode"],
       "doc": "An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained."
     },
+    {
+      "name": "extension.builtin_overridden",
+      "level": "info",
+      "fields": ["extensionKind", "typeName"],
+      "doc": "A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise."
+    },
+    {
+      "name": "extension.call_timed_out",
+      "level": "warn",
+      "fields": ["method", "durationMs"],
+      "optional": ["extensionKind", "typeName"],
+      "doc": "A host-supplied extension that completes its calls later (`MC_EXT_DEFERS`) did not complete one within its timeout, so the operation failed with `EXTENSION_TIMEOUT`. A completion that arrives afterwards is ignored. A host that is blocked inside a cache call on the thread meant to complete this one would look exactly like this."
+    },
+    {
+      "name": "extension.call_incomplete",
+      "level": "error",
+      "fields": ["method"],
+      "optional": ["extensionKind", "typeName"],
+      "doc": "A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`."
+    },
 
     {
       "name": "video.session_opened",
@@ -698,6 +720,8 @@
     "BODY_UNAVAILABLE": "A response body was requested but is no longer available.",
     "BODY_TOO_LARGE": "A network-only body exceeded maxInMemoryBodyBytes (default 100 MB, set on the cache config or per request). Network-only bodies are held in memory; raise the cap, use stream() for video or network-first for large files.",
     "ENTRY_NOT_FOUND": "The operation needs a cached entry for the key and there is none.",
-    "NO_SOURCE_URL": "The entry has no URL to fetch from - it was stored with put() and no URL."
+    "NO_SOURCE_URL": "The entry has no URL to fetch from - it was stored with put() and no URL.",
+    "EXTENSION_FAILED": "A host-supplied extension (adapter, policy, plugin or strategy implemented through the C API) reported failure without a more specific code.",
+    "EXTENSION_TIMEOUT": "A host-supplied extension did not complete a deferred call within its timeout."
   }
 }
