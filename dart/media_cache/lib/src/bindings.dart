@@ -1082,7 +1082,6 @@ class MediaCacheBindings {
   late final DynamicLibrary _lib;
 
   late final McCreateDart create;
-  McCreateDart? createWithOkhttp;
   McCreateDart? createWithUrlsession;
   late final McDestroyDart destroy;
   late final McGetDart get;
@@ -1201,10 +1200,6 @@ class MediaCacheBindings {
   MediaCacheBindings() {
     _lib = _loadLibrary();
     create = _lib.lookupFunction<McCreateNative, McCreateDart>('mc_create');
-    if (Platform.isAndroid) {
-      createWithOkhttp =
-          _lib.lookupFunction<McCreateNative, McCreateDart>('mc_create_with_okhttp');
-    }
     if (Platform.isIOS || Platform.isMacOS) {
       createWithUrlsession =
           _lib.lookupFunction<McCreateNative, McCreateDart>('mc_create_with_urlsession');

@@ -20,19 +20,15 @@ final class URLSessionCreateTests: XCTestCase {
     }
 
     func testCreatesACache() {
-        let cache = mc_test_create_with_urlsession(dir.path, nil)
-        XCTAssertNotNil(cache)
-        mc_destroy(cache)
+        XCTAssertEqual(mc_test_create_with_urlsession(dir.path, nil), 1)
     }
 
     func testReadsFieldsTheOldCopyDropped() {
         // An unknown index backend is rejected at construction, so naming one
         // shows the field was read. The old copy skipped it and built a cache
         // on the default backend.
-        let cache = mc_test_create_with_urlsession(dir.path, "no-such-backend")
+        XCTAssertEqual(mc_test_create_with_urlsession(dir.path, "no-such-backend"), 0)
         let error = mc_test_last_error().map { String(cString: $0) } ?? ""
-        XCTAssertNil(cache)
         XCTAssertTrue(error.contains("no-such-backend"), error)
-        if let cache { mc_destroy(cache) }
     }
 }

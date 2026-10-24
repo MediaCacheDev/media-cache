@@ -398,10 +398,8 @@ int mc_log_level_from_string(const char* name);
 
 // Lifecycle
 mc_cache_t mc_create(const mc_config_t* config);
+// Apple only: mc_create with a URLSession transport in place of config->http.
 mc_cache_t mc_create_with_urlsession(const mc_config_t* config);
-// Returns a heap-allocated shared_ptr<PlatformHttp>* wrapping URLSession.
-// Caller must cast to std::shared_ptr<mediacache::PlatformHttp>* and delete after use.
-void* mc_create_urlsession_http(void);
 void mc_destroy(mc_cache_t cache);
 
 // Get / Has

@@ -1776,19 +1776,9 @@ toNativeListener(MCEventHandler handler) {
 
 @end
 
-// MARK: - Custom eviction policy C API
+// MARK: - Eviction policy factory C API
 
 extern "C" {
-
-void* mc_create_custom_eviction_policy(void* raw_shared_ptr) {
-    if (!raw_shared_ptr) return nullptr;
-    auto* src = static_cast<std::shared_ptr<mediacache::IEvictionPolicy>*>(raw_shared_ptr);
-    return new std::shared_ptr<mediacache::IEvictionPolicy>(*src);
-}
-
-void mc_destroy_custom_eviction_policy(void* handle) {
-    delete static_cast<std::shared_ptr<mediacache::IEvictionPolicy>*>(handle);
-}
 
 void* mc_create_eviction_policy_from_factory(const char* type_name) {
     if (!type_name) return nullptr;

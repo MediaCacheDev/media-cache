@@ -14194,7 +14194,6 @@ mc_cache_t mc_create(const mc_config_t* config);
 // place of config->http. Every other field is read exactly as mc_create reads it.
 mc_cache_t mc_create_with_urlsession(const mc_config_t* config);
 void mc_destroy(mc_cache_t cache);
-void* mc_create_urlsession_http(void); // iOS: returns PlatformHttp* for JSI
 ```
 
 ### Get / Has
