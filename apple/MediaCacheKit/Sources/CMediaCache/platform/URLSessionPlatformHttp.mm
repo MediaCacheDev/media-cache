@@ -1,8 +1,5 @@
 #import <Foundation/Foundation.h>
-#include <mediacache/config_json.h>
-#include <mediacache/media_cache.h>
 #include <mediacache/platform_http.h>
-#include <mediacache/strategy_engine.h>
 #include <mediacache/mediacache.h>
 #include <mediacache/boundary.h>
 #include <algorithm>
@@ -294,26 +291,14 @@ std::shared_ptr<PlatformHttp> createURLSessionHttp(bool cookies) {
 extern "C"
 mc_cache_t mc_create_with_urlsession(const mc_config_t* c) {
     MC_CAPI_ENTER();
-    mediacache::MediaCacheConfig cfg;
-    if (c->base_path) cfg.basePath = c->base_path;
-    if (c->max_size_bytes > 0) cfg.maxSizeBytes = c->max_size_bytes;
-    if (c->strategy && *c->strategy) cfg.strategy = c->strategy;
-    if (c->strategy_config_json && *c->strategy_config_json) {
-        cfg.strategyConfig = mediacache::scalarConfigFromJson(c->strategy_config_json);
-    }
-    if (c->strategies_json && *c->strategies_json) {
-        cfg.strategies = mediacache::parseStrategyDescriptorsJson(c->strategies_json);
-    }
-    cfg.ttl = c->ttl;
-    if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
-    if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;
-    cfg.logLevel = c->log_level;
-    cfg.logCallback = c->log_callback;
-    cfg.logCallbackUserData = c->log_user_data;
-    if (c->name) cfg.name = c->name;
+    MC_CAPI_REQUIRE(c != nullptr, "mc_create_with_urlsession", "null-config", nullptr);
+    // Only the transport differs from mc_create, so everything else goes through
+    // it. A field-by-field copy here silently dropped whatever it did not list.
     // The C config has no cookie field, so this path takes the default the SDKs
     // take: the app's shared cookie storage, as URLSession would anyway.
-    cfg.http = mediacache::createURLSessionHttp(true);
-    return static_cast<mc_cache_t>(new mediacache::MediaCache(cfg));
+    std::shared_ptr<mediacache::PlatformHttp> http = mediacache::createURLSessionHttp(true);
+    mc_config_t withUrlSession = *c;
+    withUrlSession.http = &http;
+    return mc_create(&withUrlSession);
     MC_CAPI_EXIT("mc_create_with_urlsession", nullptr);
 }

@@ -582,6 +582,11 @@ TEST(Boundary, RejectedConfigSaysWhy) {
     EXPECT_NE(r.field(MC_LOG_FIELD_ERROR).find("not-a-real-adapter"), std::string::npos);
 }
 
+TEST(Boundary, NullConfigIsMisuseNotACrash) {
+    EXPECT_EQ(mc_create(nullptr), nullptr);
+    EXPECT_STREQ(mc_last_error_code(), MC_ERROR_CONFIG_ERROR);
+}
+
 TEST(Boundary, LastErrorIsClearedBySucceedingCalls) {
     mc_config_t bad{};
     bad.base_path = "";

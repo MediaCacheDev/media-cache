@@ -14190,8 +14190,9 @@ The C API (`mediacache.h`) is the universal interface used by all platform bindi
 
 ```c
 mc_cache_t mc_create(const mc_config_t* config);
-mc_cache_t mc_create_with_urlsession(const mc_config_t* config);  // iOS: bundles NSURLSession HTTP
-mc_cache_t mc_create_with_okhttp(const mc_config_t* config);      // Android: bundles OkHttp HTTP
+// Apple only: mc_create with a URLSession transport (shared cookie storage) in
+// place of config->http. Every other field is read exactly as mc_create reads it.
+mc_cache_t mc_create_with_urlsession(const mc_config_t* config);
 void mc_destroy(mc_cache_t cache);
 void* mc_create_urlsession_http(void); // iOS: returns PlatformHttp* for JSI
 ```

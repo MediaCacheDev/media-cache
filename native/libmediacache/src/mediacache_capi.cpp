@@ -530,6 +530,7 @@ void mc_video_member_config_init(mc_video_member_config_t* config) {
 
 mc_cache_t mc_create(const mc_config_t* config) {
     boundary::clearLastError();
+    MC_CAPI_REQUIRE(config != nullptr, "mc_create", "null-config", nullptr);
     MediaCacheConfig cfg;
     try {
         cfg = configFromC(config);
