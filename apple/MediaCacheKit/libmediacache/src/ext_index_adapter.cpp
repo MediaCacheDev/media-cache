@@ -1,5 +1,5 @@
 #include <mediacache/boundary.h>
-#include <mediacache/ext_adapters.h>
+#include <mediacache/ext_instances.h>
 #include <mediacache/extension.h>
 #include <mediacache/factory_registry.h>
 

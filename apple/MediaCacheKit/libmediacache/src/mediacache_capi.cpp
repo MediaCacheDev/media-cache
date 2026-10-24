@@ -12,7 +12,7 @@
 #include <mediacache/config_json.h>
 #include <mediacache/logging.h>
 #include <mediacache/boundary.h>
-#include <mediacache/ext_adapters.h>
+#include <mediacache/ext_instances.h>
 #include <nlohmann/json.hpp>
 #include <vector>
 #include <string>
@@ -326,6 +326,7 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     // the factory helpers further down.
     cfg.storageAdapter = ext::takeStorageAdapter(c->storage_adapter);
     cfg.indexAdapter = ext::takeIndexAdapter(c->index_adapter);
+    cfg.evictionPolicy = ext::takeEvictionPolicy(c->eviction_policy_instance);
     if (c->plugin_count > 0 && c->plugins) {
         for (int i = 0; i < c->plugin_count; ++i) {
             std::unique_ptr<std::shared_ptr<CachePlugin>> holder(
@@ -373,19 +374,32 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         cfg.connectivity = std::shared_ptr<ConnectivityObserver>(obs, [](ConnectivityObserver*){});
     }
 
-    {
-        EvictionPolicyType ptype;
-        switch (c->eviction_policy) {
-            case 0:  ptype = EvictionPolicyType::LRU; break;
-            case 1:  ptype = EvictionPolicyType::LFU; break;
-            case 2:  ptype = EvictionPolicyType::Decay; break;
-            default: ptype = EvictionPolicyType::Decay; break;
-        }
+    if (!cfg.evictionPolicy) {
         DecayConfig dc;
         if (c->decay_half_life_ms > 0) dc.decayHalfLifeMs = c->decay_half_life_ms;
         dc.sizeWeight = c->size_weight;
         dc.ageWeight = c->age_weight;
-        cfg.evictionPolicy = createEvictionPolicy(ptype, dc);
+        if (c->eviction_policy_type && *c->eviction_policy_type) {
+            const std::string type = c->eviction_policy_type;
+            ScalarConfig policyConfig;
+            if (c->eviction_policy_config_json) {
+                policyConfig = scalarConfigFromJson(c->eviction_policy_config_json);
+            }
+            if (type == "decay") addDecayDefaults(policyConfig, dc);
+            cfg.evictionPolicy = createEvictionPolicyFromFactory(type, policyConfig);
+            if (!cfg.evictionPolicy) {
+                throw std::invalid_argument("mediacache: unknown eviction policy type '" + type + "'");
+            }
+        } else {
+            EvictionPolicyType ptype;
+            switch (c->eviction_policy) {
+                case 0:  ptype = EvictionPolicyType::LRU; break;
+                case 1:  ptype = EvictionPolicyType::LFU; break;
+                case 2:  ptype = EvictionPolicyType::Decay; break;
+                default: ptype = EvictionPolicyType::Decay; break;
+            }
+            cfg.evictionPolicy = createEvictionPolicy(ptype, dc);
+        }
     }
 
     if (c->proactive_sweep_enabled) {

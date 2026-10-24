@@ -192,6 +192,15 @@ final class McConfig extends Struct {
   /// their slots and stay NULL: `mc_create` takes ownership of whatever is here.
   external Pointer<Void> storageAdapter;
   external Pointer<Void> indexAdapter;
+
+  /// Eviction policy by registered name (`'lru'`, `'lfu'`, `'decay'` or an
+  /// app-registered one); wins over [evictionPolicy]. NULL = use the enum.
+  external Pointer<Utf8> evictionPolicyType;
+  /// JSON object of scalar params for that policy's factory; NULL = none.
+  external Pointer<Utf8> evictionPolicyConfigJson;
+  /// One-off policy instance (`mc_eviction_policy_wrap`). Not used from Dart
+  /// yet; stays NULL because `mc_create` takes ownership of whatever is here.
+  external Pointer<Void> evictionPolicyInstance;
 }
 
 typedef McCreateNative = Pointer<Void> Function(Pointer<McConfig> config);

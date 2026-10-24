@@ -2015,17 +2015,7 @@ Java_dev_mediacache_NativeBridge_createEvictionPolicyFromFactory__Ljava_lang_Str
         JNIEnv* env, jobject, jstring jTypeName, jstring jConfigJson) {
     auto typeName = jstringToString(env, jTypeName);
     mediacache::ScalarConfig cfg;
-    if (jConfigJson) {
-        try {
-            auto j = json::parse(jstringToString(env, jConfigJson));
-            for (auto& [cacheKey, val] : j.items()) {
-                if (val.is_boolean()) cfg[cacheKey] = val.get<bool>();
-                else if (val.is_number_integer()) cfg[cacheKey] = val.get<int64_t>();
-                else if (val.is_number_float()) cfg[cacheKey] = val.get<double>();
-                else if (val.is_string()) cfg[cacheKey] = val.get<std::string>();
-            }
-        } catch (...) {}
-    }
+    if (jConfigJson) cfg = mediacache::scalarConfigFromJson(jstringToString(env, jConfigJson));
     auto sp = mediacache::createEvictionPolicyFromFactory(typeName, cfg);
     if (!sp) return 0;
     return reinterpret_cast<jlong>(new std::shared_ptr<mediacache::IEvictionPolicy>(std::move(sp)));

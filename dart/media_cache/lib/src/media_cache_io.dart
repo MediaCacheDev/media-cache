@@ -279,6 +279,25 @@ class MediaCache {
     configPtr.ref.indexAdapterType = indexAdapterTypePtr;
     configPtr.ref.indexAdapterConfigJson = indexAdapterConfigPtr;
 
+    // The policy goes by name, so a built-in and an app-registered policy take
+    // the same route; "decay" also reads the three decay fields.
+    final policy = config.evictionPolicy;
+    final policyType = switch (policy) {
+      EvictionPolicyWithConfig(:final type) => type,
+      EvictionPolicyType(:final value) => value,
+      _ => policy.toString(),
+    };
+    final policyParams =
+        policy is EvictionPolicyWithConfig ? policy.config : const <String, Object>{};
+    final evictionPolicyTypePtr = policyType.toNativeUtf8();
+    final evictionPolicyConfigPtr =
+        policyParams.isNotEmpty ? jsonEncode(policyParams).toNativeUtf8() : nullptr;
+    configPtr.ref.evictionPolicyType = evictionPolicyTypePtr;
+    configPtr.ref.evictionPolicyConfigJson = evictionPolicyConfigPtr;
+    configPtr.ref.decayHalfLifeMs = config.decayHalfLifeMs;
+    configPtr.ref.sizeWeight = config.sizeWeight;
+    configPtr.ref.ageWeight = config.ageWeight;
+
     // Index write cadence + cross-realm coherence (index-persistence §5) and
     // the storage-pressure group (storage-pressure design §2.1): one JSON doc
     // parsed by the shared C++ config parser.
@@ -315,6 +334,8 @@ class MediaCache {
     if (storageAdapterConfigPtr != nullptr) calloc.free(storageAdapterConfigPtr);
     if (indexAdapterTypePtr != nullptr) calloc.free(indexAdapterTypePtr);
     if (indexAdapterConfigPtr != nullptr) calloc.free(indexAdapterConfigPtr);
+    calloc.free(evictionPolicyTypePtr);
+    if (evictionPolicyConfigPtr != nullptr) calloc.free(evictionPolicyConfigPtr);
     if (indexTuningPtr != nullptr) calloc.free(indexTuningPtr);
     calloc.free(configPtr);
 

@@ -74,7 +74,10 @@ public:
      * cache's identity and obey its level. Silent until then, which is what a
      * standalone use of it (and most of the test suite) wants.
      */
-    void setLog(log::Logger log) { log_ = std::move(log); }
+    void setLog(log::Logger log) {
+        log_ = std::move(log);
+        if (config_.policy) config_.policy->attachLog(log_);
+    }
     EvictionManager(CacheIndex& index, RangeStore& store, EvictionConfig config = {});
     ~EvictionManager();
 

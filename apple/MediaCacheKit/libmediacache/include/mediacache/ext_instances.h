@@ -1,6 +1,7 @@
-#ifndef MEDIACACHE_EXT_ADAPTERS_H
-#define MEDIACACHE_EXT_ADAPTERS_H
+#ifndef MEDIACACHE_EXT_INSTANCES_H
+#define MEDIACACHE_EXT_INSTANCES_H
 
+#include "eviction_policy.h"
 #include "index_adapter.h"
 #include "mediacache_ext.h"
 #include "storage_adapter.h"
@@ -8,12 +9,13 @@
 #include <memory>
 
 /**
- * Storage and index adapters implemented in C (mediacache_ext.h).
+ * Extensions implemented in C (mediacache_ext.h), as the C++ objects the core
+ * holds.
  *
  * A C vtable is wrapped in a shim implementing the C++ interface, so the core
- * cannot tell it from a C++ adapter. Registered types go through the same
- * factory registries as C++ ones; these turn a one-off instance handle into
- * the adapter the cache will hold.
+ * cannot tell it from a C++ implementation. Registered types go through the
+ * same factory registries as C++ ones; these turn a one-off instance handle
+ * into the object the cache will hold.
  */
 namespace mediacache::ext {
 
@@ -21,7 +23,8 @@ namespace mediacache::ext {
     business. Null in, null out. */
 std::shared_ptr<IStorageAdapter> takeStorageAdapter(mc_storage_adapter_t handle);
 std::shared_ptr<IIndexAdapter> takeIndexAdapter(mc_index_adapter_t handle);
+std::shared_ptr<IEvictionPolicy> takeEvictionPolicy(mc_eviction_policy_t handle);
 
 }  // namespace mediacache::ext
 
-#endif  // MEDIACACHE_EXT_ADAPTERS_H
+#endif  // MEDIACACHE_EXT_INSTANCES_H

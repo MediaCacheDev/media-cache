@@ -31,6 +31,7 @@ struct mc_call {
     // so views handed out earlier stay valid as more are added.
     std::deque<std::string> inputs;
     std::deque<std::vector<mc_str_t>> arrays;
+    std::vector<std::shared_ptr<const void>> kept;
     std::vector<uint8_t> output;
 
     mc_call() { g_liveCalls.fetch_add(1, std::memory_order_relaxed); }
@@ -111,6 +112,8 @@ const mc_str_t* Call::input(std::vector<mc_str_t> values) {
     }
     return call_->arrays.emplace_back(std::move(values)).data();
 }
+
+void Call::keepAlive(std::shared_ptr<const void> value) { call_->kept.push_back(std::move(value)); }
 
 uint8_t* Call::output(uint8_t* dst, size_t len) {
     if (!policy_.defers) return dst;

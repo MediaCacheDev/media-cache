@@ -84,6 +84,18 @@ behind a deferring vtable, through the same conformance tests as the built-in
 filesystem adapters (`tests/test_ext_adapters.cpp`). The tester apps don't
 build it.
 
+## Eviction policies
+
+| Type name         | Semantics                                                                  | Config |
+|-------------------|----------------------------------------------------------------------------|--------|
+| `c-largest-first` | evicts the most cached bytes first, the least recently used on a tie; describes itself to a query-capable index as `cachedBytes` descending | _(none)_ |
+
+`c-largest-first` is the reference for eviction policies written in C. Like
+`c-memory` it registers when `mc_largest_first_example_register()` is called,
+and only the core `mediacache_tests` suite builds it: it runs wrapped, behind a
+deferring vtable and by name through the same eviction passes
+(`tests/test_ext_eviction_policy.cpp`).
+
 ## How each tester app picks these up
 
 | Tester                    | Build hook                                                                                                                       |

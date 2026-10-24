@@ -10,6 +10,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -132,6 +133,15 @@ public:
     const uint8_t* input(const uint8_t* data, size_t len);
     /** An array of string inputs, kept alive the same way. */
     const mc_str_t* input(std::vector<mc_str_t> values);
+    /** Any other input the host is handed a pointer into, kept until the call
+        is freed - which, for a deferring host, may be after a timeout. */
+    template <typename T>
+    const T* keep(std::vector<T> values) {
+        auto held = std::make_shared<std::vector<T>>(std::move(values));
+        const T* data = held->data();
+        keepAlive(std::move(held));
+        return data;
+    }
 
     /**
      * Where the host writes a result of up to `len` bytes. A synchronous host
@@ -158,6 +168,8 @@ public:
     [[noreturn]] void unexpected(int status) const;
 
 private:
+    void keepAlive(std::shared_ptr<const void> value);
+
     CallPolicy policy_;
     Site site_;
     mc_call_t* call_;

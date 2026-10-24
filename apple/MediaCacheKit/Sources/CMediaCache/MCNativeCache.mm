@@ -10,6 +10,7 @@
 #include <mediacache/retry_policy_json.h>
 #include <mediacache/negative_cache_json.h>
 #include <mediacache/config_json.h>
+#include <mediacache/ext_instances.h>
 #include <string_view>
 #include <mediacache/tee_buffer.h>
 #include "platform/URLSessionPlatformHttp.h"
@@ -843,9 +844,8 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
     }
 
     if (customEvictionPolicy) {
-        auto* sp = static_cast<std::shared_ptr<mediacache::IEvictionPolicy>*>(customEvictionPolicy);
-        cfg.evictionPolicy = *sp;
-        delete sp;
+        cfg.evictionPolicy = mediacache::ext::takeEvictionPolicy(
+            static_cast<mc_eviction_policy_t>(customEvictionPolicy));
     } else {
         mediacache::EvictionPolicyType ptype;
         switch (evictionPolicy) {
@@ -1776,56 +1776,12 @@ toNativeListener(MCEventHandler handler) {
 
 @end
 
-// MARK: - Eviction policy factory C API
+// MARK: - Cache plugin factory C API
 
 extern "C" {
 
-void* mc_create_eviction_policy_from_factory(const char* type_name) {
-    if (!type_name) return nullptr;
-    auto sp = mediacache::createEvictionPolicyFromFactory(type_name);
-    if (!sp) return nullptr;
-    return new std::shared_ptr<mediacache::IEvictionPolicy>(std::move(sp));
-}
-
-int mc_has_eviction_policy_factory(const char* type_name) {
-    if (!type_name) return 0;
-    return mediacache::hasEvictionPolicyFactory(type_name) ? 1 : 0;
-}
-
-void* mc_create_eviction_policy_from_factory_with_dict(
-    const char* type_name, const void* _Nullable config_dict) {
-    if (!type_name) return nullptr;
-    NSDictionary *config = (__bridge NSDictionary *)config_dict;
-    mediacache::ScalarConfig cfg;
-    if (config) {
-        for (NSString *key in config) {
-            id val = config[key];
-            if ([val isKindOfClass:[NSString class]]) {
-                cfg[key.UTF8String] = std::string([(NSString *)val UTF8String]);
-            } else if (val == (id)kCFBooleanTrue) {
-                cfg[key.UTF8String] = true;
-            } else if (val == (id)kCFBooleanFalse) {
-                cfg[key.UTF8String] = false;
-            } else if ([val isKindOfClass:[NSNumber class]]) {
-                NSNumber *num = (NSNumber *)val;
-                const char *objcType = num.objCType;
-                if (objcType[0] == 'f' || objcType[0] == 'd') {
-                    cfg[key.UTF8String] = num.doubleValue;
-                } else {
-                    cfg[key.UTF8String] = static_cast<int64_t>(num.longLongValue);
-                }
-            }
-        }
-    }
-    auto sp = mediacache::createEvictionPolicyFromFactory(type_name, cfg);
-    if (!sp) return nullptr;
-    return new std::shared_ptr<mediacache::IEvictionPolicy>(std::move(sp));
-}
-
-// ───────────────────────── Cache Plugin Factory ──────────────────────
-//
-// Mirrors the eviction-policy factory surface. Hybrid SDKs stay off the
-// bridge for every hook call - all transforms happen purely in C++.
+// Hybrid SDKs stay off the bridge for every hook call - all transforms happen
+// purely in C++.
 
 void* mc_create_cache_plugin_from_factory(const char* type_name) {
     if (!type_name) return nullptr;

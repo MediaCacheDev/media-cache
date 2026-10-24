@@ -135,17 +135,11 @@ void parseEviction(const json& j, MediaCacheConfig& out) {
         policyName = epIt->get<std::string>();
     }
 
-    if (policyName == "lru") {
-        out.evictionPolicy = createEvictionPolicy(EvictionPolicyType::LRU, dc);
-    } else if (policyName == "lfu") {
-        out.evictionPolicy = createEvictionPolicy(EvictionPolicyType::LFU, dc);
-    } else if (policyName == "decay") {
-        out.evictionPolicy = createEvictionPolicy(EvictionPolicyType::Decay, dc);
-    } else {
-        auto custom = createEvictionPolicyFromFactory(policyName, policyConfig);
-        out.evictionPolicy = custom ? custom
-                                    : createEvictionPolicy(EvictionPolicyType::Decay, dc);
-    }
+    if (policyName == "decay") addDecayDefaults(policyConfig, dc);
+    // Every name - built-in or registered - resolves through the registry, so
+    // an app that registers over "lru" gets its own policy here too.
+    auto policy = createEvictionPolicyFromFactory(policyName, policyConfig);
+    out.evictionPolicy = policy ? policy : createEvictionPolicy(EvictionPolicyType::Decay, dc);
 }
 
 // Every top-level key `parseMediaCacheConfigJson` reads. Adding a key to the

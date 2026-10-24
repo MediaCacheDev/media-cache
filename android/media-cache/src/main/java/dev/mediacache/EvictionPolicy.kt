@@ -3,35 +3,40 @@ package dev.mediacache
 /**
  * How the cache chooses which entries to evict.
  *
- * Eviction runs in the C++ core, so the choices are the built-ins
- * ([LRUEvictionPolicy], [LFUEvictionPolicy], [DecayEvictionPolicy]) or a C++
- * `IEvictionPolicy` named by [NativeCustomEvictionPolicy]. Sealed because a
- * Kotlin implementation would never be consulted.
+ * Eviction runs in the core, so the choices are the built-ins
+ * ([LRUEvictionPolicy], [LFUEvictionPolicy], [DecayEvictionPolicy]) or a
+ * native policy - C++ `IEvictionPolicy` or a C `mc_eviction_policy_vtable_t` -
+ * named by [NativeCustomEvictionPolicy]. Sealed because a Kotlin
+ * implementation would never be consulted.
  */
 sealed interface EvictionPolicy {
-    /** `"lru"`, `"lfu"`, `"decay"`, or a registered C++ factory name. */
+    /** `"lru"`, `"lfu"`, `"decay"`, or a registered policy name. */
     val type: String
 }
 
 /**
- * References a C++ `IEvictionPolicy` registered via the factory registry.
+ * References an eviction policy registered by name in native code.
  *
- * The app registers a factory in its C++ code (typically via a static initializer
- * or `JNI_OnLoad`):
+ * The app registers the policy in its C++ or C code (typically from a static
+ * initializer or `JNI_OnLoad`), either a C++ factory:
  *
  * ```cpp
  * __attribute__((constructor))
  * static void registerMyPolicy() {
- *     mc_register_eviction_policy_factory("fifo", createFIFOPolicy);
+ *     mediacache::registerEvictionPolicyFactory("fifo", createFIFOPolicy);
  * }
  * ```
  *
+ * or a C vtable with `mc_register_eviction_policy("fifo", &vtable, create, NULL, NULL)`.
  * Then pass `NativeCustomEvictionPolicy("fifo")` in `CacheConfig`.
- * Each time a `MediaCache` is constructed (including from background sweeps),
- * a fresh C++ instance is created via the factory - no stale pointers.
+ * The built-in names resolve here too. Registering over one (say `"lru"`)
+ * replaces it here, while [LRUEvictionPolicy] and the other typed built-ins
+ * keep meaning the built-in. Each time a `MediaCache` is
+ * constructed (including from background sweeps), a fresh instance is created
+ * through the registry - no stale pointers.
  */
 class NativeCustomEvictionPolicy(
-    /** Required. The C++ factory name registered via `registerEvictionPolicyFactory()`. */
+    /** Required. A registered policy name, or `"lru"`, `"lfu"` or `"decay"`. */
     override val type: String,
     /** Config values may be Long, Double, String, or Boolean. */
     val config: Map<String, Any> = emptyMap()
@@ -45,8 +50,9 @@ class NativeCustomEvictionPolicy(
 
     companion object {
         /**
-         * Returns `true` iff a C++ factory for [type] has been registered via
-         * `mediacache::registerEvictionPolicyFactory(...)`. Mirrors
+         * Returns `true` iff [type] names a policy: a built-in, a C++ factory
+         * registered with `mediacache::registerEvictionPolicyFactory(...)`, or
+         * a C vtable registered with `mc_register_eviction_policy(...)`. Mirrors
          * [NativeCustomCachePlugin.isRegistered] and lets apps (and e2e
          * tests) assert that the static constructor in their plugin .cpp
          * has actually fired before building a [CacheConfig] that depends

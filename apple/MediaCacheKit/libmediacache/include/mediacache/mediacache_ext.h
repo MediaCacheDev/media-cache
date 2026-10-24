@@ -357,6 +357,101 @@ mc_index_adapter_t mc_index_adapter_wrap(const mc_index_adapter_vtable_t* vtable
 /* For an instance that will not be passed to mc_create after all. */
 void mc_index_adapter_release(mc_index_adapter_t adapter);
 
+/* ── Eviction policies ───────────────────────────────────────────────────
+ *
+ * Which entries go first when a cache is over budget. The core keeps the
+ * budget, the pass, pins, in-flight downloads and plugin vetoes; the policy
+ * only ranks the candidates it is shown, and optionally keeps the
+ * per-entry bookkeeping its ranking needs.
+ *
+ * Built-in types "lru", "lfu" and "decay" are registrations like any other:
+ * selecting one by name, or registering over it, works as for a custom type.
+ */
+
+/* What a policy sees of an entry. Pinned entries and downloads in flight are
+ * never candidates. A candidate with a `parent_key` stands for one chunk of a
+ * chunk-evicted video, under a key the core made up: rank it like any other.
+ * Strings and arrays are valid for the method call (until completion, for a
+ * deferring vtable). */
+typedef struct {
+    mc_str_t key;
+    mc_str_t url;            /* empty for a chunk */
+    mc_str_t parent_key;     /* non-empty for a chunk */
+    const mc_str_t* tags;
+    size_t tag_count;
+    int64_t total_size;      /* -1 when unknown */
+    int64_t cached_bytes;
+    int64_t created_at;      /* epoch ms */
+    int64_t last_accessed_at;
+    int64_t expires_at;      /* 0 = no expiry */
+    int64_t access_count;
+    double score;            /* the decay score the bookkeeping maintains */
+    int pinned;
+    int complete;
+    int stale;
+} mc_policy_entry_t;
+
+/* The bookkeeping `on_access` may change, set to the entry's current values. */
+typedef struct {
+    double score;
+    int64_t access_count;
+    int64_t last_accessed_at;
+} mc_policy_access_t;
+
+typedef struct {
+    size_t struct_size;
+    uint32_t flags;
+    int64_t call_timeout_ms;
+    void (*destroy)(void* self);
+    void (*attach)(void* self, const mc_ext_host_t* host);
+
+    /* Required. */
+
+    /* Up to `count` keys in eviction order, first to go first, by
+     * mc_call_push_str. `entries` is an array of `entry_count` pointers - not
+     * structs, so the struct can grow without changing how a host walks it.
+     * Pushing none ends the pass with nothing evicted. */
+    void (*eviction_candidates)(void* self, const mc_policy_entry_t* const* entries,
+                                size_t entry_count, int count, mc_call_t* call);
+
+    /* Optional. */
+
+    /* Runs on every cache hit, with the index locked, so it must be quick and
+     * cannot defer: a deferring vtable must leave it NULL. NULL keeps the
+     * built-in bookkeeping (score decays and gains 1, access_count + 1,
+     * last_accessed_at = now). */
+    void (*on_access)(void* self, const mc_policy_entry_t* entry, mc_policy_access_t* access,
+                      int64_t now_ms);
+    /* The ranking as one sort key, so an index adapter with MC_INDEX_CAP_QUERY
+     * can rank in its backend instead: mc_call_set_bytes with
+     * {"orderBy": "...", "ascending": true, "params": {...}}, the fields of
+     * mc_index_query_t. MC_CALL_NOT_FOUND when the ranking cannot be put that
+     * way, which is also what NULL means. */
+    void (*query_descriptor)(void* self, mc_call_t* call);
+} mc_eviction_policy_vtable_t;
+
+int mc_register_eviction_policy(const char* type_name, const mc_eviction_policy_vtable_t* vtable,
+                                mc_ext_create_fn create, void* factory_data,
+                                mc_ext_release_fn release);
+/* 1 if a registration was removed, else 0. Removing an override of a
+ * built-in brings the built-in back. Caches already created keep theirs. */
+int mc_unregister_eviction_policy(const char* type_name);
+/* 1 if `type_name` is a built-in or registered policy, from C or C++. */
+int mc_has_eviction_policy_factory(const char* type_name);
+
+/* A policy instance for mc_config_t.eviction_policy_instance, which takes
+ * ownership. */
+typedef struct mc_eviction_policy* mc_eviction_policy_t;
+/* Wraps a vtable. NULL if it is rejected, in which case `self` is still the
+ * host's. */
+mc_eviction_policy_t mc_eviction_policy_wrap(const mc_eviction_policy_vtable_t* vtable, void* self);
+/* Builds the policy registered as `type_name` - a built-in, or a C or C++
+ * registration - from a JSON object of scalars (NULL for none). NULL when the
+ * name is unknown or the factory fails; mc_last_error says which. */
+mc_eviction_policy_t mc_eviction_policy_create(const char* type_name, const char* config_json);
+/* For an instance that will not be passed to mc_create after all. */
+void mc_eviction_policy_release(mc_eviction_policy_t policy);
+
 #ifdef __cplusplus
 }
 #endif

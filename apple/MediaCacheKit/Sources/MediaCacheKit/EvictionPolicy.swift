@@ -3,10 +3,11 @@ import CMediaCache
 
 /// How the cache chooses which entries to evict.
 ///
-/// Eviction runs in the C++ core, so the choices are the built-ins
+/// Eviction runs in the core, so the choices are the built-ins
 /// (``LRUEvictionPolicy``, ``LFUEvictionPolicy``, ``DecayEvictionPolicy``) or a
-/// C++ `IEvictionPolicy` named by ``NativeCustomEvictionPolicy``. The class is
-/// not `open`: a Swift subclass would never be consulted.
+/// native policy - C++ `IEvictionPolicy` or a C `mc_eviction_policy_vtable_t` -
+/// named by ``NativeCustomEvictionPolicy``. The class is not `open`: a Swift
+/// subclass would never be consulted.
 public class EvictionPolicy: @unchecked Sendable {
     /// The policy's type name - `"lru"`, `"lfu"`, `"decay"`, or a registered
     /// C++ factory name.
@@ -19,51 +20,57 @@ public class EvictionPolicy: @unchecked Sendable {
 
 // MARK: - Native Custom Policy
 
-/// References a C++ `IEvictionPolicy` registered via the factory registry.
+/// References an eviction policy registered by name in native code.
 ///
-/// The app registers a factory in its C++ code (typically via a static initializer):
+/// The app registers the policy in its C++ or C code (typically from a static
+/// initializer), either a C++ factory:
 ///
 /// ```cpp
 /// __attribute__((constructor))
 /// static void registerMyPolicy() {
-///     mc_register_eviction_policy_factory("fifo", createFIFOPolicy);
+///     mediacache::registerEvictionPolicyFactory("fifo", createFIFOPolicy);
 /// }
 /// ```
 ///
+/// or a C vtable with `mc_register_eviction_policy("fifo", &vtable, create, NULL, NULL)`.
 /// Then pass `NativeCustomEvictionPolicy(type: "fifo")` in `CacheConfig`.
 /// For policies that accept parameters, pass a config dictionary:
 ///
 ///     NativeCustomEvictionPolicy(type: "priority", config: ["threshold": 0.5, "maxAge": 86400000])
 ///
-/// Each time a `MediaCache` is constructed (including from background sweeps),
-/// a fresh C++ instance is created via the factory - no stale pointers.
+/// The built-in names resolve here too. Registering over one (say `"lru"`)
+/// replaces it here, while ``LRUEvictionPolicy`` and the other typed
+/// built-ins keep meaning the built-in. Each time a `MediaCache` is
+/// constructed (including from background sweeps), a fresh instance is created
+/// through the registry - no stale pointers.
 public final class NativeCustomEvictionPolicy: EvictionPolicy {
     /// Config values may be `Int64` / `Int`, `Double`, `String`, or `Bool`.
     public let config: [String: Any]
 
     /// - Parameters:
-    ///   - type: **Required.** The factory type name registered with
-    ///     `registerEvictionPolicyFactory()` in C++.
-    ///   - config: Key-value parameters forwarded to the C++ factory.
-    ///     Values can be Int, Double, String, or Bool.
+    ///   - type: **Required.** A registered policy name, or `"lru"`, `"lfu"`
+    ///     or `"decay"`.
+    ///   - config: Key-value parameters forwarded to the policy's factory as
+    ///     JSON. Values can be Int, Double, String, or Bool.
     public init(type: String, config: [String: Any] = [:]) {
         self.config = config
         super.init(type: type)
     }
 
-    /// Creates a fresh native handle by calling the registered factory.
-    /// Returns `nil` if no factory is registered for this type.
+    /// Creates a fresh native handle through the registry. `nil` when nothing
+    /// is registered as `type`, or `config` is not representable as JSON.
     internal func createNativeHandle() -> UnsafeMutableRawPointer? {
-        if config.isEmpty {
-            return mc_create_eviction_policy_from_factory(type)
-        }
-        let dict = config as NSDictionary
-        let ptr = Unmanaged.passUnretained(dict).toOpaque()
-        return mc_create_eviction_policy_from_factory_with_dict(type, ptr)
+        guard JSONSerialization.isValidJSONObject(config),
+              let data = try? JSONSerialization.data(withJSONObject: config),
+              let json = String(data: data, encoding: .utf8),
+              let handle = mc_eviction_policy_create(type, json)
+        else { return nil }
+        return UnsafeMutableRawPointer(handle)
     }
 
-    /// Returns `true` iff a C++ factory for `type` has been registered via
-    /// `mediacache::registerEvictionPolicyFactory(...)`. Mirrors
+    /// Returns `true` iff `type` names a policy: a built-in, a C++ factory
+    /// registered with `mediacache::registerEvictionPolicyFactory(...)`, or a
+    /// C vtable registered with `mc_register_eviction_policy(...)`. Mirrors
     /// ``NativeCustomCachePlugin/isRegistered(type:)`` and lets apps (and
     /// end-to-end tests) assert that the static constructor in their
     /// plugin .cpp has actually fired before they try to build a

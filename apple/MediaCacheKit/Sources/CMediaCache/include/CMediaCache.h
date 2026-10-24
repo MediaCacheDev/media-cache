@@ -9,6 +9,11 @@
 #import "MCPaths.h"
 #endif
 
+/* The extension surface - C storage/index adapters and eviction policies, and
+   the registry of every eviction policy name (mc_eviction_policy_create). It
+   is the portable header itself, so its layouts are the ones the core reads. */
+#include "mediacache/mediacache_ext.h"
+
 /*
  * The C declarations MediaCacheKit's Swift layer calls, plus the Apple-only
  * factory-handle wrappers it hands to MCNativeCache.
@@ -40,27 +45,10 @@ extern "C" {
 /* 1 if `type` is a built-in strategy or has a registered C++ factory, else 0. */
 int mc_is_known_strategy_type(const char* _Nullable type);
 
-/* Eviction policy factory registry - lets app code register a factory by type name
-   so background workers can recreate the custom policy after a process restart.
-
-   Preferred: use the C++ API directly from .cpp / .mm files:
-
-       #include <mediacache/eviction_policy.h>
-       mediacache::registerEvictionPolicyFactory("my_policy", createMyPolicy);
-
-   The C wrappers below are thin delegates for pure-C consumers. */
-void* _Nullable mc_create_eviction_policy_from_factory(const char* type_name);
-/** Create a policy from the factory registry with a typed config dictionary.
-    Pass an NSDictionary* (as opaque pointer) whose values are NSNumber or NSString.
-    NULL config is equivalent to an empty map. */
-void* _Nullable mc_create_eviction_policy_from_factory_with_dict(
-    const char* type_name, const void* _Nullable config_dict);
-int   mc_has_eviction_policy_factory(const char* type_name);
-
 /* ───────────────────────── Cache Plugins ─────────────────────────────
 
-   Same story as the eviction-policy factory registry above - hybrid SDKs
-   register plugins by NAME (string identifier + scalar config map) to
+   Hybrid SDKs register plugins by NAME (string identifier + scalar config
+   map) to
    keep data-heavy bytes off the language bridge. Users drop a C++ file
    into their native target that calls:
 

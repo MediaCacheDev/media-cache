@@ -1571,6 +1571,35 @@ final class MediaCacheEvictionTests: XCTestCase {
         XCTAssertGreaterThan(evicted, 0)
     }
 
+    // ─── A native policy by name ─────────────────────────────────
+
+    func testNativeCustomPolicyResolvesABuiltInNameWithConfig() async throws {
+        XCTAssertTrue(NativeCustomEvictionPolicy.isRegistered(type: "decay"))
+        let policy = NativeCustomEvictionPolicy(
+            type: "decay", config: ["decayHalfLifeMs": 60_000, "sizeWeight": 0.25])
+        let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0, evictionPolicy: policy)
+        let b = body(2000)
+        for i in 0..<5 { server.enqueue(b); _ = try await fetchOk(cache, "/named\(i).txt") }
+
+        XCTAssertGreaterThan(cache.runProactiveSweep(), 0)
+        XCTAssertLessThanOrEqual(cache.stats.totalSizeBytes, 4000)
+    }
+
+    func testAnUnregisteredNativePolicyIsReportedAndFallsBack() {
+        XCTAssertFalse(NativeCustomEvictionPolicy.isRegistered(type: "no-such-policy"))
+        let sink = RecordingLogger()
+        let cache = MediaCache(config: CacheConfig(
+            basePath: basePath,
+            logLevel: .warn,
+            logger: sink,
+            evictionPolicy: NativeCustomEvictionPolicy(type: "no-such-policy")
+        ))
+        defer { _ = cache }
+        let downgraded = sink.events(LogEvents.configOptionDowngraded)
+        XCTAssertEqual(downgraded.first?.context[LogFields.reason] as? String,
+                       "custom_policy_not_registered")
+    }
+
     // ─── Inline eviction keeps cache within maxSize ──────────────
 
     func testGetEvictsWhenOverBudget() async throws{

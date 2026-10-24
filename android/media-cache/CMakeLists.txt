@@ -20,6 +20,7 @@ set(LIBMEDIACACHE_SOURCES
     ${LIBMEDIACACHE_DIR}/src/extension.cpp
     ${LIBMEDIACACHE_DIR}/src/ext_storage_adapter.cpp
     ${LIBMEDIACACHE_DIR}/src/ext_index_adapter.cpp
+    ${LIBMEDIACACHE_DIR}/src/ext_eviction_policy.cpp
     ${LIBMEDIACACHE_DIR}/src/media_cache.cpp
     ${LIBMEDIACACHE_DIR}/src/strategy_engine.cpp
     ${LIBMEDIACACHE_DIR}/src/cache_index.cpp

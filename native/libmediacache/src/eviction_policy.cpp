@@ -167,8 +167,36 @@ std::shared_ptr<IEvictionPolicy> createEvictionPolicy(
 
 // ─── Custom policy factory registry ─────────────────────────
 
+DecayConfig decayConfigFrom(const ScalarConfig& config) {
+    DecayConfig decay;
+    const int64_t halfLife = configInt(config, "decayHalfLifeMs", 0);
+    if (halfLife > 0) decay.decayHalfLifeMs = halfLife;
+    decay.sizeWeight = configDouble(config, "sizeWeight", decay.sizeWeight);
+    decay.ageWeight = configDouble(config, "ageWeight", decay.ageWeight);
+    return decay;
+}
+
+void addDecayDefaults(ScalarConfig& config, const DecayConfig& decay) {
+    if (config.count("decayHalfLifeMs") == 0) config["decayHalfLifeMs"] = decay.decayHalfLifeMs;
+    if (config.count("sizeWeight") == 0) config["sizeWeight"] = decay.sizeWeight;
+    if (config.count("ageWeight") == 0) config["ageWeight"] = decay.ageWeight;
+}
+
 FactoryRegistry<IEvictionPolicy>& evictionPolicyFactories() {
-    static auto* registry = new FactoryRegistry<IEvictionPolicy>("eviction-policy");
+    using Factory = FactoryRegistry<IEvictionPolicy>::Factory;
+    static auto* registry = new FactoryRegistry<IEvictionPolicy>(
+        "eviction-policy",
+        {
+            {"lru", Factory([](const ScalarConfig&) -> std::shared_ptr<IEvictionPolicy> {
+                 return std::make_shared<LRUEvictionPolicy>();
+             })},
+            {"lfu", Factory([](const ScalarConfig&) -> std::shared_ptr<IEvictionPolicy> {
+                 return std::make_shared<LFUEvictionPolicy>();
+             })},
+            {"decay", Factory([](const ScalarConfig& config) -> std::shared_ptr<IEvictionPolicy> {
+                 return std::make_shared<DecayEvictionPolicy>(decayConfigFrom(config));
+             })},
+        });
     return *registry;
 }
 

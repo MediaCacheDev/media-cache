@@ -124,7 +124,8 @@ typedef struct {
     void* http;                   // shared_ptr<PlatformHttp>* or NULL
     const char* retry_config_json; // RetryPolicy JSON; NULL = engine defaults
     void* connectivity;           // ConnectivityObserver* or NULL
-    int eviction_policy;          // MC_EVICTION_* (0=LRU, 1=LFU, 2=Decay); default Decay
+    int eviction_policy;          // MC_EVICTION_* (0=LRU, 1=LFU, 2=Decay); default Decay.
+                                  // eviction_policy_type / _instance, below, win over it.
     int64_t decay_half_life_ms;   // 0 = use default (604800000 = 7 days)
     double size_weight;           // decay policy size weight (default 0.0)
     double age_weight;            // decay policy age weight (default 0.0)
@@ -280,6 +281,16 @@ typedef struct {
     // whether or not it succeeds. NULL = resolve by type name as above.
     mc_storage_adapter_t storage_adapter;
     mc_index_adapter_t index_adapter;
+    // An eviction policy by registered name: "lru", "lfu", "decay", or a C or
+    // C++ registration. Wins over `eviction_policy`; an unknown name fails
+    // mc_create with CONFIG_ERROR. NULL = use `eviction_policy`.
+    const char* eviction_policy_type;
+    // JSON object of scalars for that policy's factory. For "decay",
+    // decayHalfLifeMs / sizeWeight / ageWeight, defaulting to the fields above.
+    const char* eviction_policy_config_json;
+    // A policy instance (mc_eviction_policy_wrap / _create), which wins over
+    // both. mc_create takes ownership whether or not it succeeds.
+    mc_eviction_policy_t eviction_policy_instance;
 } mc_config_t;
 
 /*

@@ -7939,6 +7939,11 @@ config.decay_half_life_ms = 86400000; // 1 day
 config.size_weight = -0.01;
 config.age_weight = 0.0;
 
+// Or by name - a built-in or a registered policy - with its params as JSON.
+// The name wins over the enum; an unknown one fails mc_create.
+config.eviction_policy_type = "decay";
+config.eviction_policy_config_json = "{\"decayHalfLifeMs\": 86400000}";
+
 mc_cache_t cache = mc_create(&config);
 ```
 
@@ -8148,6 +8153,85 @@ project(app_native)
 add_library(app_native SHARED my_eviction_policy.cpp)
 target_link_libraries(app_native mediacache_jni)
 ```
+
+#### Writing a policy in C
+
+A policy can also be written against the C vtable in `mediacache_ext.h`, the
+route for a language with no C++ interop (Rust, Zig, Go via cgo, Dart FFI).
+The core wraps it in an `IEvictionPolicy`, so it is selected by name, called
+and contained exactly like the C++ one above. The
+[`"c-largest-first"` example](native/tester-plugins/eviction_policy_example.c)
+is a complete reference in plain C99.
+
+Only one method is required. It gets the candidates the core would hand a C++
+policy and pushes up to `count` keys, the first to go first:
+
+```c
+#include <mediacache/mediacache.h>
+
+static int oldest_first(const void* a, const void* b) {
+    const mc_policy_entry_t* x = *(const mc_policy_entry_t* const*)a;
+    const mc_policy_entry_t* y = *(const mc_policy_entry_t* const*)b;
+    return (x->created_at > y->created_at) - (x->created_at < y->created_at);
+}
+
+static void fifo_candidates(void* self, const mc_policy_entry_t* const* entries,
+                            size_t entry_count, int count, mc_call_t* call) {
+    const mc_policy_entry_t** sorted = malloc(entry_count * sizeof *sorted);
+    if (sorted == NULL) {
+        mc_call_fail(call, NULL, "out of memory");
+        return;
+    }
+    memcpy(sorted, entries, entry_count * sizeof *sorted);
+    qsort(sorted, entry_count, sizeof *sorted, oldest_first);
+    for (size_t i = 0; i < entry_count && i < (size_t)count; ++i) {
+        mc_call_push_str(call, sorted[i]->key);
+    }
+    free(sorted);
+    mc_call_complete(call, MC_CALL_OK);
+}
+
+static int fifo_create(void* factory_data, const char* config_json, void** out_self) {
+    *out_self = NULL;                      // stateless; config_json holds your params
+    return 0;
+}
+
+static const mc_eviction_policy_vtable_t kFifo = {
+    .struct_size = sizeof(mc_eviction_policy_vtable_t),
+    .eviction_candidates = fifo_candidates,
+};
+
+// Once at startup, before a cache that names it is created:
+mc_register_eviction_policy("fifo", &kFifo, fifo_create, NULL, NULL);
+```
+
+Swift and Kotlin then pass `NativeCustomEvictionPolicy(type: "fifo")`, and the
+hybrid bindings `evictionPolicy: "fifo"`, exactly as for a C++ factory. From C,
+set `config.eviction_policy_type = "fifo"`, or hand one cache its own instance
+with `config.eviction_policy_instance = mc_eviction_policy_wrap(&kFifo, self)`.
+
+Where it differs from C++:
+
+- **Bookkeeping.** `on_access` is optional. Left NULL, hits keep the LRU
+  bookkeeping (`score`, `access_count`, `last_accessed_at`). Set, it runs on
+  every hit with the index locked, so it only adjusts the `mc_policy_access_t`
+  it's given and returns: there is no call to complete, and a vtable that sets
+  `MC_EXT_DEFERS` can't have it.
+- **Pushdown.** The optional `query_descriptor` sets JSON bytes
+  `{"orderBy": ..., "ascending": ..., "params": {...}}` for a query-capable
+  index to rank by (see §"Tier-3 query pushdown"), or completes
+  `MC_CALL_NOT_FOUND` to always rank in memory, as leaving it NULL does.
+- **Failing.** `mc_call_fail` ends the eviction pass the way a throwing C++
+  policy does: `eviction.failed` with `policy-threw`, nothing evicted, and the
+  next pass tries again. So does pushing more than `count` keys, or anything
+  but keys.
+- **Built-ins are names too.** `"lru"`, `"lfu"` and `"decay"` are in the same
+  registry, so `mc_has_eviction_policy_factory("lru")` is 1. Registering over
+  one replaces it wherever a policy is picked by name: `eviction_policy_type`,
+  `mc_eviction_policy_create`, the JSON config and `NativeCustomEvictionPolicy`.
+  The typed `LRUEvictionPolicy()` and friends, and the hybrid bindings'
+  built-in strings, still mean the built-in. Unregistering brings the built-in
+  back.
 
 #### Cross-Platform Apps (React Native / Flutter / Ionic)
 
@@ -14518,6 +14602,7 @@ these reasons:
 | `unknown-flags` / `unknown-caps` | A bit this library doesn't know. |
 | `missing-method` | A required method is NULL; `message` names it. |
 | `incomplete-cap` | A declared capability tier is missing a method; `message` names it. |
+| `sync-only-method` | `MC_EXT_DEFERS` is set and a method that can't defer isn't NULL; `message` names it. |
 | `empty-type-name` / `null-create` | Registration only. |
 
 #### Host services
@@ -14548,6 +14633,9 @@ typedef void (*mc_ext_release_fn)(void* factory_data);
 // mc_config_t fields: a wrapped instance wins over the *_type name.
 mc_storage_adapter_t storage_adapter;
 mc_index_adapter_t index_adapter;
+// ...and for eviction, over eviction_policy_type, which wins over the
+// eviction_policy enum.
+mc_eviction_policy_t eviction_policy_instance;
 ```
 
 A registration is selected by type name from every binding, exactly like a C++
@@ -14647,6 +14735,80 @@ parses them. Results that don't fit their method are failures with
 | `replace_all` | Stores exactly these records, dropping any others. NULL or `MC_CALL_UNSUPPORTED` makes the core put each record and remove the rest itself. |
 | `iterate_chunks` | `mc_call_push_triple(parent, chunk_id, record)` for every chunk. |
 | `eviction_candidates` | Up to `count` keys in eviction order, by `mc_call_push_str`. Pushing none makes the core rank in memory. |
+
+#### Eviction policies
+
+```c
+typedef struct {
+    mc_str_t key;
+    mc_str_t url;            // empty for a chunk
+    mc_str_t parent_key;     // non-empty for a chunk
+    const mc_str_t* tags;
+    size_t tag_count;
+    int64_t total_size;      // -1 when unknown
+    int64_t cached_bytes;
+    int64_t created_at;      // epoch ms
+    int64_t last_accessed_at;
+    int64_t expires_at;      // 0 = no expiry
+    int64_t access_count;
+    double score;            // the decay score the bookkeeping maintains
+    int pinned;
+    int complete;
+    int stale;
+} mc_policy_entry_t;
+
+typedef struct {             // the bookkeeping on_access may change
+    double score;
+    int64_t access_count;
+    int64_t last_accessed_at;
+} mc_policy_access_t;
+
+typedef struct {
+    /* common header */
+    // Required.
+    void (*eviction_candidates)(void* self, const mc_policy_entry_t* const* entries,
+                                size_t entry_count, int count, mc_call_t* call);
+    // Optional.
+    void (*on_access)(void* self, const mc_policy_entry_t* entry, mc_policy_access_t* access,
+                      int64_t now_ms);
+    void (*query_descriptor)(void* self, mc_call_t* call);
+} mc_eviction_policy_vtable_t;
+
+int mc_register_eviction_policy(const char* type_name, const mc_eviction_policy_vtable_t* vtable,
+                                mc_ext_create_fn create, void* factory_data,
+                                mc_ext_release_fn release);
+int mc_unregister_eviction_policy(const char* type_name);
+int mc_has_eviction_policy_factory(const char* type_name);   // built-ins count
+mc_eviction_policy_t mc_eviction_policy_wrap(const mc_eviction_policy_vtable_t* vtable, void* self);
+// Any registered name - built-in, C or C++ - with a JSON object of scalars.
+mc_eviction_policy_t mc_eviction_policy_create(const char* type_name, const char* config_json);
+void mc_eviction_policy_release(mc_eviction_policy_t policy);
+
+// mc_config_t: by name, with the factory's params; "decay" also reads
+// decay_half_life_ms, size_weight and age_weight for keys the JSON lacks.
+const char* eviction_policy_type;
+const char* eviction_policy_config_json;
+```
+
+The core keeps the budget, the pass, pins, downloads in flight and plugin
+vetoes. The policy only ranks what it's shown, and optionally keeps the
+bookkeeping its ranking reads. The built-ins `"lru"`, `"lfu"` and `"decay"` are
+registrations like any other, so naming one through `eviction_policy_type` or
+`mc_eviction_policy_create`, or registering over it, works as for a custom
+type. Unregistering an override brings the built-in back. An unknown
+`eviction_policy_type` fails `mc_create` with `CONFIG_ERROR`.
+
+| Method | Answers |
+|---|---|
+| `eviction_candidates` | Up to `count` keys, first to go first, by `mc_call_push_str`. `entries` is an array of pointers, so the struct can grow. Pushing none ends the pass with nothing evicted. More than `count`, or anything but keys, is a failure. |
+| `on_access` | Runs on every hit with the index locked: adjust `access` and return. No call object, and a vtable with `MC_EXT_DEFERS` must leave it NULL (`sync-only-method`). NULL keeps the LRU bookkeeping. |
+| `query_descriptor` | `mc_call_set_bytes` with `{"orderBy": "<column>", "ascending": true, "params": {...}}` - the `mc_index_query_t` a query-capable index ranks by. `MC_CALL_NOT_FOUND`, or NULL, ranks in memory. Malformed JSON is a failure. |
+
+A candidate with a `parent_key` stands for one chunk of a chunk-evicted video,
+under a key the core made up: push it back like any other key. A failing
+method ends the pass the way a throwing C++ policy does, with
+`eviction.failed` and `policy-threw`. Nothing is evicted, and the next pass
+tries again.
 
 <!-- docs:/platforms -->
 

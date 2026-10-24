@@ -1,5 +1,6 @@
 #pragma once
 #include "cache_index.h"
+#include "logging.h"
 #include "scalar_config.h"
 #include <string>
 #include <vector>
@@ -33,6 +34,12 @@ public:
     virtual ~IEvictionPolicy() = default;
 
     virtual std::string type() const = 0;
+
+    /**
+     * Optionally receives the owning cache's logger, once the cache is built.
+     * Default no-op, as for the adapters' `attachLog`.
+     */
+    virtual void attachLog(const log::Logger&) {}
 
     /**
      * Called on every cache hit. Update score, accessCount,
@@ -144,9 +151,19 @@ using EvictionPolicyFactory = std::shared_ptr<IEvictionPolicy>(*)(
 void registerEvictionPolicyFactory(const std::string& typeName,
                                    EvictionPolicyFactory factory);
 
+/**
+ * The built-ins are registered too, as "lru", "lfu" and "decay" (which reads
+ * decayHalfLifeMs, sizeWeight and ageWeight), so every name resolves here and
+ * registering over a built-in replaces it. Null for an unknown name.
+ */
 std::shared_ptr<IEvictionPolicy> createEvictionPolicyFromFactory(
     const std::string& typeName,
     const ScalarConfig& config = {});
+
+/** The "decay" factory's reading of its config; absent keys keep the defaults. */
+DecayConfig decayConfigFrom(const ScalarConfig& config);
+/** Sets the "decay" keys `config` lacks from `decay`, leaving the rest. */
+void addDecayDefaults(ScalarConfig& config, const DecayConfig& decay);
 
 bool hasEvictionPolicyFactory(const std::string& typeName);
 
