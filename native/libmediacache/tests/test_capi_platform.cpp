@@ -1,8 +1,10 @@
 // The platform hooks a C host supplies: the connectivity handle a cache shares
-// with its host, and the free-space probe behind storage pressure.
+// with its host, the free-space probe behind storage pressure, and the URL
+// signer.
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -32,24 +34,30 @@ fs::path tmpDir(const std::string& tag) {
 }
 
 struct Recorder {
+    using Record = std::map<std::string, std::string>;  // string fields only
     std::mutex mutex;
-    std::vector<std::map<std::string, std::string>> offline;
+    std::vector<std::pair<std::string, Record>> records;
 
     static void callback(int, const char* event, const mc_log_field_t* fields, int count, void* data) {
-        if (std::strcmp(event, MC_LOG_EVENT_DOWNLOAD_OFFLINE) != 0) return;
-        std::map<std::string, std::string> r;
+        Record r;
         for (int i = 0; i < count; ++i) {
             if (fields[i].type == MC_FIELD_STR) r[fields[i].key] = fields[i].s;
         }
         auto* self = static_cast<Recorder*>(data);
         std::lock_guard<std::mutex> lock(self->mutex);
-        self->offline.push_back(std::move(r));
+        self->records.emplace_back(event, std::move(r));
     }
 
-    size_t offlineCount() {
+    std::vector<Record> named(const char* event) {
         std::lock_guard<std::mutex> lock(mutex);
-        return offline.size();
+        std::vector<Record> out;
+        for (const auto& [name, r] : records) {
+            if (name == event) out.push_back(r);
+        }
+        return out;
     }
+
+    size_t offlineCount() { return named(MC_LOG_EVENT_DOWNLOAD_OFFLINE).size(); }
 };
 
 class CapiPlatform : public ::testing::Test {
@@ -207,4 +215,169 @@ TEST_F(CapiPlatform, AProviderDecidesWhetherTheDeviceIsUnderPressure) {
 TEST(CapiFreeBytes, ANullCacheIsRefused) {
     mc_set_device_free_bytes_provider(nullptr, &answer, nullptr);
     EXPECT_STREQ(mc_last_error_code(), MC_ERROR_CONFIG_ERROR);
+}
+
+// ─── The URL signer ─────────────────────────────────────────────────────
+
+namespace {
+
+const std::string kPlain = "https://cdn.example.com/private/clip.bin";
+
+struct Signer {
+    std::string url;          // what to answer; empty = NOT_FOUND
+    const char* failWith = nullptr;
+    bool defer = false;       // answer from another thread, 20 ms later
+    bool never = false;       // keep the call and answer only when told
+    std::atomic<int> calls{0};
+    std::mutex mutex;
+    std::vector<mc_call_t*> held;
+    std::vector<std::thread> threads;
+
+    ~Signer() {
+        for (auto& t : threads) t.join();
+    }
+
+    static void answer(Signer* self, mc_call_t* call) {
+        if (self->failWith != nullptr) {
+            mc_call_fail(call, self->failWith, "the token service said no");
+            return;
+        }
+        if (self->url.empty()) {
+            mc_call_complete(call, MC_CALL_NOT_FOUND);
+            return;
+        }
+        mc_call_set_bytes(call, self->url.data(), self->url.size());
+        mc_call_complete(call, MC_CALL_OK);
+    }
+
+    static void sign(void* ctx, mc_str_t, mc_call_t* call) {
+        auto* self = static_cast<Signer*>(ctx);
+        self->calls++;
+        std::lock_guard<std::mutex> lock(self->mutex);
+        if (self->never) {
+            self->held.push_back(call);
+        } else if (self->defer) {
+            self->threads.emplace_back([self, call] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                answer(self, call);
+            });
+        } else {
+            answer(self, call);
+        }
+    }
+
+    void answerHeld() {
+        std::lock_guard<std::mutex> lock(mutex);
+        for (mc_call_t* call : held) answer(this, call);
+        held.clear();
+    }
+};
+
+}  // namespace
+
+TEST_F(CapiPlatform, ALongSignedUrlIsFetchedWhole) {
+    Signer signer;
+    signer.url = kPlain + "?sig=" + std::string(6000, 'a');
+    serve(signer.url, 100);
+    config_.sign_url = &Signer::sign;
+    config_.sign_url_ctx = &signer;
+    mc_cache_t cache = mc_create(&config_);
+    ASSERT_NE(cache, nullptr) << mc_last_error();
+
+    mc_get_result_t r = mc_get(cache, kPlain.c_str(), nullptr);
+    EXPECT_EQ(r.error, nullptr) << r.error;
+    EXPECT_EQ(http_->getRequestCount(signer.url), 1) << "past the old 4096-byte buffer";
+    EXPECT_EQ(http_->getRequestCount(kPlain), 0);
+    mc_destroy(cache);
+}
+
+TEST_F(CapiPlatform, ASignerMayAnswerLaterFromAnotherThread) {
+    Signer signer;
+    signer.url = kPlain + "?sig=later";
+    signer.defer = true;
+    serve(signer.url, 100);
+    config_.sign_url = &Signer::sign;
+    config_.sign_url_ctx = &signer;
+    mc_cache_t cache = mc_create(&config_);
+
+    mc_get_result_t r = mc_get(cache, kPlain.c_str(), nullptr);
+    EXPECT_EQ(r.error, nullptr) << r.error;
+    EXPECT_EQ(http_->getRequestCount(signer.url), 1);
+    mc_destroy(cache);
+}
+
+TEST_F(CapiPlatform, NotFoundFetchesThePlainUrl) {
+    Signer signer;
+    serve(kPlain, 100);
+    config_.sign_url = &Signer::sign;
+    config_.sign_url_ctx = &signer;
+    mc_cache_t cache = mc_create(&config_);
+
+    mc_get_result_t r = mc_get(cache, kPlain.c_str(), nullptr);
+    EXPECT_EQ(r.error, nullptr) << r.error;
+    EXPECT_EQ(signer.calls.load(), 1);
+    EXPECT_EQ(http_->getRequestCount(kPlain), 1);
+    mc_destroy(cache);
+}
+
+TEST_F(CapiPlatform, AFailedSignerFailsTheFetch) {
+    Signer signer;
+    signer.failWith = MC_ERROR_PLATFORM_ERROR;
+    serve(kPlain, 100);
+    config_.sign_url = &Signer::sign;
+    config_.sign_url_ctx = &signer;
+    mc_cache_t cache = mc_create(&config_);
+
+    mc_get_result_t r = mc_get(cache, kPlain.c_str(), nullptr);
+    ASSERT_NE(r.error, nullptr);
+    EXPECT_NE(std::string(r.error).find("the token service said no"), std::string::npos) << r.error;
+    EXPECT_EQ(http_->getRequestCount(kPlain), 0) << "an unsigned fetch would only be refused";
+    auto failed = log_.named(MC_LOG_EVENT_SIGNED_URL_RESOLVE_FAILED);
+    ASSERT_FALSE(failed.empty());
+    EXPECT_EQ(failed.front()[MC_LOG_FIELD_ERROR_CODE], MC_ERROR_PLATFORM_ERROR);
+    mc_destroy(cache);
+}
+
+TEST_F(CapiPlatform, ASignerThatNeverAnswersTimesOutAtTheConnectTimeout) {
+    Signer signer;
+    signer.never = true;
+    serve(kPlain, 100);
+    config_.sign_url = &Signer::sign;
+    config_.sign_url_ctx = &signer;
+    config_.connect_timeout_ms = 100;
+    mc_cache_t cache = mc_create(&config_);
+
+    const auto startedAt = std::chrono::steady_clock::now();
+    mc_get_result_t r = mc_get(cache, kPlain.c_str(), nullptr);
+    const auto took = std::chrono::steady_clock::now() - startedAt;
+    EXPECT_NE(r.error, nullptr);
+    EXPECT_LT(took, std::chrono::seconds(5));
+    auto failed = log_.named(MC_LOG_EVENT_SIGNED_URL_RESOLVE_FAILED);
+    ASSERT_FALSE(failed.empty());
+    EXPECT_EQ(failed.front()[MC_LOG_FIELD_ERROR_CODE], MC_ERROR_EXTENSION_TIMEOUT);
+
+    signer.answerHeld();  // a late answer lands on a call nobody waits for
+    mc_destroy(cache);
+}
+
+TEST_F(CapiPlatform, ARequestSignerReplacesTheCacheOne) {
+    Signer cacheSigner;
+    cacheSigner.url = kPlain + "?sig=cache";
+    Signer requestSigner;
+    requestSigner.url = kPlain + "?sig=request";
+    serve(cacheSigner.url, 100);
+    serve(requestSigner.url, 100);
+    config_.sign_url = &Signer::sign;
+    config_.sign_url_ctx = &cacheSigner;
+    mc_cache_t cache = mc_create(&config_);
+    mc_get_options_t options;
+    mc_get_options_init(&options);
+    options.sign_url = &Signer::sign;
+    options.sign_url_ctx = &requestSigner;
+
+    mc_get_result_t r = mc_get(cache, kPlain.c_str(), &options);
+    EXPECT_EQ(r.error, nullptr) << r.error;
+    EXPECT_EQ(http_->getRequestCount(requestSigner.url), 1);
+    EXPECT_EQ(cacheSigner.calls.load(), 0);
+    mc_destroy(cache);
 }

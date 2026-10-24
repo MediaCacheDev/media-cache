@@ -151,7 +151,9 @@ The callback's *shape* is the only thing that changes: Kotlin's resolver is a
 synchronous SAM invoked on the thread driving the fetch, so block in it rather
 than launching a coroutine; Swift's is `async throws`; Dart's returns a
 `Future`; on React Native and Capacitor the resolver never leaves JavaScript,
-and the bridge calls it before crossing into the native cache.
+and the bridge calls it before crossing into the native cache. From C it is
+`mc_config_t.sign_url`, which may answer later from any thread - see
+[Signed URLs](/reference/c-api-reference#signed-urls) in the C API reference.
 
 With a cache-level resolver active, passing a URL *and* a `cacheKey` in the
 same call is contradictory - the resolver owns URL minting, so the passed URL

@@ -260,7 +260,7 @@ reach a sink unless `redactUrls` is off.
 | `port` | int | TCP port a local server is listening on. |
 | `plugin` | string | Plugin name. |
 | `fallbackKey` | string | Cache key a plugin served in place of the one requested. |
-| `extensionKind` | string | Which extension point a host-supplied implementation fills: storage-adapter, index-adapter, eviction-policy, cache-plugin or cache-strategy. |
+| `extensionKind` | string | Which extension point a host-supplied implementation fills: storage-adapter, index-adapter, eviction-policy, cache-plugin, cache-strategy or url-signer. |
 | `typeName` | string | Type name an extension is registered and selected under. |
 | `hook` | string | Plugin hook name. |
 | `method` | string | API or bridge method name, e.g. "get" or "prefetch". |

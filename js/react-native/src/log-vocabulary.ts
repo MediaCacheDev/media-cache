@@ -587,7 +587,7 @@ export interface LogContextFields {
   plugin?: string;
   /** Cache key a plugin served in place of the one requested. */
   fallbackKey?: string;
-  /** Which extension point a host-supplied implementation fills: storage-adapter, index-adapter, eviction-policy, cache-plugin or cache-strategy. */
+  /** Which extension point a host-supplied implementation fills: storage-adapter, index-adapter, eviction-policy, cache-plugin, cache-strategy or url-signer. */
   extensionKind?: string;
   /** Type name an extension is registered and selected under. */
   typeName?: string;

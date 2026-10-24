@@ -4746,7 +4746,9 @@ The callback's *shape* is the only thing that changes: Kotlin's resolver is a
 synchronous SAM invoked on the thread driving the fetch, so block in it rather
 than launching a coroutine; Swift's is `async throws`; Dart's returns a
 `Future`; on React Native and Capacitor the resolver never leaves JavaScript,
-and the bridge calls it before crossing into the native cache.
+and the bridge calls it before crossing into the native cache. From C it is
+`mc_config_t.sign_url`, which may answer later from any thread - see
+[Signed URLs](#signed-urls) in the C API reference.
 
 With a cache-level resolver active, passing a URL *and* a `cacheKey` in the
 same call is contradictory - the resolver owns URL minting, so the passed URL
@@ -14496,6 +14498,45 @@ int mc_has(mc_cache_t cache, const char* cache_key);
 ```
 
 `mc_get_result_t.from_fallback` is 1 when the get failed and a plugin's `handler_did_error` answered it with another stored entry (see [Answering a failed get with a placeholder](#answering-a-failed-get-with-a-placeholder)). `cache_key` is then that entry's and `error` is NULL.
+
+### Signed URLs
+
+```c
+typedef void (*mc_sign_url_fn)(void* ctx, mc_str_t cache_key, mc_call_t* call);
+
+// On mc_config_t (every get), mc_get_options_t (one get, wins over the config's)
+// and mc_video_member_config_t (member fetches, called with the member URL):
+mc_sign_url_fn sign_url;   // NULL = inherit / fetch plain URLs
+void* sign_url_ctx;
+```
+
+The signer answers on `call` with the `mc_call_*` functions from
+[Extensions](#extensions-mediacache_exth):
+
+```c
+static void sign(void* ctx, mc_str_t cache_key, mc_call_t* call) {
+    char* url = my_backend_sign(ctx, cache_key.ptr, cache_key.len);   // any length
+    if (url == NULL) {
+        mc_call_complete(call, MC_CALL_NOT_FOUND);          // fetch the plain URL
+        return;
+    }
+    mc_call_set_bytes(call, url, strlen(url));
+    mc_call_set_int(call, expires_at_ms);                   // optional; else read from the URL
+    mc_call_complete(call, MC_CALL_OK);
+    free(url);
+}
+```
+
+`mc_call_fail(call, code, message)` fails the fetch rather than sending it
+unsigned. The signer is called on a worker thread and may keep `call` and
+answer later from any thread, which is how a host whose signing is
+asynchronous (Dart, JavaScript, a network round trip) answers without
+blocking. A late answer is bounded by the connect timeout of the struct the
+signer is set on - 15 s by default; after that the fetch fails and the
+eventual answer is ignored. Either way `signed_url.resolve_failed` is logged
+with the error code (`EXTENSION_TIMEOUT` for the late answer). Signatures
+are stored and reused until they expire, as described in
+[How resolution works](#how-resolution-works).
 
 ### Streaming
 

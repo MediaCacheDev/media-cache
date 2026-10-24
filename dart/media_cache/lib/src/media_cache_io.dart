@@ -881,8 +881,8 @@ class MediaCache {
         optsPtr.ref.headerCount = 0;
       }
 
-      optsPtr.ref.resolveSignedUrl = nullptr;
-      optsPtr.ref.resolveSignedUrlCtx = nullptr;
+      optsPtr.ref.signUrl = nullptr;
+      optsPtr.ref.signUrlCtx = nullptr;
       optsPtr.ref.pinned = opts.pinned ? 1 : 0;
       optsPtr.ref.includeQueryString = opts.includeQueryString == null
           ? -1
@@ -1121,8 +1121,8 @@ class MediaCache {
         optsPtr.ref.headerCount = 0;
       }
 
-      optsPtr.ref.resolveSignedUrl = nullptr;
-      optsPtr.ref.resolveSignedUrlCtx = nullptr;
+      optsPtr.ref.signUrl = nullptr;
+      optsPtr.ref.signUrlCtx = nullptr;
 
       if (opts.retry != null) {
         retryJsonPtr = jsonEncode(opts.retry!.toJson()).toNativeUtf8();
@@ -1277,8 +1277,8 @@ class MediaCache {
         optsPtr.ref.headerCount = 0;
       }
 
-      optsPtr.ref.resolveSignedUrl = nullptr;
-      optsPtr.ref.resolveSignedUrlCtx = nullptr;
+      optsPtr.ref.signUrl = nullptr;
+      optsPtr.ref.signUrlCtx = nullptr;
 
       if (opts.retry != null) {
         retryJsonPtr = jsonEncode(opts.retry!.toJson()).toNativeUtf8();
@@ -2144,8 +2144,8 @@ class MediaCache {
         optsPtr.ref.headerCount = 0;
       }
 
-      optsPtr.ref.resolveSignedUrl = nullptr;
-      optsPtr.ref.resolveSignedUrlCtx = nullptr;
+      optsPtr.ref.signUrl = nullptr;
+      optsPtr.ref.signUrlCtx = nullptr;
       optsPtr.ref.pinned = opts.pinned ? 1 : 0;
       optsPtr.ref.includeQueryString = opts.includeQueryString == null
           ? -1
@@ -2354,8 +2354,8 @@ class MediaCache {
       cfgPtr.ref.chunkSizeBytes = config.chunkSizeBytes;
       formatPtr = config.format == null ? nullptr : config.format!.toNativeUtf8();
       cfgPtr.ref.format = formatPtr;
-      cfgPtr.ref.resolveSignedUrl = nullptr; // inherit cache-level resolver
-      cfgPtr.ref.resolveSignedUrlCtx = nullptr;
+      cfgPtr.ref.signUrl = nullptr; // inherit the cache-level signer
+      cfgPtr.ref.signUrlCtx = nullptr;
       // Parent-entry request defaults. `null` is the only absent value, and it
       // is the only one that becomes the `-1` sentinel: a `> 0` test also sent
       // `0` there, which reads as "no TTL set, use server headers" rather than

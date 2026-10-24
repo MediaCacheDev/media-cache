@@ -33,15 +33,13 @@ protected:
         fs::remove_all(testDir_);
     }
 
-    mc_cache_t makeCache(
-        int64_t (*resolver)(const char*, char*, int, void*) = nullptr,
-        void* resolver_ctx = nullptr) {
+    mc_cache_t makeCache(mc_sign_url_fn signer = nullptr, void* signer_ctx = nullptr) {
         mc_config_t cfg;
         mc_config_init(&cfg);
         std::string base = testDir_.string();
         cfg.base_path = base.c_str();
-        cfg.resolve_signed_url = resolver;
-        cfg.resolve_signed_url_ctx = resolver_ctx;
+        cfg.sign_url = signer;
+        cfg.sign_url_ctx = signer_ctx;
         return mc_create(&cfg);
     }
 
@@ -69,14 +67,14 @@ static int64_t nowMs() {
                std::chrono::system_clock::now().time_since_epoch())
         .count();
 }
-static int64_t countingResolver(const char* cacheKey, char* out, int out_size,
-                                void* ctx) {
+static void countingResolver(void* ctx, mc_str_t cacheKey, mc_call_t* call) {
     auto* st = static_cast<ResolverState*>(ctx);
     st->calls++;
-    std::string signed_ = std::string("signed://") + cacheKey +
+    std::string signed_ = "signed://" + std::string(cacheKey.ptr, cacheKey.len) +
                           "?n=" + std::to_string(st->calls);
-    std::snprintf(out, static_cast<size_t>(out_size), "%s", signed_.c_str());
-    return nowMs() + 600000;  // 10 min ahead → reused until force-refresh
+    mc_call_set_bytes(call, signed_.data(), signed_.size());
+    mc_call_set_int(call, nowMs() + 600000);  // 10 min ahead → reused until force-refresh
+    mc_call_complete(call, MC_CALL_OK);
 }
 
 TEST_F(VideoMemberCapiTest, CreateDestroyAndParentKey) {
@@ -213,8 +211,8 @@ TEST_F(VideoMemberCapiTest, FetchThroughCacheOnlyMissReturnsNegative) {
 TEST_F(VideoMemberCapiTest, SignUrlResolvesReusesAndForceRefreshes) {
     ResolverState st;
     auto cfg = baseConfig();
-    cfg.resolve_signed_url = countingResolver;
-    cfg.resolve_signed_url_ctx = &st;
+    cfg.sign_url = countingResolver;
+    cfg.sign_url_ctx = &st;
     mc_video_member_t vms = mc_video_member_create(cache_, &cfg);
     mc_video_member_note(vms, "https://cdn/v.m3u8", 1);
 
@@ -264,7 +262,7 @@ TEST_F(VideoMemberCapiTest, InheritsCacheLevelResolver) {
     cache_ = makeCache(countingResolver, &st);
     ASSERT_NE(cache_, nullptr);
 
-    auto cfg = baseConfig();  // resolve_signed_url == NULL → inherit
+    auto cfg = baseConfig();  // sign_url == NULL → inherit
     mc_video_member_t vms = mc_video_member_create(cache_, &cfg);
     mc_video_member_note(vms, "https://cdn/v.m3u8", 1);
 

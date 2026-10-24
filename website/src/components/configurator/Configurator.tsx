@@ -5247,11 +5247,11 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     if (perReqResolver) {
       lines.push(
         `// Per-request signed-URL resolver - wins over the config-level one:`,
-        `opts.resolve_signed_url = my_signed_url_resolver; // int64_t (*)(const char* cache_key, char* url_out, int size, void* ctx)`,
-        `opts.resolve_signed_url_ctx = my_api_ctx;`,
+        `opts.sign_url = my_url_signer; // void (*)(void* ctx, mc_str_t cache_key, mc_call_t* call)`,
+        `opts.sign_url_ctx = my_api_ctx;`,
       );
     } else if (verbose) {
-      lines.push(`opts.resolve_signed_url = NULL; // default - inherits the config-level resolver (if any)`);
+      lines.push(`opts.sign_url = NULL; // default - inherits the config-level signer (if any)`);
     }
     if (v.credentials) lines.push(`opts.credentials = ${JSON.stringify(v.credentials)}; // "include" | "omit" | "same-origin"`);
     else if (verbose) lines.push(`opts.credentials = NULL; // default - unset`);
@@ -6194,19 +6194,22 @@ player.play()`,
   if (cacheResolverOn(ctx)) {
     cppExtras.push(
       `// Signed URLs: mc_get(cache, cache_key, ...) takes a STABLE CACHE KEY - the`,
-      `// resolver writes a short-lived URL into url_out and returns its expiry`,
-      `// (epoch ms, 0 = auto-parse from the URL). Re-resolved on expiry / 403.`,
-      `config.resolve_signed_url = [](const char* cache_key, char* url_out, int url_out_size, void* ctx) -> int64_t {`,
+      `// signer answers with a short-lived URL and, optionally, its expiry (epoch`,
+      `// ms; unset = parsed from the URL). Re-signed on expiry / 403. It may answer`,
+      `// later, from any thread, within the connect timeout.`,
+      `config.sign_url = [](void* ctx, mc_str_t cache_key, mc_call_t* call) {`,
       `    // Ask your backend for a signed URL for this key.`,
-      `    snprintf(url_out, url_out_size, "https://cdn.example.com/%s?X-Amz-Signature=...", cache_key);`,
-      `    return 0;`,
+      `    std::string url = "https://cdn.example.com/" + std::string(cache_key.ptr, cache_key.len) +`,
+      `                      "?X-Amz-Signature=...";`,
+      `    mc_call_set_bytes(call, url.data(), url.size());`,
+      `    mc_call_complete(call, MC_CALL_OK);`,
       `};`,
-      `config.resolve_signed_url_ctx = nullptr;`,
+      `config.sign_url_ctx = nullptr;`,
     );
   } else if (opts.verbose) {
     cppExtras.push(
-      `config.resolve_signed_url = NULL; // default off - signed-URL resolver callback for content behind signed URLs`,
-      `config.resolve_signed_url_ctx = NULL;`,
+      `config.sign_url = NULL; // default off - signs fetch URLs for content behind signed URLs`,
+      `config.sign_url_ctx = NULL;`,
     );
   }
   cppExtras.push(...buildIndexTuningEntry(ctx, "cpp", 0, opts));
@@ -6275,7 +6278,7 @@ mc_get_options_t opts;
 mc_get_options_init(&opts); // same reason - opts.ttl = MC_TTL_UNSET, not 0
 // opts.strategy = NULL: the entry's stored strategy, else the cache's
 
-mc_get_result_t result = mc_get(cache, ${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}" /* stable cache key - resolve_signed_url mints the URL */` : `"https://cdn.example.com/image.jpg"`}, &opts);
+mc_get_result_t result = mc_get(cache, ${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}" /* stable cache key - sign_url mints the URL */` : `"https://cdn.example.com/image.jpg"`}, &opts);
 printf("URI: %s, from cache: %d\\n", result.uri, result.from_cache);
 
 // Video, stream-while-cache - the session fills the cache while your
@@ -9752,7 +9755,7 @@ export function ConfiguratorPage() {
       // Per-item options live in the Per-Item panel.
       if (fieldId.startsWith("perItem")) {
         const map: Record<string, string> = {
-          perItemUrlSource: "(resolveSignedUrl|resolve_signed_url|cacheKey|cache_key)",
+          perItemUrlSource: "(resolveSignedUrl|sign_url|cacheKey|cache_key)",
           perItemStrategy: "(strategy[: =])",
           perItemNaming: "(naming[: =])",
           perItemPriority: "(priority[: =])",
@@ -9808,7 +9811,7 @@ export function ConfiguratorPage() {
       }
       // Everything else lives in the Initialize block.
       const initPatterns: Record<string, string> = {
-        urlSource: "(resolveSignedUrl|resolve_signed_url)",
+        urlSource: "(resolveSignedUrl|sign_url)",
         layout: "^\\s*layout[: =]",
         defaultNaming: "(^\\s*naming[: =]|config\\.naming)",
         eviction: "(EvictionPolicy|eviction_policy|MC_EVICTION_)",

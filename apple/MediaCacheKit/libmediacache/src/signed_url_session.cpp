@@ -1,5 +1,6 @@
 #include <mediacache/signed_url_session.h>
 #include <cstdint>
+#include <mediacache/extension.h>
 #include <mediacache/signed_url.h>
 
 #include <chrono>
@@ -28,10 +29,25 @@ ResolvedSignedUrl SignedUrlSession::resolve(const std::string& id,
     // critical path, so its cost belongs in the record - a slow one shows up
     // to the user as a slow cache.
     const auto startedAt = std::chrono::steady_clock::now();
-    SignedUrlResult resolved = normalizeSignedUrlResult(resolver_(id));
-    const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                               std::chrono::steady_clock::now() - startedAt)
-                               .count();
+    auto elapsedSince = [startedAt] {
+        return static_cast<int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                        std::chrono::steady_clock::now() - startedAt)
+                                        .count());
+    };
+    SignedUrlResult resolved;
+    try {
+        resolved = normalizeSignedUrlResult(resolver_(id));
+    } catch (const ExtensionError& e) {
+        MC_WARN(log_, MC_LOG_EVENT_SIGNED_URL_RESOLVE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, id),
+                log::i64(MC_LOG_FIELD_DURATION_MS, elapsedSince()),
+                log::str(MC_LOG_FIELD_ERROR_CODE, e.code()), log::err(e));
+        throw;
+    } catch (const std::exception& e) {
+        MC_WARN(log_, MC_LOG_EVENT_SIGNED_URL_RESOLVE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, id),
+                log::i64(MC_LOG_FIELD_DURATION_MS, elapsedSince()), log::err(e));
+        throw;
+    }
+    const int64_t elapsedMs = elapsedSince();
 
     if (resolved.url.empty()) {
         // The caller quietly falls back to the unsigned URL, which will
@@ -39,7 +55,7 @@ ResolvedSignedUrl SignedUrlSession::resolve(const std::string& id,
         // nothing.
         MC_WARN(log_, MC_LOG_EVENT_SIGNED_URL_RESOLVE_FAILED,
                 log::str(MC_LOG_FIELD_CACHE_KEY, id),
-                log::i64(MC_LOG_FIELD_DURATION_MS, static_cast<int64_t>(elapsedMs)),
+                log::i64(MC_LOG_FIELD_DURATION_MS, elapsedMs),
                 log::reason("resolver-returned-empty"));
         return out;
     }
@@ -56,7 +72,7 @@ ResolvedSignedUrl SignedUrlSession::resolve(const std::string& id,
     out.expiresAt = resolved.expiresAt;
     out.wasReused = false;
     MC_DEBUG(log_, MC_LOG_EVENT_SIGNED_URL_RESOLVED, log::str(MC_LOG_FIELD_CACHE_KEY, id),
-             log::i64(MC_LOG_FIELD_DURATION_MS, static_cast<int64_t>(elapsedMs)),
+             log::i64(MC_LOG_FIELD_DURATION_MS, elapsedMs),
              log::reason("resolved"));
     return out;
 }

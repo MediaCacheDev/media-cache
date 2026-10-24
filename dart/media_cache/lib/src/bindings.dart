@@ -127,8 +127,8 @@ final class McConfig extends Struct {
   // size before passing the pointer to `mc_create`). Desktop FFI doesn't wire a
   // config-level resolver or plugins, so those stay null/zero (calloc-zeroed),
   // but they must occupy their slots.
-  external Pointer<NativeFunction<McResolveSignedUrlNative>> resolveSignedUrl;
-  external Pointer<Void> resolveSignedUrlCtx;
+  external Pointer<NativeFunction<McSignUrlNative>> signUrl;
+  external Pointer<Void> signUrlCtx;
   /// Handles from `mc_cache_plugin_create`; `mc_create` consumes them, even
   /// when it fails.
   external Pointer<Pointer<Void>> plugins;
@@ -281,8 +281,8 @@ final class McGetOptions extends Struct {
   external Pointer<Pointer<Utf8>> headerValues;
   @Int32()
   external int headerCount;
-  external Pointer<NativeFunction<McResolveSignedUrlNative>> resolveSignedUrl;
-  external Pointer<Void> resolveSignedUrlCtx;
+  external Pointer<NativeFunction<McSignUrlNative>> signUrl;
+  external Pointer<Void> signUrlCtx;
   @Int32()
   external int pinned;
   @Int32()
@@ -417,8 +417,16 @@ typedef McPutFromPathDart = int Function(
     Pointer<Utf8> cacheKeyOut,
     int cacheKeyOutSize);
 
-typedef McResolveSignedUrlNative = Int64 Function(
-    Pointer<Utf8> cacheKey, Pointer<Utf8> urlOut, Int32 urlOutSize, Pointer<Void> ctx);
+/// `mc_str_t`: UTF-8 bytes, not NUL-terminated.
+final class McStr extends Struct {
+  external Pointer<Utf8> ptr;
+  @Size()
+  external int len;
+}
+
+/// `mc_sign_url_fn`. The call is answered with the `mc_call_*` functions.
+typedef McSignUrlNative = Void Function(
+    Pointer<Void> ctx, McStr cacheKey, Pointer<Void> call);
 
 typedef McGetNative = McGetResult Function(
     Pointer<Void> cache, Pointer<Utf8> url, Pointer<McGetOptions> opts);
@@ -976,7 +984,7 @@ typedef McCompositeEvictChunkDart = void Function(
 // ── VideoMemberStore (per-video Layer 2) ─────────────────────────────────
 // Mirrors `mc_video_member_config_t`. The signed-URL resolver callback +
 // header arrays are left null/zero on the Dart FFI path for now: a store
-// inherits the cache-level resolver (`mc_config_t.resolve_signed_url`). A
+// inherits the cache-level signer (`mc_config_t.sign_url`). A
 // per-store Dart resolver is a documented follow-up. Field order MUST match
 // the C struct exactly.
 final class McVideoMemberConfig extends Struct {
@@ -999,8 +1007,8 @@ final class McVideoMemberConfig extends Struct {
   @Int64()
   external int chunkSizeBytes;
   external Pointer<Utf8> format;
-  external Pointer<NativeFunction<McResolveSignedUrlNative>> resolveSignedUrl;
-  external Pointer<Void> resolveSignedUrlCtx;
+  external Pointer<NativeFunction<McSignUrlNative>> signUrl;
+  external Pointer<Void> signUrlCtx;
   // Parent-entry request defaults (must mirror mc_video_member_config_t order).
   @Int64()
   external int ttlSec;

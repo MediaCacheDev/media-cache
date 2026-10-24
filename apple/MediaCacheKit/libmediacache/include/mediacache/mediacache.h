@@ -18,6 +18,22 @@ typedef void* mc_body_t;
 typedef struct mc_connectivity* mc_connectivity_t;
 
 /*
+ * Signs the URL a fetch is about to use. Called with the cache key (for a
+ * video member, the member URL), on a worker thread, before every fetch that
+ * has no unexpired signature stored. Answer on `call`:
+ *   mc_call_set_bytes  the signed URL, any length;
+ *   mc_call_set_int    when it expires, epoch ms (optional; 0 = unknown);
+ *   then mc_call_complete(call, MC_CALL_OK).
+ * MC_CALL_NOT_FOUND fetches the plain URL. mc_call_fail fails the fetch with
+ * that message. The answer may come later from any thread, within the connect
+ * timeout of the struct the signer is set on (15 s when that struct sets
+ * none); after that the fetch fails. Either way a
+ * signed_url.resolve_failed record carries the error code (EXTENSION_TIMEOUT
+ * for a late answer).
+ */
+typedef void (*mc_sign_url_fn)(void* ctx, mc_str_t cache_key, mc_call_t* call);
+
+/*
  * Retry configuration is expressed as a JSON string and applied identically at
  * the cache level (mc_config_t.retry_config_json) and per-request level
  * (mc_get_options_t.retry_config_json). Hosts perform any per-lane merging
@@ -188,9 +204,10 @@ typedef struct {
     // empty defaults to "original" (URL basename).
     const char* naming;
 
-    // Config-level signed URL resolver (optional). Same signature as per-request one.
-    int64_t (*resolve_signed_url)(const char* cache_key, char* url_out, int url_out_size, void* ctx);
-    void* resolve_signed_url_ctx;
+    // Signs fetch URLs for every request without a signer of its own; NULL =
+    // fetch plain URLs. See mc_sign_url_fn.
+    mc_sign_url_fn sign_url;
+    void* sign_url_ctx;
 
     // Cache plugins, run in this order: handles from mc_cache_plugin_create
     // (a registered type) or mc_cache_plugin_wrap (a C vtable), see
@@ -463,11 +480,10 @@ typedef struct {
     const char** header_keys;     // array of header key strings, NULL = none
     const char** header_values;   // array of header value strings
     int header_count;             // number of header key-value pairs
-    // Signed URL resolver callback: given a key, returns a fresh signed URL.
-    // url_out must point to a buffer of at least url_out_size bytes.
-    // Returns the expires_at epoch ms (0 = unknown). Returns -1 on error.
-    int64_t (*resolve_signed_url)(const char* cache_key, char* url_out, int url_out_size, void* ctx);
-    void* resolve_signed_url_ctx; // opaque context for the callback
+    // Signs this request's fetch URL in place of mc_config_t.sign_url; NULL =
+    // inherit it. See mc_sign_url_fn.
+    mc_sign_url_fn sign_url;
+    void* sign_url_ctx;
     int pinned;                   // boolean: if 1, pin the entry after get
     int include_query_string;     // -1 = use config default, 0 = false, 1 = true
     const char* retry_config_json; // RetryPolicy JSON override; NULL = use cache policy
@@ -717,7 +733,7 @@ mc_session_t mc_create_session(mc_cache_t cache, const char* cache_key, const ch
 
 // Streaming with the full per-request option bundle - makes a streamed video a
 // first-class cache entry with the same options as mc_get (ttl/tags/headers/
-// credentials/priority/retry/resolve_signed_url/etc), plus the per-video shape
+// credentials/priority/retry/sign_url/etc), plus the per-video shape
 // overrides (`options->video_storage_mode` / `video_eviction_mode` /
 // `chunk_size_bytes`). `options` may be NULL (equivalent to mc_create_session).
 // `options->strategy` wins over `cache_strategy` when set.
@@ -1124,13 +1140,11 @@ typedef struct {
     int video_eviction_mode;
     int64_t chunk_size_bytes;   // 0 = inherit the cache-level chunkSizeBytes
     const char* format;         // "hls" | "dash" | NULL (informational)
-    // Per-item signed-URL resolver. If NULL, the cache-level resolver
-    // (mc_config_t.resolve_signed_url) is inherited (per-call > member-store >
-    // cache config). Same callback ABI as mc_get_options_t.resolve_signed_url:
-    // write the signed URL into url_out and return its expiry (epoch seconds),
-    // or a negative value to signal "no signed URL".
-    int64_t (*resolve_signed_url)(const char* cache_key, char* url_out, int url_out_size, void* ctx);
-    void* resolve_signed_url_ctx;
+    // Signs member fetch URLs; NULL = inherit mc_config_t.sign_url (per-call >
+    // member-store > cache config). Called with the member URL. See
+    // mc_sign_url_fn.
+    mc_sign_url_fn sign_url;
+    void* sign_url_ctx;
 
     // ── Parent-entry request defaults (mirror mc_get_options_t) ─────────
     // Applied to the single parent CacheEntry when the first member lands, so

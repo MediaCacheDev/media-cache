@@ -2,6 +2,7 @@
 #include <functional>
 #include <cstdint>
 #include <mediacache/media_cache.h>
+#include <mediacache/extension.h>
 #include <mediacache/cache_plugin.h>
 #include <mediacache/cache_strategy.h>
 #include <mediacache/tee_buffer.h>
@@ -319,6 +320,24 @@ static TransportTimeouts timeoutsFromC(int64_t connectMs, int64_t stallMs) {
     return t;
 }
 
+// A deferred answer gets as long as a connection would, at the level the
+// signer is set: the cache's connect timeout for mc_config_t.sign_url, the
+// request's (or the default, when it sets none) for a per-request one.
+static SignedUrlResolver urlSignerFromC(mc_sign_url_fn sign, void* ctx,
+                                        const TransportTimeouts& timeouts) {
+    const int64_t timeoutMs = timeouts.connectMs.value_or(kDefaultConnectTimeoutMs);
+    return [sign, ctx, timeoutMs](const std::string& cacheKey) -> SignedUrlResult {
+        ext::Call call(ext::CallPolicy{/*defers=*/true, timeoutMs, {}},
+                       ext::Site{"url-signer", "", "sign_url"});
+        sign(ctx, call.input(cacheKey), call.get());
+        const ext::Result& result = call.wait();
+        if (result.status == MC_CALL_NOT_FOUND) return {};
+        if (result.status != MC_CALL_OK) call.unexpected(result.status);
+        if (result.bytes.empty()) call.fail(MC_ERROR_EXTENSION_FAILED, "answered without a URL");
+        return {result.bytes, result.hasInt ? result.intValue : 0};
+    };
+}
+
 // --- Lifecycle ---
 
 static MediaCacheConfig configFromC(const mc_config_t* c) {
@@ -483,15 +502,8 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         cfg.naming = c->naming;
     }
 
-    if (c->resolve_signed_url) {
-        auto cb = c->resolve_signed_url;
-        auto ctx = c->resolve_signed_url_ctx;
-        cfg.resolveSignedUrl = [cb, ctx](const std::string& cacheKey) -> SignedUrlResult {
-            char buf[4096];
-            int64_t expiresAt = cb(cacheKey.c_str(), buf, sizeof(buf), ctx);
-            if (expiresAt < 0) return {};
-            return { std::string(buf), expiresAt };
-        };
+    if (c->sign_url) {
+        cfg.resolveSignedUrl = urlSignerFromC(c->sign_url, c->sign_url_ctx, cfg.timeouts);
     }
 
     // Host-swappable persistence backends (design §11.5): select by type name
@@ -649,15 +661,8 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
             opts.headers[c->header_keys[i]] = c->header_values[i];
         }
     }
-    if (c->resolve_signed_url) {
-        auto cb = c->resolve_signed_url;
-        auto ctx = c->resolve_signed_url_ctx;
-        opts.resolveSignedUrl = [cb, ctx](const std::string& cacheKey) -> SignedUrlResult {
-            char buf[4096];
-            int64_t expiresAt = cb(cacheKey.c_str(), buf, sizeof(buf), ctx);
-            if (expiresAt < 0) return {};
-            return { std::string(buf), expiresAt };
-        };
+    if (c->sign_url) {
+        opts.resolveSignedUrl = urlSignerFromC(c->sign_url, c->sign_url_ctx, opts.timeouts);
     }
     opts.pinned = c->pinned != 0;
     opts.includeQueryString = c->include_query_string;
@@ -1739,15 +1744,10 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
     cfg.videoEvictionMode = videoShapeFromAbi(config->video_eviction_mode);
     cfg.segmentSize = config->chunk_size_bytes;
     if (config->format) cfg.format = config->format;
-    if (config->resolve_signed_url) {
-        auto cb = config->resolve_signed_url;
-        auto ctx = config->resolve_signed_url_ctx;
-        cfg.resolveSignedUrl = [cb, ctx](const std::string& cacheKey) -> SignedUrlResult {
-            char buf[4096];
-            int64_t expiresAt = cb(cacheKey.c_str(), buf, sizeof(buf), ctx);
-            if (expiresAt < 0) return {};
-            return { std::string(buf), expiresAt };
-        };
+    if (config->sign_url) {
+        cfg.resolveSignedUrl = urlSignerFromC(
+            config->sign_url, config->sign_url_ctx,
+            timeoutsFromC(config->connect_timeout_ms, config->stall_timeout_ms));
     }
     // else: cfg.resolveSignedUrl left empty - MediaCache::createVideoMemberStore
     // inherits the cache-level resolver.
