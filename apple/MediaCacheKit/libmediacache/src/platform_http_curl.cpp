@@ -1,5 +1,7 @@
 #ifdef MC_HAS_CURL
 #include "platform_http_curl.h"
+#include <mediacache/ext_instances.h>
+#include <mediacache/mediacache.h>
 #include <functional>
 #include <cstdint>
 #include <curl/curl.h>
@@ -287,5 +289,9 @@ void CurlPlatformHttp::cancel(const std::string& url) {
 }
 
 }  // namespace mediacache
+
+extern "C" mc_http_transport_t mc_http_transport_curl(void) {
+    return mediacache::ext::wrapHttp(std::make_shared<mediacache::CurlPlatformHttp>());
+}
 
 #endif  // MC_HAS_CURL

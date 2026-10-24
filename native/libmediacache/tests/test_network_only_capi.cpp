@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <mediacache/ext_instances.h>
 #include <mediacache/mediacache.h>
 #include <mediacache/platform_http.h>
 
@@ -36,10 +37,10 @@ protected:
         mc_config_init(&cfg);
         const std::string base = testDir_.string();
         cfg.base_path = base.c_str();
-        std::shared_ptr<PlatformHttp> http = mockHttp_;
-        cfg.http = &http;
+        cfg.http = ext::wrapHttp(mockHttp_);
         cfg.max_in_memory_body_bytes = maxInMemoryBodyBytes;
         cache_ = mc_create(&cfg);
+        mc_http_transport_release(cfg.http);
         ASSERT_NE(cache_, nullptr);
     }
 

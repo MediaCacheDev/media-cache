@@ -57,12 +57,12 @@ int mc_xor_fs_example_loaded(void);
 int mc_xor_fs_example_created_count(void);
 void mc_xor_fs_example_reset_counters(void);
 
-/* ── mc_create_with_urlsession ───────────────────────────────────────────
- * Calls it with a config from mc_config_init plus the given fields. Returns 1
- * if a cache was created (and destroys it), 0 if creation was rejected - read
- * why with mc_test_last_error. `indexAdapterType` may be NULL.
+/* ── mc_http_transport_urlsession ────────────────────────────────────────
+ * Creates a cache with a URLSession transport handle, releasing the handle
+ * before the cache. Returns 1 if a cache was created (and destroys it), 0
+ * otherwise - read why with mc_test_last_error.
  */
-int mc_test_create_with_urlsession(const char* basePath, const char* indexAdapterType);
+int mc_test_create_with_urlsession_transport(const char* basePath, int cookies);
 
 /* mc_last_error, for tests: CMediaCache.h does not declare it. */
 const char* mc_test_last_error(void);

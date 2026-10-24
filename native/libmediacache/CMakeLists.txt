@@ -60,6 +60,7 @@ set(MC_SOURCES
     src/ext_storage_adapter.cpp
     src/ext_index_adapter.cpp
     src/ext_cache_plugin.cpp
+    src/ext_http_transport.cpp
     src/ext_eviction_policy.cpp
     src/range_map.cpp
     src/range_store.cpp
@@ -292,6 +293,7 @@ if(MC_BUILD_TESTS)
         tests/test_ext_eviction_policy.cpp
         tests/test_ext_cache_plugin.cpp
         tests/test_capi_platform.cpp
+        tests/test_ext_http_transport.cpp
     )
 
     # The tester-plugins "xor-fs" encrypting storage example needs only the

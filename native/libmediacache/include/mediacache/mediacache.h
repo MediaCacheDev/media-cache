@@ -139,7 +139,7 @@ typedef struct {
     const char* name;             // names this instance in every record's cacheId
     int log_raw_urls;             // 0 = redact logged URLs (default); 1 = log them raw
     int ignore_server_headers;    // boolean – ignore Cache-Control/Expires globally
-    void* http;                   // shared_ptr<PlatformHttp>* or NULL
+    mc_http_transport_t http;     // NULL = no network; the cache keeps its own reference
     const char* retry_config_json; // RetryPolicy JSON; NULL = engine defaults
     mc_connectivity_t connectivity; // NULL = always online; the cache keeps its own reference
     int eviction_policy;          // MC_EVICTION_* (0=LRU, 1=LFU, 2=Decay); default Decay.
@@ -434,8 +434,17 @@ int mc_log_level_from_string(const char* name);
 
 // Lifecycle
 mc_cache_t mc_create(const mc_config_t* config);
-// Apple only: mc_create with a URLSession transport in place of config->http.
-mc_cache_t mc_create_with_urlsession(const mc_config_t* config);
+
+// Bundled transports for mc_config_t.http (see mediacache_ext.h for writing
+// one). Release the handle with mc_http_transport_release.
+//
+// Apple only. `cookies` = 1 joins the app's shared cookie storage, as
+// URLSession does by default; 0 for a cache that must never present ambient
+// credentials. A Cookie header on a request wins either way.
+mc_http_transport_t mc_http_transport_urlsession(int cookies);
+// libcurl. Defined by the MediaCache::curl_http library (MC_BUILD_CURL_HTTP),
+// so link that to use it.
+mc_http_transport_t mc_http_transport_curl(void);
 void mc_destroy(mc_cache_t cache);
 
 // Get / Has

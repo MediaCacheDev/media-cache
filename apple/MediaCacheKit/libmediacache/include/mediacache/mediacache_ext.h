@@ -5,12 +5,12 @@
  * Extension points implemented in C, or in any language that can export a C
  * function: the common model every extension kind shares.
  *
- * Each kind (storage adapter, index adapter, eviction policy, plugin, strategy)
- * is a vtable of C function pointers plus a `self` pointer the host owns. The
- * core wraps it in the same C++ interface a C++ implementation would subclass,
- * so nothing downstream can tell the difference. This header holds what every
- * kind uses: strings, the call object methods report through, status codes,
- * flags and the ABI version.
+ * Each kind (storage adapter, index adapter, eviction policy, plugin, strategy,
+ * HTTP transport) is a vtable of C function pointers plus a `self` pointer the
+ * host owns. The core wraps it in the same C++ interface a C++ implementation
+ * would subclass, so nothing downstream can tell the difference. This header
+ * holds what every kind uses: strings, the call object methods report through,
+ * status codes, flags and the ABI version.
  *
  * Included by mediacache.h. Plain C, so bindgen, ffigen and cffi can read it.
  */
@@ -542,6 +542,77 @@ mc_cache_plugin_t mc_cache_plugin_wrap(const mc_cache_plugin_vtable_t* vtable, v
 mc_cache_plugin_t mc_cache_plugin_create(const char* type_name, const char* config_json);
 /* For an instance that will not be passed to mc_create after all. */
 void mc_cache_plugin_release(mc_cache_plugin_t plugin);
+
+/* ── HTTP transports ─────────────────────────────────────────────────────
+ *
+ * The client a cache fetches with. A request is naturally asynchronous, so
+ * instead of an mc_call_t it gets an exchange the host feeds as the response
+ * arrives: headers once, body chunks in order, then exactly one completion.
+ * The request and every string in it stay valid until mc_http_complete.
+ *
+ * The exchange functions may be called from any thread, including from inside
+ * `start`. The core blocks a download worker on each exchange, so a transport
+ * may finish later but must not wait on a cache call to do it. One that sends
+ * nothing at all - no headers, chunk or completion - for the request's connect
+ * plus stall timeout is abandoned: the fetch fails as a timeout, `cancel` is
+ * called, and later calls on the exchange are ignored. Answering the timeouts
+ * in `mc_http_request_t` yourself gives a better error sooner.
+ *
+ * `flags` must be 0 and `call_timeout_ms` is unused: an exchange is always
+ * asynchronous, and bounded by its request's timeouts.
+ */
+typedef struct {
+    mc_str_t name;
+    mc_str_t value;
+} mc_header_t;
+
+typedef struct {
+    mc_str_t url;
+    mc_str_t method;                /* "GET", "HEAD", ... */
+    const mc_header_t* headers;
+    size_t header_count;
+    int64_t connect_timeout_ms;     /* TCP + TLS handshake; 0 = the transport's default */
+    int64_t stall_timeout_ms;       /* no bytes received for this long; 0 = the transport's default */
+} mc_http_request_t;
+
+typedef struct mc_http_exchange mc_http_exchange_t;
+
+/* The response status and headers, once, before any body. */
+void mc_http_headers(mc_http_exchange_t* exchange, int status, const mc_header_t* headers,
+                     size_t header_count);
+/* The next `len` bytes of body. Nonzero means stop: the request was cancelled
+ * or abandoned, so complete it (any error will do) and send nothing more. */
+int mc_http_body(mc_http_exchange_t* exchange, const uint8_t* data, size_t len);
+/* Ends the exchange, exactly once. `error` is NULL when the response arrived
+ * whole - whatever its status - and otherwise says why the transfer failed;
+ * the core retries such failures as transport errors. */
+void mc_http_complete(mc_http_exchange_t* exchange, const char* error);
+
+typedef struct {
+    size_t struct_size;
+    uint32_t flags;
+    int64_t call_timeout_ms;
+    void (*destroy)(void* self);
+    void (*attach)(void* self, const mc_ext_host_t* host);
+
+    /* Required. Begins the request. */
+    void (*start)(void* self, const mc_http_request_t* request, mc_http_exchange_t* exchange);
+
+    /* Optional. Stops every request in flight for `url`: complete them, with
+     * an error. Without it, cancellation reaches a request only through
+     * mc_http_body's return value. */
+    void (*cancel)(void* self, mc_str_t url);
+} mc_http_transport_vtable_t;
+
+/* A transport for mc_config_t.http. Unlike the instances above it is shared:
+ * every cache created with it keeps its own reference, so one handle - one
+ * connection pool - can serve many caches. Release yours when you are done
+ * creating caches with it; `destroy` runs when the last cache lets go. */
+typedef struct mc_http_transport* mc_http_transport_t;
+/* Wraps a vtable. NULL if it is rejected, in which case `self` is still the
+ * host's. */
+mc_http_transport_t mc_http_transport_wrap(const mc_http_transport_vtable_t* vtable, void* self);
+void mc_http_transport_release(mc_http_transport_t transport);
 
 #ifdef __cplusplus
 }

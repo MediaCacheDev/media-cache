@@ -41,6 +41,7 @@ final class McConfig extends Struct {
   external int logRawUrls;
   @Int32()
   external int ignoreServerHeaders;
+  /// `mc_http_transport_t`; the cache keeps its own reference.
   external Pointer<Void> http;
   external Pointer<Utf8> retryConfigJson;
   external Pointer<Void> connectivity;
@@ -1111,13 +1112,21 @@ typedef McWarmVideoSectionDart = int Function(
     Pointer<Int32> outWarmed,
     Pointer<Int32> outFailed);
 
+// ── HTTP transports ──────────────────────────────────────────────────────
+typedef McHttpTransportUrlsessionNative = Pointer<Void> Function(Int32 cookies);
+typedef McHttpTransportUrlsessionDart = Pointer<Void> Function(int cookies);
+typedef McHttpTransportReleaseNative = Void Function(Pointer<Void> transport);
+typedef McHttpTransportReleaseDart = void Function(Pointer<Void> transport);
+
 /// Loads the native library and provides access to all C API functions.
 class MediaCacheBindings {
   late final DynamicLibrary _lib;
 
   late final McCreateDart create;
   late final McCachePluginCreateDart cachePluginCreate;
-  McCreateDart? createWithUrlsession;
+  /// `mc_http_transport_urlsession`, iOS and macOS only.
+  McHttpTransportUrlsessionDart? httpTransportUrlsession;
+  late final McHttpTransportReleaseDart httpTransportRelease;
   late final McDestroyDart destroy;
   late final McGetDart get;
   late final McBodyDataDart bodyData;
@@ -1236,9 +1245,11 @@ class MediaCacheBindings {
     _lib = _loadLibrary();
     create = _lib.lookupFunction<McCreateNative, McCreateDart>('mc_create');
     if (Platform.isIOS || Platform.isMacOS) {
-      createWithUrlsession =
-          _lib.lookupFunction<McCreateNative, McCreateDart>('mc_create_with_urlsession');
+      httpTransportUrlsession = _lib.lookupFunction<McHttpTransportUrlsessionNative,
+          McHttpTransportUrlsessionDart>('mc_http_transport_urlsession');
     }
+    httpTransportRelease = _lib.lookupFunction<McHttpTransportReleaseNative,
+        McHttpTransportReleaseDart>('mc_http_transport_release');
     destroy =
         _lib.lookupFunction<McDestroyNative, McDestroyDart>('mc_destroy');
     cachePluginCreate = _lib.lookupFunction<McCachePluginCreateNative,

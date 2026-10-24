@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <mediacache/log_events.h>
+#include <mediacache/ext_instances.h>
 #include <mediacache/mediacache.h>
 #include <mediacache/platform_http.h>
 
@@ -66,15 +67,16 @@ protected:
         dir_ = tmpDir("cfg");
         base_ = dir_.string();
         http_ = std::make_shared<MockPlatformHttp>();
-        platformHttp_ = http_;
         mc_config_init(&config_);
         config_.base_path = base_.c_str();
-        config_.http = &platformHttp_;
+        transport_ = ext::wrapHttp(http_);
+        config_.http = transport_;
         config_.log_callback = &Recorder::callback;
         config_.log_user_data = &log_;
         config_.log_level = MC_LOG_DEBUG;
     }
     void TearDown() override {
+        mc_http_transport_release(transport_);
         std::error_code ec;
         fs::remove_all(dir_, ec);
     }
@@ -103,7 +105,7 @@ protected:
     fs::path dir_;
     std::string base_;
     std::shared_ptr<MockPlatformHttp> http_;
-    std::shared_ptr<PlatformHttp> platformHttp_;
+    mc_http_transport_t transport_ = nullptr;
     mc_config_t config_{};
     Recorder log_;
 };

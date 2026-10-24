@@ -2,6 +2,7 @@
 #include <mediacache/platform_http.h>
 #include <mediacache/mediacache.h>
 #include <mediacache/boundary.h>
+#include <mediacache/ext_instances.h>
 #include <algorithm>
 #include <functional>
 #include <mutex>
@@ -289,16 +290,8 @@ std::shared_ptr<PlatformHttp> createURLSessionHttp(bool cookies) {
 } // namespace mediacache
 
 extern "C"
-mc_cache_t mc_create_with_urlsession(const mc_config_t* c) {
+mc_http_transport_t mc_http_transport_urlsession(int cookies) {
     MC_CAPI_ENTER();
-    MC_CAPI_REQUIRE(c != nullptr, "mc_create_with_urlsession", "null-config", nullptr);
-    // Only the transport differs from mc_create, so everything else goes through
-    // it. A field-by-field copy here silently dropped whatever it did not list.
-    // The C config has no cookie field, so this path takes the default the SDKs
-    // take: the app's shared cookie storage, as URLSession would anyway.
-    std::shared_ptr<mediacache::PlatformHttp> http = mediacache::createURLSessionHttp(true);
-    mc_config_t withUrlSession = *c;
-    withUrlSession.http = &http;
-    return mc_create(&withUrlSession);
-    MC_CAPI_EXIT("mc_create_with_urlsession", nullptr);
+    return mediacache::ext::wrapHttp(mediacache::createURLSessionHttp(cookies != 0));
+    MC_CAPI_EXIT("mc_http_transport_urlsession", nullptr);
 }

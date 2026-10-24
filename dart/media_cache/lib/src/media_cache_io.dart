@@ -345,11 +345,10 @@ class MediaCache {
     configPtr.ref.plugins = pluginsPtr;
     configPtr.ref.pluginCount = pluginHandles.length;
 
-    if ((Platform.isIOS || Platform.isMacOS) && b.createWithUrlsession != null) {
-      _native = b.createWithUrlsession!(configPtr);
-    } else {
-      _native = b.create(configPtr);
-    }
+    final transport = b.httpTransportUrlsession?.call(_cookiesEnabled ? 1 : 0) ?? nullptr;
+    configPtr.ref.http = transport;
+    _native = b.create(configPtr);
+    if (transport != nullptr) b.httpTransportRelease(transport);
 
     calloc.free(pathPtr);
     calloc.free(strategyPtr);

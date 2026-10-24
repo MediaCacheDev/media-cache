@@ -62,7 +62,7 @@
     "port": { "type": "int", "doc": "TCP port a local server is listening on." },
     "plugin": { "type": "string", "doc": "Plugin name." },
     "fallbackKey": { "type": "string", "doc": "Cache key a plugin served in place of the one requested." },
-    "extensionKind": { "type": "string", "doc": "Which extension point a host-supplied implementation fills: storage-adapter, index-adapter, eviction-policy, cache-plugin, cache-strategy or url-signer." },
+    "extensionKind": { "type": "string", "doc": "Which extension point a host-supplied implementation fills: storage-adapter, index-adapter, eviction-policy, cache-plugin, cache-strategy, http-transport or url-signer." },
     "typeName": { "type": "string", "doc": "Type name an extension is registered and selected under." },
     "hook": { "type": "string", "doc": "Plugin hook name." },
     "method": { "type": "string", "doc": "API or bridge method name, e.g. \"get\" or \"prefetch\"." },

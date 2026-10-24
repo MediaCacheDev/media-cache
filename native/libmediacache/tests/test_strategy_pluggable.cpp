@@ -13,6 +13,7 @@
 #include <mediacache/log_events.h>
 #include <mediacache/logging.h>
 #include <mediacache/media_cache.h>
+#include <mediacache/ext_instances.h>
 #include <mediacache/mediacache.h>
 #include <mediacache/platform_http.h>
 #include <mediacache/range_store.h>
@@ -630,10 +631,11 @@ protected:
         mc_config_t cfg;
         mc_config_init(&cfg);
         cfg.base_path = base.c_str();
-        cfg.http = &http;
+        cfg.http = ext::wrapHttp(http);
         cfg.strategy = strategy;
         cfg.strategies_json = strategiesJson;
         cache = mc_create(&cfg);
+        mc_http_transport_release(cfg.http);
         ASSERT_NE(cache, nullptr);
     }
 

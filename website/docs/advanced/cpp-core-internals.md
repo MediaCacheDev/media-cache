@@ -120,7 +120,12 @@ The core defines a `PlatformHttp` abstract class. Each platform provides an impl
 |----------|---------------|------|
 | iOS/macOS | `URLSessionPlatformHttp` (Obj-C++) | `apple/MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm` |
 | Android | `OkHttpPlatformHttp` (C++ via JNI) | `android/media-cache/src/main/cpp/platform_http_okhttp.cpp` |
-| Desktop | Custom (user-provided) | - |
+| Desktop | `CurlPlatformHttp`, or your own | `native/libmediacache/src/platform_http_curl.cpp` (`MC_BUILD_CURL_HTTP`) |
+
+A host without C++ supplies its transport through the C API instead - a vtable
+fed through an exchange, wrapped with `mc_http_transport_wrap` (see
+[HTTP transports](/reference/c-api-reference#http-transports)). The core wraps it in a `PlatformHttp`,
+so nothing downstream can tell the two apart.
 
 All native implementations use streaming delegates (`NSURLSessionDataDelegate` / OkHttp streaming body) to forward chunks directly to the C++ `onChunk` callback without buffering the full response in memory. Flutter and React Native both use these same implementations via their respective native SDK dependencies (`media-cache` and `MediaCacheKit`).
 

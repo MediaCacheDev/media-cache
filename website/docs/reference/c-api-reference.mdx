@@ -17,11 +17,26 @@ The C API (`mediacache.h`) is the universal interface used by all platform bindi
 
 ```c
 mc_cache_t mc_create(const mc_config_t* config);
-// Apple only: mc_create with a URLSession transport (shared cookie storage) in
-// place of config->http. Every other field is read exactly as mc_create reads it.
-mc_cache_t mc_create_with_urlsession(const mc_config_t* config);
 void mc_destroy(mc_cache_t cache);
+
+// Bundled transports for mc_config_t.http; the cache keeps its own reference.
+mc_http_transport_t mc_http_transport_urlsession(int cookies);   // Apple only
+mc_http_transport_t mc_http_transport_curl(void);                // link MediaCache::curl_http
+void mc_http_transport_release(mc_http_transport_t transport);
 ```
+
+A cache fetches through `mc_config_t.http`; with NULL it has no network and
+serves only what is stored. One transport handle can serve every cache in the
+process - release yours once the caches are created:
+
+```c
+mc_http_transport_t http = mc_http_transport_urlsession(/*cookies=*/1);
+config.http = http;
+mc_cache_t cache = mc_create(&config);
+mc_http_transport_release(http);
+```
+
+To fetch with a client of your own, see [HTTP transports](#http-transports).
 
 ## Get / Has
 
@@ -199,7 +214,7 @@ back into the cache. NULL restores the default. See
 `mediacache_ext.h` (included by `mediacache.h`) is the model shared by
 extensions written in C, or in any language that can export a C function:
 Rust, Zig, Go via cgo, Dart FFI, Python cffi. Each extension kind - storage
-adapter, index adapter, eviction policy, plugin, strategy - is a vtable of
+adapter, index adapter, eviction policy, plugin, strategy, HTTP transport - is a vtable of
 function pointers plus a `self` pointer you own. The core wraps the vtable in
 the C++ interface a C++ implementation would subclass, so nothing downstream
 can tell them apart. Until a kind's vtable is listed in this reference,
@@ -572,6 +587,64 @@ hook runs, so every hook may defer with `MC_EXT_DEFERS`.
 `MC_CALL_UNSUPPORTED` from any hook means "as if the hook were NULL". Any other
 status a hook has no use for, such as `MC_CALL_NOT_FOUND` from
 `request_will_start`, is a failure.
+
+### HTTP transports
+
+```c
+typedef struct { mc_str_t name, value; } mc_header_t;
+typedef struct {
+    mc_str_t url, method;
+    const mc_header_t* headers; size_t header_count;
+    int64_t connect_timeout_ms, stall_timeout_ms;   // 0 = the transport's default
+} mc_http_request_t;
+typedef struct mc_http_exchange mc_http_exchange_t;
+
+void mc_http_headers(mc_http_exchange_t* ex, int status, const mc_header_t* headers, size_t n);
+int  mc_http_body(mc_http_exchange_t* ex, const uint8_t* data, size_t len);  // nonzero = stop
+void mc_http_complete(mc_http_exchange_t* ex, const char* error);           // exactly once
+
+typedef struct {
+    /* common header; flags must be 0, call_timeout_ms is unused */
+    void (*start)(void* self, const mc_http_request_t* request, mc_http_exchange_t* ex);  // required
+    void (*cancel)(void* self, mc_str_t url);                                            // optional
+} mc_http_transport_vtable_t;
+
+mc_http_transport_t mc_http_transport_wrap(const mc_http_transport_vtable_t* vtable, void* self);
+void mc_http_transport_release(mc_http_transport_t transport);
+```
+
+A request is naturally asynchronous, so a transport gets an exchange to feed
+rather than an `mc_call_t`: the status and headers once, the body in order,
+then exactly one `mc_http_complete`. The request and its strings stay valid
+until then, and every exchange function may be called from any thread -
+including from inside `start`, for a client that blocks:
+
+```c
+static void start(void* self, const mc_http_request_t* req, mc_http_exchange_t* ex) {
+    my_request_t* r = my_client_begin(self, req->url, req->method, req->headers,
+                                      req->header_count, req->connect_timeout_ms);
+    my_request_on_response(r, on_response, ex);   // calls mc_http_headers
+    my_request_on_data(r, on_data, ex);           // calls mc_http_body; stop when nonzero
+    my_request_on_done(r, on_done, ex);           // calls mc_http_complete(ex, error_or_NULL)
+}
+```
+
+Complete with NULL whenever the response arrived whole, whatever its status:
+a 404 is an answer, not a failure. An error string means the transfer itself
+failed, and the core retries it under the transport lane of the retry policy.
+`mc_http_body` returns nonzero once the request is cancelled; `cancel`, when
+present, is called with the URL as well so a client can stop at once. Either
+way, complete the exchange.
+
+The core blocks a download worker on each exchange, so the thread that feeds
+it must never be waiting on a cache call. A transport should enforce the
+request's timeouts itself. As a backstop, one that sends nothing for the
+connect plus stall timeout is abandoned: the fetch fails, `cancel` is called,
+`extension.call_timed_out` is logged, and the late calls are ignored.
+
+Unlike adapters and plugins, a transport is shared rather than consumed: each
+cache created with the handle keeps its own reference, and `destroy` runs
+when the last one goes.
 
 
 </PlatformSection>
