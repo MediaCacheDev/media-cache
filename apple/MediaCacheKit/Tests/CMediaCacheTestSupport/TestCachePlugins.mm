@@ -13,6 +13,7 @@
 #include <unordered_map>
 
 #include "cache_plugin_example.h"
+#include "strategy_example.h"
 #include "include/CMediaCacheTestSupport.h"
 
 namespace {
@@ -124,6 +125,10 @@ int mc_test_register_gatekeeper(const char* blockedHost, const char* fallbackKey
     settings.blocked_host = blockedHost;
     settings.fallback_key = fallbackKey;
     return mc_gatekeeper_example_register(&settings);
+}
+
+int mc_test_register_stale_fallback(int64_t deadlineMs) {
+    return mc_stale_fallback_example_register(deadlineMs);
 }
 
 } // extern "C"

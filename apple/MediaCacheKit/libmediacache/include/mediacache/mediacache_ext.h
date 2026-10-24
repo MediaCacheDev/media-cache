@@ -543,6 +543,102 @@ mc_cache_plugin_t mc_cache_plugin_create(const char* type_name, const char* conf
 /* For an instance that will not be passed to mc_create after all. */
 void mc_cache_plugin_release(mc_cache_plugin_t plugin);
 
+/* ── Cache strategies ────────────────────────────────────────────────────
+ *
+ * Which building blocks a whole-asset get runs, and in what order. A strategy
+ * never touches bytes: every block moves them inside the core and hands back
+ * a result, after running the plugins, events and invariants it always does.
+ *
+ * The one synchronous-only kind: `handle` runs on the get's thread and may
+ * block, but must answer before it returns, so MC_EXT_DEFERS is refused. A
+ * registered type's instance is shared by every request of the cache, so
+ * `handle` must be safe to call from several threads at once.
+ *
+ * A type is persisted on the entries it stores, which is why strategies are
+ * registered by type only, and why the built-in types cannot be replaced.
+ */
+
+/* Where an entry sits on the HTTP freshness curve. */
+#define MC_FRESHNESS_FRESH 0
+#define MC_FRESHNESS_STALE 1    /* servable: stale-while-revalidate or must-revalidate */
+#define MC_FRESHNESS_EXPIRED 2
+#define MC_FRESHNESS_MISSING 3
+
+/* What byte-range, streaming and member fetches do under the strategy: they
+ * run per range or segment and never call `handle`. */
+#define MC_STREAMING_CACHE_FIRST 0
+#define MC_STREAMING_NETWORK_FIRST 1
+#define MC_STREAMING_CACHE_ONLY 2
+#define MC_STREAMING_NETWORK_ONLY 3
+
+/* One get's building blocks. Valid only during the `handle` call it is
+ * passed to, on that call's thread; the blocks may be called in any order,
+ * any number of times. A block that fails returns a failed result (NULL means
+ * only that there was nothing to serve); if `handle` returns it, the get
+ * fails as it would have under a built-in strategy. */
+typedef struct mc_strategy_handler mc_strategy_handler_t;
+/* What a block produced. Owned by the handler, so valid for the same call. */
+typedef struct mc_strategy_result mc_strategy_result_t;
+
+mc_str_t mc_handler_url(const mc_strategy_handler_t* handler);
+mc_str_t mc_handler_cache_key(const mc_strategy_handler_t* handler);
+/* MC_FRESHNESS_* of the entry as it was before the strategy ran. */
+int mc_handler_freshness(const mc_strategy_handler_t* handler);
+/* That entry's metadata: 1 and fills `out` (strings valid for the call), or 0
+ * when there is none. */
+int mc_handler_entry(const mc_strategy_handler_t* handler, mc_policy_entry_t* out);
+
+/* Serve from cache: fresh entries always; stale ones and unexpired
+ * must-revalidate ones only when asked. NULL on a miss. */
+const mc_strategy_result_t* mc_handler_cache_match(mc_strategy_handler_t* handler, int accept_stale,
+                                                   int accept_must_revalidate);
+/* Fetch and store - coalesced, retried, conditional. With deadline_ms >= 0 it
+ * stops waiting after that long and fails with DEADLINE_EXCEEDED while the
+ * download goes on; calling it again waits for that same download. */
+const mc_strategy_result_t* mc_handler_fetch_and_cache_put(mc_strategy_handler_t* handler,
+                                                           int64_t deadline_ms);
+/* Fetch without storing. */
+const mc_strategy_result_t* mc_handler_fetch(mc_strategy_handler_t* handler);
+/* The stale-if-error fallback after a failed fetch; NULL when the rules say no. */
+const mc_strategy_result_t* mc_handler_serve_stale(mc_strategy_handler_t* handler);
+/* Revalidates in the background; nothing waits on it. -1 (logged as
+ * revalidate.failed) when it could not even be started. */
+int mc_handler_revalidate(mc_strategy_handler_t* handler);
+/* A cache-miss failure with `message` as its error. */
+const mc_strategy_result_t* mc_handler_miss(mc_strategy_handler_t* handler, const char* message);
+
+/* 1 when the result is a success. */
+int mc_strategy_result_ok(const mc_strategy_result_t* result);
+/* Why it failed; empty for a success. */
+mc_str_t mc_strategy_result_error(const mc_strategy_result_t* result);
+
+typedef struct {
+    size_t struct_size;
+    uint32_t flags;                 /* must be 0 */
+    int64_t call_timeout_ms;        /* unused */
+    void (*destroy)(void* self);
+    void (*attach)(void* self, const mc_ext_host_t* host);
+
+    int streaming;                  /* MC_STREAMING_* */
+    /* Required. Returns a result one of `handler`'s blocks produced for this
+     * call. Anything else - NULL, or a result from another call - fails the
+     * get with STRATEGY_RESULT_INVALID. Must not call the cache's get for the
+     * same key: it would wait on the download this request is about to lead. */
+    const mc_strategy_result_t* (*handle)(void* self, mc_strategy_handler_t* handler);
+} mc_cache_strategy_vtable_t;
+
+/* Registers `type_name`, selected like a built-in by mc_config_t.strategy,
+ * mc_get_options_t.strategy or a strategies_json descriptor, whose scalars
+ * reach `create` as config_json. -1 for a built-in name. Each cache builds
+ * one instance per type (and one per request whose descriptor carries
+ * options). */
+int mc_register_cache_strategy(const char* type_name, const mc_cache_strategy_vtable_t* vtable,
+                               mc_ext_create_fn create, void* factory_data,
+                               mc_ext_release_fn release);
+int mc_unregister_cache_strategy(const char* type_name);
+/* 1 if `type_name` is a registered strategy, from C or C++. */
+int mc_has_cache_strategy_factory(const char* type_name);
+
 /* ── HTTP transports ─────────────────────────────────────────────────────
  *
  * The client a cache fetches with. A request is naturally asynchronous, so

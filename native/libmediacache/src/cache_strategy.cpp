@@ -142,7 +142,7 @@ StrategyRegistry::StrategyRegistry(const StrategyDescriptor& cacheLevel,
                     log::str(MC_LOG_FIELD_MESSAGE, descriptor.type));
             continue;
         }
-        auto strategy = createStrategy(descriptor.type, descriptor.config);
+        auto strategy = build(descriptor.type, descriptor.config, log_);
         if (!strategy) {
             MC_WARN(log_, MC_LOG_EVENT_CONFIG_OPTION_DOWNGRADED,
                     log::str(MC_LOG_FIELD_FIELD, "strategies"), log::reason("unregistered-type"),
@@ -162,7 +162,7 @@ StrategyRegistry::StrategyRegistry(const StrategyDescriptor& cacheLevel,
                 log::code(MC_ERROR_STRATEGY_TYPE_CONFLICT), log::str(MC_LOG_FIELD_MESSAGE, type));
     }
     std::shared_ptr<ICacheStrategy> level = cacheLevel.config.empty() ? lookup(type)
-                                                                      : createStrategy(type, cacheLevel.config);
+                                                                      : build(type, cacheLevel.config, log_);
     if (!level) {
         MC_WARN(log_, MC_LOG_EVENT_CONFIG_OPTION_DOWNGRADED, log::str(MC_LOG_FIELD_FIELD, "strategy"),
                 log::reason("unregistered-type"), log::code(MC_ERROR_UNKNOWN_STRATEGY),
@@ -178,13 +178,22 @@ StrategyRegistry::StrategyRegistry(const StrategyDescriptor& cacheLevel,
 void StrategyRegistry::setLog(log::Logger log) {
     std::lock_guard<std::mutex> lock(mutex_);
     log_ = std::move(log);
+    for (const auto& [type, strategy] : byType_) strategy->attachLog(log_);
+}
+
+std::shared_ptr<ICacheStrategy> StrategyRegistry::build(const std::string& type,
+                                                        const ScalarConfig& config,
+                                                        const log::Logger& log) {
+    auto strategy = createStrategy(type, config);
+    if (strategy) strategy->attachLog(log);
+    return strategy;
 }
 
 std::shared_ptr<ICacheStrategy> StrategyRegistry::lookup(const std::string& type) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = byType_.find(type);
     if (it != byType_.end()) return it->second;
-    auto strategy = createStrategy(type, {});
+    auto strategy = build(type, {}, log_);
     if (strategy) byType_[type] = strategy;
     return strategy;
 }
@@ -192,7 +201,12 @@ std::shared_ptr<ICacheStrategy> StrategyRegistry::lookup(const std::string& type
 std::shared_ptr<ICacheStrategy> StrategyRegistry::forRequest(const std::string& type,
                                                              const ScalarConfig& config) {
     if (config.empty()) return lookup(type);
-    return createStrategy(type, config);
+    log::Logger log;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        log = log_;
+    }
+    return build(type, config, log);
 }
 
 std::shared_ptr<ICacheStrategy> StrategyRegistry::forStoredType(const std::string& type,

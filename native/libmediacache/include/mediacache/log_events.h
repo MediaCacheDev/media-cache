@@ -176,7 +176,7 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_EVENT_EXTENSION_CALL_TIMED_OUT "extension.call_timed_out"
 /* A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`. */
 #define MC_LOG_EVENT_EXTENSION_CALL_INCOMPLETE "extension.call_incomplete"
-/* A C vtable was refused by `mc_register_*` or `mc_*_wrap`, which returned failure and left `mc_last_error` saying why: `null-vtable`, `struct-too-small`, `unknown-flags`, `unknown-caps`, `missing-method` or `incomplete-cap` (with `message` naming the method), `empty-type-name` or `null-create`. Nothing was registered. */
+/* A C vtable was refused by `mc_register_*` or `mc_*_wrap`, which returned failure and left `mc_last_error` saying why: `null-vtable`, `struct-too-small`, `unknown-flags`, `unknown-caps`, `missing-method`, `incomplete-cap` or `sync-only-method` (with `message` naming the method), `sync-only-kind` (a strategy asked to defer), `unknown-streaming`, `empty-type-name`, `null-create` or `builtin-type` (a strategy claiming a built-in's name). Nothing was registered. */
 #define MC_LOG_EVENT_EXTENSION_REGISTRATION_REJECTED "extension.registration_rejected"
 /* A video streaming session was created. */
 #define MC_LOG_EVENT_VIDEO_SESSION_OPENED "video.session_opened"

@@ -3619,8 +3619,9 @@ one of each under the same type, as with [cache plugins](#cache-plugins).
 
 On the native engines - iOS, Android, Flutter, and `NativeMediaCache` in React
 Native and Capacitor - a request is resolved in the C++ core, so a custom
-strategy is written in C++, registered by type, and selected by that type from
-every binding. It answers a request with the same building blocks as the
+strategy is written in C++ (or in C, see
+[Writing a strategy in C](#writing-a-strategy-in-c)), registered by type, and
+selected by that type from every binding. It answers a request with the same building blocks as the
 built-ins, so plugins, events, coalescing, retry and negative caching come with
 it.
 
@@ -3769,7 +3770,74 @@ The rules:
 - **Native options are host-language scalars** - `Int`/`Long`, `Double`,
   `String` and `Bool` - read in C++ with `configInt()`, `configDouble()`,
   `configString()` and `configBool()`. Swift and Kotlin strategies are not
-  supported yet; the strategy has to be C++.
+  supported yet; the strategy has to be C++ or C.
+
+#### Writing a strategy in C
+
+A strategy can also be written against the C vtable in `mediacache_ext.h`, for a
+language with no C++ interop (Rust, Zig, Go via cgo, Dart FFI). The core wraps it
+in an `ICacheStrategy`, so it is registered by type, selected and persisted
+exactly like the C++ one above, and the rules above apply unchanged. The
+[`"c-stale-fallback"` example](native/tester-plugins/strategy_example.c) is a
+complete reference in plain C99: a fetch with a deadline that falls back to
+whatever copy the cache still has.
+
+`handle` gets an `mc_strategy_handler_t*` with the same building blocks as
+`StrategyHandler`. Each returns an `mc_strategy_result_t*` owned by the handler;
+return one of them:
+
+```c
+#include <mediacache/mediacache.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* The C twin of StaleFirst above, with its options in `self`. */
+typedef struct { int refresh; } stale_first_t;
+
+static const mc_strategy_result_t* handle(void* self, mc_strategy_handler_t* h) {
+    const stale_first_t* s = (const stale_first_t*)self;
+    const mc_strategy_result_t* hit = mc_handler_cache_match(h, /*accept_stale=*/1, 0);
+    if (hit != NULL) {
+        if (s->refresh && mc_handler_freshness(h) != MC_FRESHNESS_FRESH) mc_handler_revalidate(h);
+        return hit;
+    }
+    return mc_handler_fetch_and_cache_put(h, /*deadline_ms=*/-1);
+}
+
+static int create(void* factory_data, const char* config_json, void** out_self) {
+    stale_first_t* s = calloc(1, sizeof *s);
+    if (s == NULL) return 1;
+    s->refresh = config_json == NULL || strstr(config_json, "\"refresh\":false") == NULL;
+    *out_self = s;
+    return 0;
+}
+
+static const mc_cache_strategy_vtable_t kStaleFirst = {
+    .struct_size = sizeof(mc_cache_strategy_vtable_t),
+    .destroy = free,
+    .streaming = MC_STREAMING_CACHE_FIRST,
+    .handle = handle,
+};
+
+/* Once, before the first cache that uses it is created. -1 for a built-in type. */
+int register_stale_first(void) {
+    return mc_register_cache_strategy("stale-first", &kStaleFirst, create, NULL, NULL);
+}
+```
+
+What differs from C++:
+
+- **`handle` must answer before it returns.** A strategy is the one extension
+  kind with no deferred calls, so a vtable with `MC_EXT_DEFERS` is refused.
+- **The handler and its results last for one `handle` call**, on that call's
+  thread. Returning NULL, or a pointer from an earlier call, fails the get with
+  `STRATEGY_RESULT_INVALID`.
+- **A failed block hands back a failed result** rather than throwing: test it
+  with `mc_strategy_result_ok` and read `mc_strategy_result_error`. Returning
+  it fails the get exactly as a built-in strategy's failure would.
+- **One instance per type serves every request of a cache**, so `handle` runs on
+  several threads at once. `config_json` carries the descriptor's scalars, and a
+  request with options of its own gets its own instance, as in C++.
 
 <!-- docs:/platforms -->
 
@@ -14791,7 +14859,10 @@ these reasons:
 | `missing-method` | A required method is NULL; `message` names it. |
 | `incomplete-cap` | A declared capability tier is missing a method; `message` names it. |
 | `sync-only-method` | `MC_EXT_DEFERS` is set and a method that can't defer isn't NULL; `message` names it. |
+| `sync-only-kind` | `MC_EXT_DEFERS` is set on a strategy, which must answer before `handle` returns. |
+| `unknown-streaming` | A strategy's `streaming` isn't one of the `MC_STREAMING_*` values. |
 | `empty-type-name` / `null-create` | Registration only. |
+| `builtin-type` | A strategy registration claiming a built-in strategy's name. |
 
 #### Host services
 
@@ -15059,6 +15130,76 @@ hook runs, so every hook may defer with `MC_EXT_DEFERS`.
 `MC_CALL_UNSUPPORTED` from any hook means "as if the hook were NULL". Any other
 status a hook has no use for, such as `MC_CALL_NOT_FOUND` from
 `request_will_start`, is a failure.
+
+#### Strategy vtables
+
+```c
+#define MC_FRESHNESS_FRESH 0      // mc_handler_freshness
+#define MC_FRESHNESS_STALE 1      // servable: stale-while-revalidate or must-revalidate
+#define MC_FRESHNESS_EXPIRED 2
+#define MC_FRESHNESS_MISSING 3
+
+#define MC_STREAMING_CACHE_FIRST 0   // what range, streaming and segment requests do
+#define MC_STREAMING_NETWORK_FIRST 1
+#define MC_STREAMING_CACHE_ONLY 2
+#define MC_STREAMING_NETWORK_ONLY 3
+
+// One get's building blocks, and what they produce. Both valid for one
+// handle() call, on its thread.
+typedef struct mc_strategy_handler mc_strategy_handler_t;
+typedef struct mc_strategy_result mc_strategy_result_t;
+
+mc_str_t mc_handler_url(const mc_strategy_handler_t* handler);
+mc_str_t mc_handler_cache_key(const mc_strategy_handler_t* handler);
+int mc_handler_freshness(const mc_strategy_handler_t* handler);   // before the strategy ran
+int mc_handler_entry(const mc_strategy_handler_t* handler, mc_policy_entry_t* out);  // 0: none
+
+const mc_strategy_result_t* mc_handler_cache_match(mc_strategy_handler_t* handler, int accept_stale,
+                                                   int accept_must_revalidate);   // NULL: miss
+const mc_strategy_result_t* mc_handler_fetch_and_cache_put(mc_strategy_handler_t* handler,
+                                                           int64_t deadline_ms);  // -1: none
+const mc_strategy_result_t* mc_handler_fetch(mc_strategy_handler_t* handler);   // not stored
+const mc_strategy_result_t* mc_handler_serve_stale(mc_strategy_handler_t* handler);  // NULL: no
+int mc_handler_revalidate(mc_strategy_handler_t* handler);   // -1: could not start
+const mc_strategy_result_t* mc_handler_miss(mc_strategy_handler_t* handler, const char* message);
+
+int mc_strategy_result_ok(const mc_strategy_result_t* result);
+mc_str_t mc_strategy_result_error(const mc_strategy_result_t* result);   // empty on success
+
+typedef struct {
+    /* common header */             // flags must be 0
+    int streaming;                  // MC_STREAMING_*
+    // Required. Returns a result `handler` produced during this call.
+    const mc_strategy_result_t* (*handle)(void* self, mc_strategy_handler_t* handler);
+} mc_cache_strategy_vtable_t;
+
+// -1 for a built-in type, or a vtable it cannot honour.
+int mc_register_cache_strategy(const char* type_name, const mc_cache_strategy_vtable_t* vtable,
+                               mc_ext_create_fn create, void* factory_data,
+                               mc_ext_release_fn release);
+int mc_unregister_cache_strategy(const char* type_name);
+int mc_has_cache_strategy_factory(const char* type_name);   // C and C++ registrations
+```
+
+A registered type is selected like any other: `mc_config_t.strategy`,
+`mc_get_options_t.strategy` (with `strategy_config_json` for a one-off
+instance), or a `strategies_json` descriptor, whose scalars reach `create` as
+`config_json`. Strategies are registered by type only, with no
+`mc_cache_strategy_wrap`, because entries persist the type that stored them.
+
+| Block | Answers |
+|---|---|
+| `mc_handler_cache_match` | A hit: fresh entries always, stale-but-servable ones with `accept_stale`, unexpired must-revalidate ones with `accept_must_revalidate`. NULL on a miss. |
+| `mc_handler_fetch_and_cache_put` | The fetched and stored entry, or a failed result. Past `deadline_ms` the failure is `DEADLINE_EXCEEDED` while the download goes on; calling it again waits for that same download. |
+| `mc_handler_fetch` | The body without storing it, in memory as for a network-only get. |
+| `mc_handler_serve_stale` | The stale-if-error copy after a failed fetch, or NULL when the rules say no. |
+| `mc_handler_revalidate` | Starts a background conditional request; 0 once started. A failure to start is logged as `revalidate.failed` and returns -1. |
+| `mc_handler_miss` | A failed result with `message` as its error - how a strategy refuses a request. |
+
+`mc_handler_entry` fills an `mc_policy_entry_t`, the view eviction policies
+get, whose strings are valid for the call. A block that throws inside the core
+returns a failed result carrying the error; handing that result back fails the
+get with the original error and code, as it would under a built-in strategy.
 
 #### HTTP transports
 

@@ -1,6 +1,8 @@
 #ifndef CMEDIACACHE_TEST_SUPPORT_H
 #define CMEDIACACHE_TEST_SUPPORT_H
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -39,6 +41,11 @@ void mc_test_marker_reset(void);
  * symlinked) with only these two settings; either may be NULL. Returns 0 on
  * success. Registering again replaces the previous settings. */
 int mc_test_register_gatekeeper(const char* blockedHost, const char* fallbackKey);
+
+/* Registers the C "c-stale-fallback" strategy example
+ * (tester-plugins/strategy_example.h, symlinked) with this default deadline;
+ * -1 for none. Returns 0 on success. */
+int mc_test_register_stale_fallback(int64_t deadlineMs);
 
 /* ── Example SQLite adapter counters ─────────────────────────────────────
  * Re-declarations of the TEST-ONLY counter API from

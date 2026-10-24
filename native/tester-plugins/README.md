@@ -36,6 +36,8 @@ media-cache stack.
   policy in plain C99.
 - [`cache_plugin_example.c`](./cache_plugin_example.c) - a cache plugin in
   plain C99, with every hook.
+- [`strategy_example.c`](./strategy_example.c) - a cache strategy in plain
+  C99, sequencing the handler's building blocks.
 
 ## Plugins
 
@@ -59,8 +61,9 @@ media-cache stack.
 | Type name             | Semantics                                                  | Config                               |
 |-----------------------|------------------------------------------------------------|--------------------------------------|
 | `counted-cache-first` | cache-first; on a miss fetches, or refuses when not allowed | `allowNetwork: bool` (default `true`) |
+| `c-stale-fallback`    | a fresh copy if there is one; otherwise fetches, and when that fails or outlasts the deadline serves whatever copy the cache still has (with none, waits the download out). Written in C | `deadlineMs: int` (default: the registration's) |
 
-Its counters are per type: `created` counts factory calls (a configured
+`counted-cache-first`'s counters are per type: `created` counts factory calls (a configured
 instance at construction, or a one-off built from per-request options) and
 `handled` counts requests the strategy resolved, so a refusal by the
 strategy reads differently from a request that never reached it. The RN and

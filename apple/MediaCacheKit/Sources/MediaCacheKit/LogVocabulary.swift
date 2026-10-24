@@ -142,7 +142,7 @@ public enum LogEvents {
     public static let extensionCallTimedOut: String = "extension.call_timed_out"
     /// A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`.
     public static let extensionCallIncomplete: String = "extension.call_incomplete"
-    /// A C vtable was refused by `mc_register_*` or `mc_*_wrap`, which returned failure and left `mc_last_error` saying why: `null-vtable`, `struct-too-small`, `unknown-flags`, `unknown-caps`, `missing-method` or `incomplete-cap` (with `message` naming the method), `empty-type-name` or `null-create`. Nothing was registered.
+    /// A C vtable was refused by `mc_register_*` or `mc_*_wrap`, which returned failure and left `mc_last_error` saying why: `null-vtable`, `struct-too-small`, `unknown-flags`, `unknown-caps`, `missing-method`, `incomplete-cap` or `sync-only-method` (with `message` naming the method), `sync-only-kind` (a strategy asked to defer), `unknown-streaming`, `empty-type-name`, `null-create` or `builtin-type` (a strategy claiming a built-in's name). Nothing was registered.
     public static let extensionRegistrationRejected: String = "extension.registration_rejected"
     /// A video streaming session was created.
     public static let videoSessionOpened: String = "video.session_opened"

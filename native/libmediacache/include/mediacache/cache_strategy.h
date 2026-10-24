@@ -149,6 +149,11 @@ class ICacheStrategy {
 public:
     virtual ~ICacheStrategy() = default;
     virtual std::string type() const = 0;
+    /**
+     * Optionally receives the owning cache's logger, once the cache is built.
+     * Default no-op, as for the adapters' `attachLog`.
+     */
+    virtual void attachLog(const log::Logger&) {}
     /** What range, streaming and member paths do under this strategy. */
     virtual StreamingBehaviour streaming() const { return StreamingBehaviour::CacheFirst; }
     /** Resolve one whole-asset request. Runs synchronously on the `get()` thread; may block. */
@@ -224,7 +229,10 @@ public:
                      const std::vector<StrategyDescriptor>& strategies,
                      log::Logger log = {});
 
-    /** Where the once-per-type `strategy.unregistered` warning goes. */
+    /**
+     * Where the once-per-type `strategy.unregistered` warning goes. Also
+     * attached to every instance built from now on, and to those built so far.
+     */
     void setLog(log::Logger log);
 
     const std::shared_ptr<ICacheStrategy>& cacheLevel() const { return cacheLevel_; }
@@ -249,6 +257,8 @@ public:
 
 private:
     std::shared_ptr<ICacheStrategy> lookup(const std::string& type);
+    static std::shared_ptr<ICacheStrategy> build(const std::string& type, const ScalarConfig& config,
+                                                 const log::Logger& log);
 
     log::Logger log_;
     std::string cacheLevelType_;

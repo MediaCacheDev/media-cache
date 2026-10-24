@@ -147,6 +147,24 @@ final class CachePluginTests: XCTestCase {
         XCTAssertEqual(try answered.map { String(decoding: try $0.data(), as: UTF8.self) }, "placeholder-body")
     }
 
+    // MARK: - A strategy written in C
+
+    func testCStrategyIsSelectedByTypeAndServesItsCachedCopy() async throws {
+        let server = try makeServer(body: "c-strategy-body")
+        let url = server.url("/c-strategy.bin")
+        XCTAssertEqual(mc_test_register_stale_fallback(-1), 0)
+
+        let cache = makeCache(basePath: makeTempDir(), plugins: [])
+        let fetched = try await cache.get(url, strategy: .custom("c-stale-fallback")).value
+        XCTAssertEqual(fetched?.fromCache, false)
+        XCTAssertEqual(try fetched.map { String(decoding: try $0.data(), as: UTF8.self) }, "c-strategy-body")
+
+        server.stop()
+        let cached = try await cache.get(url, strategy: .custom("c-stale-fallback")).value
+        XCTAssertEqual(cached?.fromCache, true)
+        XCTAssertEqual(try cached.map { String(decoding: try $0.data(), as: UTF8.self) }, "c-strategy-body")
+    }
+
     // MARK: - Helpers
 
     private func makeTempDir() -> String {

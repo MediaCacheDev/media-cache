@@ -60,6 +60,7 @@ set(MC_SOURCES
     src/ext_storage_adapter.cpp
     src/ext_index_adapter.cpp
     src/ext_cache_plugin.cpp
+    src/ext_cache_strategy.cpp
     src/ext_http_transport.cpp
     src/ext_eviction_policy.cpp
     src/range_map.cpp
@@ -294,18 +295,20 @@ if(MC_BUILD_TESTS)
         tests/test_ext_cache_plugin.cpp
         tests/test_capi_platform.cpp
         tests/test_ext_http_transport.cpp
+        tests/test_ext_cache_strategy.cpp
     )
 
     # The tester-plugins "xor-fs" encrypting storage example needs only the
     # public headers, so its test always builds. So do the "c-memory",
-    # "c-largest-first" and "c-gatekeeper" examples, which are plain C -
-    # compiled as C, to prove the ABI from C.
+    # "c-largest-first", "c-gatekeeper" and "c-stale-fallback" examples, which
+    # are plain C - compiled as C, to prove the ABI from C.
     set(MC_TESTER_PLUGINS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../tester-plugins)
     enable_language(C)
     set(MC_TESTER_PLUGINS_C_SOURCES
         ${MC_TESTER_PLUGINS_DIR}/memory_adapters_example.c
         ${MC_TESTER_PLUGINS_DIR}/eviction_policy_example.c
-        ${MC_TESTER_PLUGINS_DIR}/cache_plugin_example.c)
+        ${MC_TESTER_PLUGINS_DIR}/cache_plugin_example.c
+        ${MC_TESTER_PLUGINS_DIR}/strategy_example.c)
     list(APPEND MC_TEST_SOURCES
         ${MC_TESTER_PLUGINS_DIR}/xor_fs_adapter_example.cpp
         ${MC_TESTER_PLUGINS_C_SOURCES})
