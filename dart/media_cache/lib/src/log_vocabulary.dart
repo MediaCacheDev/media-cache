@@ -113,7 +113,7 @@ class LogEvents {
   static const String indexLoaded = 'index.loaded';
   /// The metadata index was persisted.
   static const String indexFlushed = 'index.flushed';
-  /// Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. `reason` says which write failed: `record-write` (one entry, `cacheKey` names it), `meta-write` (the index-wide doc, which after a checkpoint holds every entry), or `record-prune` (reclaiming records a checkpoint superseded - cosmetic, it only costs disk).
+  /// Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. `reason` says which write failed: `record-write` (one entry, `cacheKey` names it), `meta-write` (the index-wide doc, which after a checkpoint holds every entry), or `record-prune` (reclaiming records a checkpoint superseded - cosmetic, it only costs disk). Native also reports a throw from the index adapter by when it happened: `coalesced` (the background flush), `write-through`, `pushdown-freshness` (the flush before a query-pushdown eviction ranking, which then ranks in memory instead), `dispose` and `shutdown`. Unwritten changes stay pending, and the background flush retries them with a backoff that doubles from one second to a minute.
   static const String indexFlushFailed = 'index.flush_failed';
   /// A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead.
   static const String indexRefreshFailed = 'index.refresh_failed';
@@ -125,7 +125,7 @@ class LogEvents {
   static const String indexPushdownRetry = 'index.pushdown_retry';
   /// A sync pass found an index record whose payload is missing, and dropped the record.
   static const String indexOrphanDetected = 'index.orphan_detected';
-  /// A storage/index reconciliation pass failed. The cache keeps serving from the index it already has, which may still name payloads that are gone.
+  /// A storage/index reconciliation pass failed. The cache keeps serving from the index it already has, which may still name payloads that are gone. `reason` is `on-startup` or `periodic`. A failed startup pass does not count as done, so `waitForStartupSync` returns false; the periodic pass still runs on schedule.
   static const String indexSyncFailed = 'index.sync_failed';
   /// An index/filesystem reconciliation pass finished.
   static const String indexSyncCompleted = 'index.sync_completed';
@@ -139,13 +139,13 @@ class LogEvents {
   static const String signedUrlResolveFailed = 'signed_url.resolve_failed';
   /// An eviction pass completed.
   static const String evictionRun = 'eviction.run';
-  /// The cache is over its size budget and the pass could not bring it back under - everything left is pinned, protected, or a plugin refused. Nothing retries harder than the next scheduled pass, so a cache in this state stays over budget indefinitely.
+  /// The cache is over its size budget and the pass could not bring it back under - everything left is pinned, protected, or a plugin refused. Nothing retries harder than the next scheduled pass, so a cache in this state stays over budget indefinitely. `reason` is `all-candidates-vetoed`, `removal-failed` (native: every remaining candidate's removal threw, see `eviction.failed`) or `no-candidates`.
   static const String evictionBlocked = 'eviction.blocked';
-  /// An eviction pass threw. Scheduled passes previously discarded the promise, so a failing sweep surfaced only as an unhandled rejection - or not at all.
+  /// Eviction failed, and the failure was contained rather than allowed to escape the pass. In JS, `reason` names the scheduled pass that threw (`scheduled-cleanup`, `proactive-sweep`, `idle-sweep`); those passes previously discarded the promise, so a failing sweep surfaced only as an unhandled rejection - or not at all. Native reports at a finer grain: `remove-threw` (the storage or index adapter threw while removing `cacheKey`; the key is left in place and skipped for the rest of the pass, and the pass carries on with the next candidate), `policy-threw` (the eviction policy threw while ranking; the pass ends), and the background stage names above plus `storage-pressure` for anything that reached the cleanup thread, which keeps running.
   static const String evictionFailed = 'eviction.failed';
   /// A plugin vetoed the eviction of an entry.
   static const String evictionVetoed = 'eviction.vetoed';
-  /// An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy.
+  /// An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy. A throw from `cacheWillEvict` counts as a veto: the entry is kept.
   static const String pluginHookFailed = 'plugin.hook_failed';
   /// An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained.
   static const String listenerThrew = 'listener.threw';

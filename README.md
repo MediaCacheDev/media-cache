@@ -4202,6 +4202,7 @@ On iOS / Android / desktop both surfaces live in the C++ core and are **swappabl
 
 - **`StorageAdapter`** (data plane): implement `read` / `write` / `delete` / `exists` (+ optional range reads) - back it with a remote API, an encrypted store, anything. The [Electron main-process example](#electron) is just the filesystem adapter.
 - **`IndexAdapter`** (metadata): implement the tier-0 blob methods and you're done - declare `granularEntries` / `granularChunks` / `query` capabilities only if your backend can honor them, and the core unlocks the corresponding fast paths. Tutorial: [Writing a custom index adapter](#writing-a-custom-index-adapter).
+- Either may throw when its backend fails; see [When an adapter, policy or plugin throws](#when-an-adapter-policy-or-plugin-throws) for what the cache does with it.
 
 <!-- docs:platforms ionic -->
 
@@ -7674,6 +7675,27 @@ Failures that recover are never silent, and failures that do not recover are
 never *only* logged. On the C ABI, where there is no exception to throw, every
 `mc_*` function leaves its reason in thread-local `mc_last_error()` /
 `mc_last_error_code()` in addition to emitting `bridge.call_failed`.
+
+### When an adapter, policy or plugin throws
+
+A custom storage adapter, index adapter, eviction policy or plugin is called
+from your own calls, and also from the cache's background work: the index
+flush, eviction sweeps, and storage/index sync. On your own calls, a throw comes
+back to you as described above. On background work there is no caller to
+return it to, so the native core contains it, logs it, and carries on:
+
+| What threw | What the cache does | Logged as |
+|---|---|---|
+| Index adapter, while writing | The changes stay pending in memory and the background flush retries them, backing off from 1 s to 60 s. An explicit `persist()` still throws to its caller, and is retried too. | `index.flush_failed` |
+| Storage or index adapter, while evicting a key | The key is left in place and skipped for the rest of that pass; the pass moves on to the next candidate. | `eviction.failed` (`remove-threw`), then `eviction.blocked` (`removal-failed`) if nothing else could go |
+| Eviction policy, while ranking | That pass ends. The next scheduled pass asks again. | `eviction.failed` (`policy-threw`) |
+| Plugin `cacheWillEvict` | Counts as a veto, so the entry is kept. JS does the same. | `plugin.hook_failed` |
+| Anything during a sync pass | The pass stops. A failed startup pass does not count as done, so `waitForStartupSync` returns false; periodic passes keep their schedule. | `index.sync_failed` |
+| Anything else in a background sweep, such as the free-space probe | That stage is skipped for this tick; the cleanup thread keeps running. | `eviction.failed` (the stage name) |
+
+So throw when your backend genuinely failed. Returning a made-up value
+instead - an empty read, a missing record - is worse: the cache cannot tell it
+from the truth and acts on it.
 
 ---
 

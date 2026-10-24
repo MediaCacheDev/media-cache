@@ -455,6 +455,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     // pattern used by hybrid SDKs.
     if (!config.plugins.empty()) {
         pluginRegistry_ = std::make_unique<CachePluginRegistry>(config.plugins);
+        pluginRegistry_->setLog(log_);
         strategy_->setPluginRegistry(pluginRegistry_.get());
         eviction_->setPluginRegistry(pluginRegistry_.get());
     }
@@ -645,7 +646,18 @@ MediaCache::~MediaCache() {
     // be walking the index.
     sync_->stop();
     downloads_->stop();
-    index_->persist();
+    // A destructor that throws terminates the process, and the index adapter
+    // may be host code. The metadata since the last good flush is lost, which
+    // is the most this can cost.
+    try {
+        index_->persist();
+    } catch (const std::exception& e) {
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_FLUSH_FAILED, log::reason("shutdown"),
+                log::str(MC_LOG_FIELD_ERROR, e.what()));
+    } catch (...) {
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_FLUSH_FAILED, log::reason("shutdown"),
+                log::str(MC_LOG_FIELD_ERROR, "unknown exception"));
+    }
 
     // Last thing said, and said after the barriers above: if a worker thread
     // were still running, its records could arrive after this one.

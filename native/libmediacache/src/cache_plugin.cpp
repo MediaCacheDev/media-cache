@@ -80,9 +80,30 @@ bool CachePluginRegistry::runCacheWillEvict(const PluginContext& ctx,
                                             const std::string& cacheKey) {
     for (auto& p : plugins_) {
         if (!p) continue;
-        if (!p->cacheWillEvict(ctx, cacheKey)) return false;
+        try {
+            if (!p->cacheWillEvict(ctx, cacheKey)) return false;
+        } catch (const std::exception& e) {
+            reportEvictHookThrow(*p, cacheKey, e.what());
+            return false;
+        } catch (...) {
+            reportEvictHookThrow(*p, cacheKey, "unknown exception");
+            return false;
+        }
     }
     return true;
+}
+
+void CachePluginRegistry::reportEvictHookThrow(CachePlugin& plugin, const std::string& cacheKey,
+                                               const char* what) noexcept {
+    std::string name;
+    try {
+        name = plugin.name();
+    } catch (...) {
+        // `name()` is plugin code too. The veto stands either way.
+    }
+    MC_ERROR(log_, MC_LOG_EVENT_PLUGIN_HOOK_FAILED, log::str(MC_LOG_FIELD_HOOK, "cacheWillEvict"),
+             log::str(MC_LOG_FIELD_PLUGIN, name), log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
+             log::str(MC_LOG_FIELD_ERROR, what));
 }
 
 std::optional<GetResult> CachePluginRegistry::runHandlerDidError(

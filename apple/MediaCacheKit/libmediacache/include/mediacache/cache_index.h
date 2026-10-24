@@ -454,6 +454,15 @@ private:
 
     // ── Coalesced persistence (design §9.6) ────────────────────────────
     void writeToDisk(bool fullSnapshot);  // the actual file write; takes mutex_
+    /**
+     * `writeToDisk` for the callers with nobody to throw to: the flush thread,
+     * write-through mutations (which may run on the eviction or sync thread),
+     * the pushdown freshness flush and `dispose()` (run from the destructor).
+     * An adapter that throws there used to terminate the process. Logs
+     * `index.flush_failed` with `reason` and returns false; the dirty and
+     * removed sets survive a failed write, so the next flush retries them.
+     */
+    bool tryWriteToDisk(bool fullSnapshot, const char* reason) noexcept;
     void flushLoop();            // background debounce/flush worker
     IndexPersistConfig persistConfig_;
     mutable std::mutex schedMutex_;           // guards the scheduler state below
@@ -466,6 +475,21 @@ private:
     int pendingCount_ = 0;
     std::chrono::steady_clock::time_point firstDirtyAt_;
     std::chrono::steady_clock::time_point lastDirtyAt_;
+    // Retry backoff after a failed background flush: doubles per consecutive
+    // failure up to the cap, resets on the first success. A backend that is
+    // down is retried about once a minute rather than on every mutation.
+    int flushFailures_ = 0;
+    int64_t flushRetryBaseMs_ = 1'000;
+    static constexpr int64_t kFlushRetryMaxMs = 60'000;
+    int64_t flushRetryDelayLocked() const;
+
+public:
+    /// The backoff starts at a second, so tests shorten it rather than wait.
+    /// Not part of the supported surface.
+    void setFlushRetryBaseMsForTest(int64_t ms) {
+        std::lock_guard<std::mutex> lk(schedMutex_);
+        flushRetryBaseMs_ = ms;
+    }
 };
 
 }  // namespace mediacache

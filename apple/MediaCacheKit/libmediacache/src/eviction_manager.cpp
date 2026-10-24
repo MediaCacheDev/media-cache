@@ -7,6 +7,7 @@
 #include <cmath>
 #include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace mediacache {
 
@@ -84,14 +85,44 @@ int EvictionManager::evictExpired() {
             continue;
         }
         int64_t freed = entry.has_value() ? entry->cachedBytes : 0;
-        store_.deleteAll(cacheKey);
-        index_.remove(cacheKey);
+        try {
+            store_.deleteAll(cacheKey);
+            index_.remove(cacheKey);
+        } catch (const std::exception& e) {
+            reportRemovalFailure(cacheKey, e.what());
+            continue;
+        } catch (...) {
+            reportRemovalFailure(cacheKey, "unknown exception");
+            continue;
+        }
         // Expiry folds into CacheEvicted with reason "ttl" (parity with the JS
         // core, which never emits a distinct CacheExpired event).
         emitEvicted(cacheKey, "ttl", freed);
         count++;
     }
     return count;
+}
+
+void EvictionManager::reportRemovalFailure(const std::string& cacheKey,
+                                           const char* what) noexcept {
+    MC_ERROR(log_, MC_LOG_EVENT_EVICTION_FAILED, log::reason("remove-threw"),
+             log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey), log::str(MC_LOG_FIELD_ERROR, what));
+}
+
+void EvictionManager::reportPassFailure(const char* reason, const char* what) noexcept {
+    MC_ERROR(log_, MC_LOG_EVENT_EVICTION_FAILED, log::reason(reason),
+             log::str(MC_LOG_FIELD_ERROR, what));
+}
+
+void EvictionManager::runContained(const char* reason,
+                                   const std::function<void()>& stage) noexcept {
+    try {
+        stage();
+    } catch (const std::exception& e) {
+        reportPassFailure(reason, e.what());
+    } catch (...) {
+        reportPassFailure(reason, "unknown exception");
+    }
 }
 
 // Synthetic-key sentinel for packed-chunk eviction candidates (design §6.4).
@@ -106,6 +137,9 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
     const auto startedAt = std::chrono::steady_clock::now();
     const int64_t sizeBefore = index_.getTotalCachedSize();
     int vetoed = 0;
+    // Keys whose removal threw. Excluded from later rounds of this pass, or
+    // the policy would rank the same failing key first every round.
+    std::unordered_set<std::string> failed;
     while (index_.getTotalCachedSize() > targetSize) {
         // Side map: synthetic candidate key → the packed chunk it stands for, so
         // a chosen synthetic candidate can be resolved back to (parent, offset,
@@ -120,92 +154,104 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
         std::unordered_map<std::string, SynthChunk> synthChunks;
         std::vector<std::string> cacheKeys;
 
-        // ── Tier-3 query pushdown (tier3-query-pushdown-design.md §3) ──
-        // A query-capable backend ranks the candidates itself; the core only
-        // re-checks each returned key against the live index for state the
-        // backend can't know (raced deletes/pins, in-flight protection).
-        // Zero usable keys - for any reason - falls through to the in-memory
-        // path below, so correctness never depends on the query.
-        if (index_.adapter().caps().query && !index_.hasChunkGranularityParents()) {
-            if (auto descriptor = config_.policy->queryDescriptor()) {
-                // Over-fetch to absorb the host-side post-filtering (§2.5).
-                auto raw = index_.queryEvictionCandidates(
-                    *descriptor, /*count=*/kEvictionBatch * 2 + 8,
-                    IndexEvictionFilters{});
-                for (auto& cacheKey : raw) {
-                    auto e = index_.get(cacheKey);
-                    if (!e.has_value() || e->pinned) continue;
-                    if (!e->parentCacheKey.empty()) continue;  // top-level rows only
-                    if (isFailureOnlyEntry(*e)) continue;  // frees no bytes
-                    if (cacheKeyProtected_ && cacheKeyProtected_(cacheKey)) continue;
-                    cacheKeys.push_back(std::move(cacheKey));
-                    if (static_cast<int>(cacheKeys.size()) >= kEvictionBatch) break;
+        try {
+            // ── Tier-3 query pushdown (tier3-query-pushdown-design.md §3) ──
+            // A query-capable backend ranks the candidates itself; the core only
+            // re-checks each returned key against the live index for state the
+            // backend can't know (raced deletes/pins, in-flight protection).
+            // Zero usable keys - for any reason - falls through to the in-memory
+            // path below, so correctness never depends on the query.
+            if (index_.adapter().caps().query && !index_.hasChunkGranularityParents()) {
+                if (auto descriptor = config_.policy->queryDescriptor()) {
+                    // Over-fetch to absorb the host-side post-filtering (§2.5).
+                    auto raw = index_.queryEvictionCandidates(
+                        *descriptor, /*count=*/kEvictionBatch * 2 + 8,
+                        IndexEvictionFilters{});
+                    for (auto& cacheKey : raw) {
+                        if (failed.count(cacheKey) != 0) continue;
+                        auto e = index_.get(cacheKey);
+                        if (!e.has_value() || e->pinned) continue;
+                        if (!e->parentCacheKey.empty()) continue;  // top-level rows only
+                        if (isFailureOnlyEntry(*e)) continue;  // frees no bytes
+                        if (cacheKeyProtected_ && cacheKeyProtected_(cacheKey)) continue;
+                        cacheKeys.push_back(std::move(cacheKey));
+                        if (static_cast<int>(cacheKeys.size()) >= kEvictionBatch) break;
+                    }
                 }
             }
-        }
 
-        if (cacheKeys.empty()) {
-            // In-memory path (no pushdown, or nothing usable this round):
-            // build a filtered view of entries for the eviction policy.
-            std::unordered_map<std::string, CacheEntry> filteredEntries;
+            if (cacheKeys.empty()) {
+                // In-memory path (no pushdown, or nothing usable this round):
+                // build a filtered view of entries for the eviction policy.
+                std::unordered_map<std::string, CacheEntry> filteredEntries;
 
-            for (const auto& [k, v] : index_.entries()) {
-                if (v.pinned) continue;
-                // A negative-cache row holds a failure record and no bytes, so
-                // evicting it under byte pressure frees nothing while dropping
-                // the record that was sparing the origin. Its own bound is
-                // `negativeCache.maxEntries`, enforced where the records are
-                // written (design §9).
-                if (isFailureOnlyEntry(v)) continue;
-                // In-flight protection: never evict a resource that is currently
-                // being downloaded (deleting its bytes mid-write corrupts the
-                // stream). Applies to the parent key and, transitively, its chunks.
-                const std::string& protectKey = v.parentCacheKey.empty() ? k : v.parentCacheKey;
-                if (cacheKeyProtected_ && cacheKeyProtected_(protectKey)) continue;
-                // Check if parent is pinned (chunk inherits parent pinned status)
-                if (!v.parentCacheKey.empty()) {
-                    auto parent = index_.get(v.parentCacheKey);
-                    if (parent.has_value() && parent->pinned) continue;
-                }
+                for (const auto& [k, v] : index_.entries()) {
+                    if (v.pinned) continue;
+                    if (failed.count(k) != 0) continue;
+                    // A negative-cache row holds a failure record and no bytes, so
+                    // evicting it under byte pressure frees nothing while dropping
+                    // the record that was sparing the origin. Its own bound is
+                    // `negativeCache.maxEntries`, enforced where the records are
+                    // written (design §9).
+                    if (isFailureOnlyEntry(v)) continue;
+                    // In-flight protection: never evict a resource that is currently
+                    // being downloaded (deleting its bytes mid-write corrupts the
+                    // stream). Applies to the parent key and, transitively, its chunks.
+                    const std::string& protectKey = v.parentCacheKey.empty() ? k : v.parentCacheKey;
+                    if (cacheKeyProtected_ && cacheKeyProtected_(protectKey)) continue;
+                    // Check if parent is pinned (chunk inherits parent pinned status)
+                    if (!v.parentCacheKey.empty()) {
+                        auto parent = index_.get(v.parentCacheKey);
+                        if (parent.has_value() && parent->pinned) continue;
+                    }
 
-                if (v.parentCacheKey.empty()) {
-                    // Top-level entry (parent or non-video)
-                    if (v.evictionGranularity == "chunk") {
-                        // Chunk-granularity composite parent: skip the parent and
-                        // synthesize one candidate per packed chunk so the configured
-                        // policy ranks chunks the same way it ranks entries (§6.4).
-                        for (const auto& [chunkId, cm] : v.chunks) {
-                            std::string synthKey =
-                                kPackedChunkPrefix + k + "\x01" + chunkId;
-                            CacheEntry cand;
-                            cand.cacheKey = synthKey;
-                            cand.parentCacheKey = k;  // marks it as a chunk for the policy
-                            cand.cachedBytes = cm.length;
-                            cand.lastAccessedAt = cm.lastAccessedAt;
-                            cand.createdAt = cm.createdAt;
-                            cand.accessCount = cm.accessCount;
-                            cand.score = cm.score;
-                            filteredEntries[synthKey] = std::move(cand);
-                            synthChunks[synthKey] = {k, chunkId, cm.offset, cm.length};
+                    if (v.parentCacheKey.empty()) {
+                        // Top-level entry (parent or non-video)
+                        if (v.evictionGranularity == "chunk") {
+                            // Chunk-granularity composite parent: skip the parent and
+                            // synthesize one candidate per packed chunk so the configured
+                            // policy ranks chunks the same way it ranks entries (§6.4).
+                            for (const auto& [chunkId, cm] : v.chunks) {
+                                std::string synthKey =
+                                    kPackedChunkPrefix + k + "\x01" + chunkId;
+                                if (failed.count(synthKey) != 0) continue;
+                                CacheEntry cand;
+                                cand.cacheKey = synthKey;
+                                cand.parentCacheKey = k;  // marks it as a chunk for the policy
+                                cand.cachedBytes = cm.length;
+                                cand.lastAccessedAt = cm.lastAccessedAt;
+                                cand.createdAt = cm.createdAt;
+                                cand.accessCount = cm.accessCount;
+                                cand.score = cm.score;
+                                filteredEntries[synthKey] = std::move(cand);
+                                synthChunks[synthKey] = {k, chunkId, cm.offset, cm.length};
+                            }
+                            continue;
                         }
-                        continue;
-                    }
-                    // video-level eviction or non-video entry: include parent
-                    filteredEntries[k] = v;
-                } else {
-                    // Legacy child-row chunk entry (progressive). Composite parents
-                    // carry no child rows - their chunks are synthesized above.
-                    auto parent = index_.get(v.parentCacheKey);
-                    if (parent.has_value() && parent->evictionGranularity == "chunk") {
-                        // Chunk-level eviction: include chunks as candidates
+                        // video-level eviction or non-video entry: include parent
                         filteredEntries[k] = v;
+                    } else {
+                        // Legacy child-row chunk entry (progressive). Composite parents
+                        // carry no child rows - their chunks are synthesized above.
+                        auto parent = index_.get(v.parentCacheKey);
+                        if (parent.has_value() && parent->evictionGranularity == "chunk") {
+                            // Chunk-level eviction: include chunks as candidates
+                            filteredEntries[k] = v;
+                        }
+                        // else: video-level eviction, parent is the candidate, skip chunks
                     }
-                    // else: video-level eviction, parent is the candidate, skip chunks
                 }
-            }
 
-            cacheKeys = config_.policy->getEvictionCandidates(filteredEntries,
-                                                         kEvictionBatch);
+                cacheKeys = config_.policy->getEvictionCandidates(filteredEntries,
+                                                             kEvictionBatch);
+            }
+        } catch (const std::exception& e) {
+            // No ranking, no candidates: this pass cannot make progress.
+            reportPassFailure("policy-threw", e.what());
+            break;
+        } catch (...) {
+            reportPassFailure("policy-threw", "unknown exception");
+            break;
         }
         if (cacheKeys.empty()) break;
 
@@ -214,100 +260,113 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
             // Packed-chunk candidate (composite, §6.4): resolve to the parent and
             // drop just this chunk's bytes + packed record.
             auto synthIt = synthChunks.find(cacheKey);
-            if (synthIt != synthChunks.end()) {
-                const SynthChunk& sc = synthIt->second;
-                auto parent = index_.get(sc.parentCacheKey);
-                if (!parent.has_value() || parent->pinned) continue;
+            const std::string& reportKey =
+                synthIt != synthChunks.end() ? synthIt->second.parentCacheKey : cacheKey;
+            try {
+                if (synthIt != synthChunks.end()) {
+                    const SynthChunk& sc = synthIt->second;
+                    auto parent = index_.get(sc.parentCacheKey);
+                    if (!parent.has_value() || parent->pinned) continue;
 
-                if (plugins_ && !plugins_->empty()) {
-                    PluginContext pctx{parent->url, sc.parentCacheKey, nullptr};
-                    if (!plugins_->runCacheWillEvict(pctx, sc.parentCacheKey)) continue;
-                }
+                    if (plugins_ && !plugins_->empty()) {
+                        PluginContext pctx{parent->url, sc.parentCacheKey, nullptr};
+                        if (!plugins_->runCacheWillEvict(pctx, sc.parentCacheKey)) continue;
+                    }
 
-                store_.deleteRange(sc.parentCacheKey, sc.offset, sc.offset + sc.length);
-                parent->chunks.erase(sc.chunkId);
-                parent->cachedBytes -= sc.length;
-                if (parent->cachedBytes < 0) parent->cachedBytes = 0;
-                count++;
-                evictedAny = true;
-
-                if (parent->chunks.empty()) {
-                    // Last chunk gone - reclaim the parent entirely.
-                    int64_t freed = parent->cachedBytes;
-                    store_.deleteAll(sc.parentCacheKey);
-                    index_.remove(sc.parentCacheKey);
-                    emitEvicted(sc.parentCacheKey, reason, freed);
+                    store_.deleteRange(sc.parentCacheKey, sc.offset, sc.offset + sc.length);
+                    parent->chunks.erase(sc.chunkId);
+                    parent->cachedBytes -= sc.length;
+                    if (parent->cachedBytes < 0) parent->cachedBytes = 0;
                     count++;
-                } else {
-                    index_.put(*parent);
-                }
-                if (index_.getTotalCachedSize() <= targetSize) break;
-                continue;
-            }
+                    evictedAny = true;
 
-            auto entry = index_.get(cacheKey);
-            if (!entry.has_value()) continue;
-            if (entry->pinned) continue;
-
-            // Plugin veto. Plugins may block eviction of specific keys
-            // (e.g. pinned-via-user-logic, currently-in-use by the app).
-            if (plugins_ && !plugins_->empty()) {
-                PluginContext pctx{entry->url, cacheKey, nullptr};
-                if (!plugins_->runCacheWillEvict(pctx, cacheKey)) {
-                    ++vetoed;
-                    MC_DEBUG(log_, MC_LOG_EVENT_EVICTION_VETOED,
-                             log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey), log::reason("plugin"));
+                    if (parent->chunks.empty()) {
+                        // Last chunk gone - reclaim the parent entirely.
+                        int64_t freed = parent->cachedBytes;
+                        store_.deleteAll(sc.parentCacheKey);
+                        index_.remove(sc.parentCacheKey);
+                        emitEvicted(sc.parentCacheKey, reason, freed);
+                        count++;
+                    } else {
+                        index_.put(*parent);
+                    }
+                    if (index_.getTotalCachedSize() <= targetSize) break;
                     continue;
                 }
-            }
 
-            if (!entry->parentCacheKey.empty()) {
-                // Evicting a chunk
-                if (entry->chunkType == "progressive" || entry->chunkStart != entry->chunkEnd) {
-                    // Progressive chunk: delete the byte range from shared file
-                    store_.deleteRange(entry->parentCacheKey, entry->chunkStart, entry->chunkEnd);
-                } else {
-                    // HLS/DASH segment: delete the whole segment file
-                    store_.deleteAll(cacheKey);
-                }
-                // Update parent's cachedBytes
-                auto parent = index_.get(entry->parentCacheKey);
-                if (parent.has_value()) {
-                    parent->cachedBytes -= entry->cachedBytes;
-                    if (parent->cachedBytes < 0) parent->cachedBytes = 0;
-                    index_.put(*parent);
-                }
-                index_.remove(cacheKey);
-                count++;
-                evictedAny = true;
+                auto entry = index_.get(cacheKey);
+                if (!entry.has_value()) continue;
+                if (entry->pinned) continue;
 
-                // If no chunks remain, remove parent too
-                auto remainingChunks = index_.getChunks(entry->parentCacheKey);
-                if (remainingChunks.empty()) {
-                    int64_t freed = 0;
-                    if (auto p = index_.get(entry->parentCacheKey); p.has_value())
-                        freed = p->cachedBytes;
-                    store_.deleteAll(entry->parentCacheKey);
-                    index_.remove(entry->parentCacheKey);
-                    emitEvicted(entry->parentCacheKey, reason, freed);
-                    count++;
-                }
-            } else {
-                // Evicting a whole video or non-video entry
-                // Also remove all its chunks
-                int64_t freed = entry->cachedBytes;
-                auto chunks = index_.getChunks(cacheKey);
-                for (const auto& chunk : chunks) {
-                    if (!chunk.parentCacheKey.empty()) {
-                        store_.deleteAll(chunk.cacheKey);
+                // Plugin veto. Plugins may block eviction of specific keys
+                // (e.g. pinned-via-user-logic, currently-in-use by the app).
+                if (plugins_ && !plugins_->empty()) {
+                    PluginContext pctx{entry->url, cacheKey, nullptr};
+                    if (!plugins_->runCacheWillEvict(pctx, cacheKey)) {
+                        ++vetoed;
+                        MC_DEBUG(log_, MC_LOG_EVENT_EVICTION_VETOED,
+                                 log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey), log::reason("plugin"));
+                        continue;
                     }
                 }
-                index_.removeChunks(cacheKey);
-                store_.deleteAll(cacheKey);
-                index_.remove(cacheKey);
-                emitEvicted(cacheKey, reason, freed);
-                count++;
-                evictedAny = true;
+
+                if (!entry->parentCacheKey.empty()) {
+                    // Evicting a chunk
+                    if (entry->chunkType == "progressive" || entry->chunkStart != entry->chunkEnd) {
+                        // Progressive chunk: delete the byte range from shared file
+                        store_.deleteRange(entry->parentCacheKey, entry->chunkStart,
+                                           entry->chunkEnd);
+                    } else {
+                        // HLS/DASH segment: delete the whole segment file
+                        store_.deleteAll(cacheKey);
+                    }
+                    // Update parent's cachedBytes
+                    auto parent = index_.get(entry->parentCacheKey);
+                    if (parent.has_value()) {
+                        parent->cachedBytes -= entry->cachedBytes;
+                        if (parent->cachedBytes < 0) parent->cachedBytes = 0;
+                        index_.put(*parent);
+                    }
+                    index_.remove(cacheKey);
+                    count++;
+                    evictedAny = true;
+
+                    // If no chunks remain, remove parent too
+                    auto remainingChunks = index_.getChunks(entry->parentCacheKey);
+                    if (remainingChunks.empty()) {
+                        int64_t freed = 0;
+                        if (auto p = index_.get(entry->parentCacheKey); p.has_value())
+                            freed = p->cachedBytes;
+                        store_.deleteAll(entry->parentCacheKey);
+                        index_.remove(entry->parentCacheKey);
+                        emitEvicted(entry->parentCacheKey, reason, freed);
+                        count++;
+                    }
+                } else {
+                    // Evicting a whole video or non-video entry
+                    // Also remove all its chunks
+                    int64_t freed = entry->cachedBytes;
+                    auto chunks = index_.getChunks(cacheKey);
+                    for (const auto& chunk : chunks) {
+                        if (!chunk.parentCacheKey.empty()) {
+                            store_.deleteAll(chunk.cacheKey);
+                        }
+                    }
+                    index_.removeChunks(cacheKey);
+                    store_.deleteAll(cacheKey);
+                    index_.remove(cacheKey);
+                    emitEvicted(cacheKey, reason, freed);
+                    count++;
+                    evictedAny = true;
+                }
+            } catch (const std::exception& e) {
+                failed.insert(cacheKey);
+                reportRemovalFailure(reportKey, e.what());
+                continue;
+            } catch (...) {
+                failed.insert(cacheKey);
+                reportRemovalFailure(reportKey, "unknown exception");
+                continue;
             }
             if (index_.getTotalCachedSize() <= targetSize) break;
         }
@@ -330,11 +389,13 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
     // comes down - the record naming the cause is the difference between an
     // afternoon of guessing and a one-line answer.
     if (sizeAfter > targetSize) {
-        MC_WARN(log_, MC_LOG_EVENT_EVICTION_BLOCKED,
-                log::reason(vetoed > 0 ? "all-candidates-vetoed" : "no-candidates"),
+        const char* blockedBy = vetoed > 0        ? "all-candidates-vetoed"
+                                : !failed.empty() ? "removal-failed"
+                                                  : "no-candidates";
+        MC_WARN(log_, MC_LOG_EVENT_EVICTION_BLOCKED, log::reason(blockedBy),
                 log::i64(MC_LOG_FIELD_TOTAL_BYTES, sizeAfter),
                 log::i64(MC_LOG_FIELD_MAX_SIZE_BYTES, targetSize),
-                log::i64(MC_LOG_FIELD_COUNT, vetoed));
+                log::i64(MC_LOG_FIELD_COUNT, vetoed + static_cast<int>(failed.size())));
     }
     return count;
 }
@@ -591,7 +652,7 @@ void EvictionManager::startBackgroundCleanup() {
             // Standard eviction
             auto evictInterval = std::chrono::milliseconds(config_.cleanupIntervalMs);
             if (now - lastEvict >= evictInterval) {
-                evict();
+                runContained("scheduled-cleanup", [this] { evict(); });
                 lastEvict = now;
             }
 
@@ -600,7 +661,7 @@ void EvictionManager::startBackgroundCleanup() {
                 auto psInterval = std::chrono::milliseconds(
                     static_cast<int64_t>(config_.proactiveSweep.intervalHours * 3600000.0));
                 if (now - lastProactiveSweep >= psInterval) {
-                    runProactiveSweep();
+                    runContained("proactive-sweep", [this] { runProactiveSweep(); });
                     lastProactiveSweep = now;
                 }
             }
@@ -610,7 +671,7 @@ void EvictionManager::startBackgroundCleanup() {
                 auto idInterval = std::chrono::milliseconds(
                     static_cast<int64_t>(config_.idleCacheDecay.sweepIntervalHours * 3600000.0));
                 if (now - lastIdleSweep >= idInterval) {
-                    runIdleSweep();
+                    runContained("idle-sweep", [this] { runIdleSweep(); });
                     lastIdleSweep = now;
                 }
             }
@@ -624,7 +685,10 @@ void EvictionManager::startBackgroundCleanup() {
                     std::lock_guard<std::mutex> plk(pressureMutex_);
                     provider = freeBytesProvider_;
                 }
-                if (provider) checkStoragePressure(provider());
+                if (provider) {
+                    runContained("storage-pressure",
+                                 [&] { checkStoragePressure(provider()); });
+                }
             }
         }
     });

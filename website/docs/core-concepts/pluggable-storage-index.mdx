@@ -62,6 +62,7 @@ On iOS / Android / desktop both surfaces live in the C++ core and are **swappabl
 
 - **`StorageAdapter`** (data plane): implement `read` / `write` / `delete` / `exists` (+ optional range reads) - back it with a remote API, an encrypted store, anything. The [Electron main-process example](/getting-started/quick-start) is just the filesystem adapter.
 - **`IndexAdapter`** (metadata): implement the tier-0 blob methods and you're done - declare `granularEntries` / `granularChunks` / `query` capabilities only if your backend can honor them, and the core unlocks the corresponding fast paths. Tutorial: [Writing a custom index adapter](/storage/metadata-index#writing-a-custom-index-adapter).
+- Either may throw when its backend fails; see [When an adapter, policy or plugin throws](/core-concepts/logging-error-handling#when-an-adapter-policy-or-plugin-throws) for what the cache does with it.
 
 <PlatformSection platforms="ionic">
 

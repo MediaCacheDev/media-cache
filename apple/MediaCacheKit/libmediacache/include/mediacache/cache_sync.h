@@ -105,13 +105,17 @@ public:
 
     /**
      * Blocks until the startup pass has finished, or `timeoutMs` elapses, or the
-     * worker exits without running one. Returns whether a startup pass completed.
+     * worker exits without running one. Returns whether a startup pass completed;
+     * a pass that threw has finished but not completed, so it returns false.
      * Exists because `start()` is asynchronous and both tests and hosts otherwise
      * have no way to observe a pass that is meant to be invisible.
      */
     bool waitForStartupSync(int64_t timeoutMs);
 
 private:
+    // One automatic pass on the worker thread. Returns false when the pass
+    // threw; the throw is logged as `index.sync_failed` and goes no further.
+    bool runContained(const char* reason, bool removeOrphans) noexcept;
 
     log::Logger log_;
     CacheIndex& index_;
@@ -125,6 +129,9 @@ private:
     std::condition_variable cv_;
     std::mutex startupMutex_;
     std::condition_variable startupCv_;
+    // The startup pass is over, whether or not it succeeded (guarded by
+    // startupMutex_). Without it a failed pass held waiters for their timeout.
+    bool startupEnded_ = false;
 };
 
 }  // namespace mediacache

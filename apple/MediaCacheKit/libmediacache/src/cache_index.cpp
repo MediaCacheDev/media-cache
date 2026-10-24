@@ -797,7 +797,13 @@ void CacheIndex::persist() {
         flushPending_ = false;
         pendingCount_ = 0;
     }
-    writeToDisk(/*fullSnapshot=*/true);
+    try {
+        writeToDisk(/*fullSnapshot=*/true);
+    } catch (...) {
+        // The caller hears about it; the background flush retries it.
+        schedulePersist();
+        throw;
+    }
 }
 
 bool CacheIndex::hasChunkGranularityParents() const {
@@ -833,7 +839,9 @@ std::vector<std::string> CacheIndex::queryEvictionCandidates(
     }
     // Freshness contract (§2.4): the backend must reflect every pending
     // mutation before it ranks. Delta flush - O(changed), no-op when clean.
-    writeToDisk(/*fullSnapshot=*/false);
+    // A backend that cannot take the writes is not current enough to rank,
+    // so the caller ranks in memory this round.
+    if (!tryWriteToDisk(/*fullSnapshot=*/false, "pushdown-freshness")) return {};
     try {
         // No index lock held around the backend query (it may be slow); raced
         // mutations are post-filtered by the caller against the live index.
@@ -1012,6 +1020,26 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
     if (fullSnapshot || metaDirty_) writeMetaLocked();
 }
 
+bool CacheIndex::tryWriteToDisk(bool fullSnapshot, const char* reason) noexcept {
+    try {
+        writeToDisk(fullSnapshot);
+        return true;
+    } catch (const std::exception& e) {
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_FLUSH_FAILED, log::reason(reason),
+                log::str(MC_LOG_FIELD_ERROR, e.what()));
+    } catch (...) {
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_FLUSH_FAILED, log::reason(reason),
+                log::str(MC_LOG_FIELD_ERROR, "unknown exception"));
+    }
+    return false;
+}
+
+int64_t CacheIndex::flushRetryDelayLocked() const {
+    int64_t delay = flushRetryBaseMs_;
+    for (int i = 1; i < flushFailures_ && delay < kFlushRetryMaxMs; ++i) delay *= 2;
+    return std::min(delay, kFlushRetryMaxMs);
+}
+
 void CacheIndex::sweepChunkOrphansLocked() {
     // Stray chunk rows whose parent/member is gone (e.g. left by a crash before
     // the shadow caught up). O(chunk rows), full-snapshot only.
@@ -1045,10 +1073,10 @@ void CacheIndex::schedulePersist() {
             pendingCount_ = 0;
         }
     }
-    if (through) {
-        writeToDisk(/*fullSnapshot=*/false);
-        return;
-    }
+    // A failed write-through falls back to the coalesced path below, so the
+    // flush thread retries it with backoff instead of waiting for the next
+    // mutation to happen along.
+    if (through && tryWriteToDisk(/*fullSnapshot=*/false, "write-through")) return;
     {
         std::lock_guard<std::mutex> lk(schedMutex_);
         if (disposed_) return;
@@ -1094,8 +1122,21 @@ void CacheIndex::flushLoop() {
         flushPending_ = false;
         pendingCount_ = 0;
         lk.unlock();
-        writeToDisk(/*fullSnapshot=*/false);
+        const bool written = tryWriteToDisk(/*fullSnapshot=*/false, "coalesced");
         lk.lock();
+        if (written) {
+            flushFailures_ = 0;
+            continue;
+        }
+
+        // The unwritten keys are still dirty. Re-arm, back off, and let the
+        // coalescing loop above pick them up - together with anything that
+        // changed meanwhile - once the delay is over.
+        ++flushFailures_;
+        const auto delay = std::chrono::milliseconds(flushRetryDelayLocked());
+        flushPending_ = true;
+        firstDirtyAt_ = lastDirtyAt_ = std::chrono::steady_clock::now();
+        schedCv_.wait_for(lk, delay, [this] { return stopFlush_; });
     }
 }
 
@@ -1117,7 +1158,7 @@ void CacheIndex::dispose() {
         flushPending_ = false;
         pendingCount_ = 0;
     }
-    if (pending) writeToDisk(/*fullSnapshot=*/false);
+    if (pending) tryWriteToDisk(/*fullSnapshot=*/false, "dispose");
 }
 
 void CacheIndex::load() {

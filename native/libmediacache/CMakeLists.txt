@@ -281,6 +281,7 @@ if(MC_BUILD_TESTS)
         tests/test_storage_pressure.cpp
         tests/test_query_pushdown.cpp
         tests/test_xor_fs_adapter.cpp
+        tests/test_background_failures.cpp
     )
 
     # The tester-plugins "xor-fs" encrypting storage example needs only the

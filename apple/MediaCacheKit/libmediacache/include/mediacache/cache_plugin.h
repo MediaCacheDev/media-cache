@@ -1,6 +1,7 @@
 #pragma once
 #include "scalar_config.h"     // ScalarConfig / ConfigValue + config* helpers
 #include "strategy_engine.h"   // for GetOptions / GetResult
+#include "logging.h"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -110,7 +111,9 @@ public:
 
     /** Called before an eviction candidate is actually removed. Return
         `false` to veto this eviction; the engine will move to the next
-        candidate. Default: allow. */
+        candidate. Default: allow. Throwing counts as a veto - a hook that
+        failed to answer has not consented to the delete - and is reported
+        as `plugin.hook_failed`. */
     virtual bool cacheWillEvict(const PluginContext& /*ctx*/,
                                 const std::string& /*cacheKey*/) {
         return true;
@@ -177,6 +180,9 @@ public:
     bool empty() const { return plugins_.empty(); }
     size_t size() const { return plugins_.size(); }
 
+    /** Where contained hook failures are reported. Silent until set. */
+    void setLog(log::Logger log) { log_ = std::move(log); }
+
     /** Run `requestWillStart` across all plugins. Plugin exceptions
         propagate to the caller. */
     void runRequestWillStart(const PluginContext& ctx);
@@ -192,8 +198,8 @@ public:
     /** Run `cacheWillWrite` in order; the first throw propagates. */
     void runCacheWillWrite(const PluginContext& ctx, const std::string& filePath);
 
-    /** Short-circuits on first `false`. Returns `true` iff all plugins
-        allow the eviction. */
+    /** Short-circuits on first `false` or throw. Returns `true` iff all
+        plugins allow the eviction. Never throws. */
     bool runCacheWillEvict(const PluginContext& ctx, const std::string& cacheKey);
 
     /** Short-circuits on the first non-nullopt. Returns nullopt when every
@@ -202,7 +208,11 @@ public:
                                                 const std::string& errorMessage);
 
 private:
+    void reportEvictHookThrow(CachePlugin& plugin, const std::string& cacheKey,
+                              const char* what) noexcept;
+
     std::vector<std::shared_ptr<CachePlugin>> plugins_;
+    log::Logger log_;
 };
 
 }  // namespace mediacache

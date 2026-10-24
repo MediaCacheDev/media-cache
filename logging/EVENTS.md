@@ -116,13 +116,13 @@ the situation provides them.
 |---|---|---|---|---|
 | `index.loaded` | `info` | The metadata index was loaded from disk. `mode` is `snapshot` when the consolidated copy in the meta doc was usable (one read) or `scan` when every per-entry record had to be opened. | `entryCount`, `durationMs` | `mode` |
 | `index.flushed` | `debug` | The metadata index was persisted. | `entryCount`, `durationMs` | - |
-| `index.flush_failed` | `warn` | Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. `reason` says which write failed: `record-write` (one entry, `cacheKey` names it), `meta-write` (the index-wide doc, which after a checkpoint holds every entry), or `record-prune` (reclaiming records a checkpoint superseded - cosmetic, it only costs disk). | `reason` | `cacheKey`, `error`, `errorCode` |
+| `index.flush_failed` | `warn` | Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. `reason` says which write failed: `record-write` (one entry, `cacheKey` names it), `meta-write` (the index-wide doc, which after a checkpoint holds every entry), or `record-prune` (reclaiming records a checkpoint superseded - cosmetic, it only costs disk). Native also reports a throw from the index adapter by when it happened: `coalesced` (the background flush), `write-through`, `pushdown-freshness` (the flush before a query-pushdown eviction ranking, which then ranks in memory instead), `dispose` and `shutdown`. Unwritten changes stay pending, and the background flush retries them with a backoff that doubles from one second to a minute. | `reason` | `cacheKey`, `error`, `errorCode` |
 | `index.refresh_failed` | `warn` | A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead. | `cacheKey` | `error`, `errorCode` |
 | `index.record_skipped` | `warn` | An unparseable index record was skipped during load or refresh. Previously silent. | `reason` | `cacheKey` |
 | `index.pushdown_disabled` | `warn` | Query pushdown failed and was suspended, falling back to in-memory eviction scanning. `durationMs` is how long until it is retried. Previously a silent, permanent degradation. | `reason` | `error`, `durationMs` |
 | `index.pushdown_retry` | `debug` | A pushdown cooldown elapsed and the index adapter is being asked to rank again. `count` is the number of consecutive failures so far. | - | `count` |
 | `index.orphan_detected` | `debug` | A sync pass found an index record whose payload is missing, and dropped the record. | `cacheKey` | `url` |
-| `index.sync_failed` | `warn` | A storage/index reconciliation pass failed. The cache keeps serving from the index it already has, which may still name payloads that are gone. | `reason` | `error`, `errorCode` |
+| `index.sync_failed` | `warn` | A storage/index reconciliation pass failed. The cache keeps serving from the index it already has, which may still name payloads that are gone. `reason` is `on-startup` or `periodic`. A failed startup pass does not count as done, so `waitForStartupSync` returns false; the periodic pass still runs on schedule. | `reason` | `error`, `errorCode` |
 | `index.sync_completed` | `info` | An index/filesystem reconciliation pass finished. | `durationMs` | `orphansRemoved`, `entryCount` |
 
 ### `http`
@@ -146,15 +146,15 @@ the situation provides them.
 | Event | Level | Meaning | Always | Sometimes |
 |---|---|---|---|---|
 | `eviction.run` | `debug` | An eviction pass completed. | `freedBytes`, `entriesEvicted`, `durationMs` | `reason`, `totalBytes`, `maxSizeBytes` |
-| `eviction.blocked` | `warn` | The cache is over its size budget and the pass could not bring it back under - everything left is pinned, protected, or a plugin refused. Nothing retries harder than the next scheduled pass, so a cache in this state stays over budget indefinitely. | `reason` | `totalBytes`, `maxSizeBytes`, `entriesEvicted`, `message` |
-| `eviction.failed` | `error` | An eviction pass threw. Scheduled passes previously discarded the promise, so a failing sweep surfaced only as an unhandled rejection - or not at all. | `reason` | `cacheKey`, `error`, `errorCode`, `message` |
+| `eviction.blocked` | `warn` | The cache is over its size budget and the pass could not bring it back under - everything left is pinned, protected, or a plugin refused. Nothing retries harder than the next scheduled pass, so a cache in this state stays over budget indefinitely. `reason` is `all-candidates-vetoed`, `removal-failed` (native: every remaining candidate's removal threw, see `eviction.failed`) or `no-candidates`. | `reason` | `totalBytes`, `maxSizeBytes`, `entriesEvicted`, `message` |
+| `eviction.failed` | `error` | Eviction failed, and the failure was contained rather than allowed to escape the pass. In JS, `reason` names the scheduled pass that threw (`scheduled-cleanup`, `proactive-sweep`, `idle-sweep`); those passes previously discarded the promise, so a failing sweep surfaced only as an unhandled rejection - or not at all. Native reports at a finer grain: `remove-threw` (the storage or index adapter threw while removing `cacheKey`; the key is left in place and skipped for the rest of the pass, and the pass carries on with the next candidate), `policy-threw` (the eviction policy threw while ranking; the pass ends), and the background stage names above plus `storage-pressure` for anything that reached the cleanup thread, which keeps running. | `reason` | `cacheKey`, `error`, `errorCode`, `message` |
 | `eviction.vetoed` | `debug` | A plugin vetoed the eviction of an entry. | `cacheKey`, `plugin` | - |
 
 ### `plugin`
 
 | Event | Level | Meaning | Always | Sometimes |
 |---|---|---|---|---|
-| `plugin.hook_failed` | `error` | An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy. | `hook`, `plugin` | `error`, `errorCode`, `cacheKey` |
+| `plugin.hook_failed` | `error` | An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy. A throw from `cacheWillEvict` counts as a veto: the entry is kept. | `hook`, `plugin` | `error`, `errorCode`, `cacheKey` |
 
 ### `listener`
 

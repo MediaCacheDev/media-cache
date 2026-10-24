@@ -179,6 +179,16 @@ private:
     int evictExpired();
     int evictByPolicy(int64_t targetSize, const char* reason = "size");
 
+    // Failure containment. Removal calls into the storage and index adapters,
+    // ranking calls into the policy, and either may be host code. A throw used
+    // to escape the pass - out of `get()` for the inline size check, and out of
+    // the cleanup thread, where it terminated the process. Now one failed key
+    // is logged and skipped for the rest of the pass, and the cleanup thread
+    // contains anything that still gets through.
+    void reportRemovalFailure(const std::string& cacheKey, const char* what) noexcept;
+    void reportPassFailure(const char* reason, const char* what) noexcept;
+    void runContained(const char* reason, const std::function<void()>& stage) noexcept;
+
     // Storage-pressure state (guarded by pressureMutex_).
     std::mutex pressureMutex_;
     std::function<int64_t()> freeBytesProvider_;

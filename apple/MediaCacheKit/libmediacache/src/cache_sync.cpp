@@ -269,6 +269,10 @@ void CacheSyncEngine::start(const SyncConfig& config) {
     const bool wantsPeriodic = config.periodic && config.intervalMs > 0;
     if (!wantsStartup && !wantsPeriodic) return;
     if (running_.exchange(true)) return;
+    {
+        std::lock_guard<std::mutex> lock(startupMutex_);
+        startupEnded_ = false;
+    }
 
     // One worker for both jobs, so there is exactly one thread to join at
     // teardown and no path by which a pass outlives the subsystems it reads.
@@ -276,12 +280,13 @@ void CacheSyncEngine::start(const SyncConfig& config) {
                                removeOrphans = config.removeOrphanedFiles,
                                intervalMs = config.intervalMs]() {
         if (wantsStartup) {
-            sync(removeOrphans, /*automatic=*/true);
-            // False when teardown cut the pass short, so a waiter is told it did
-            // not get the full reconciliation it asked for.
-            startupDone_.store(running_.load());
+            const bool synced = runContained("on-startup", removeOrphans);
+            // False when the pass threw or teardown cut it short, so a waiter is
+            // told it did not get the full reconciliation it asked for.
+            startupDone_.store(synced && running_.load());
             {
                 std::lock_guard<std::mutex> lock(startupMutex_);
+                startupEnded_ = true;
             }
             startupCv_.notify_all();
         }
@@ -300,10 +305,26 @@ void CacheSyncEngine::start(const SyncConfig& config) {
             lock.unlock();
             // Honours the configured policy, where the old periodic loop
             // hardcoded deletion and silently overrode the host (F3).
-            sync(removeOrphans, /*automatic=*/true);
+            runContained("periodic", removeOrphans);
             lock.lock();
         }
     });
+}
+
+bool CacheSyncEngine::runContained(const char* reason, bool removeOrphans) noexcept {
+    // A pass reads through the storage and index adapters, which may be host
+    // code. Uncaught here, a throw would terminate the process.
+    try {
+        sync(removeOrphans, /*automatic=*/true);
+        return true;
+    } catch (const std::exception& e) {
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_SYNC_FAILED, log::reason(reason),
+                log::str(MC_LOG_FIELD_ERROR, e.what()));
+    } catch (...) {
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_SYNC_FAILED, log::reason(reason),
+                log::str(MC_LOG_FIELD_ERROR, "unknown exception"));
+    }
+    return false;
 }
 
 void CacheSyncEngine::stop() {
@@ -330,7 +351,7 @@ void CacheSyncEngine::stop() {
 bool CacheSyncEngine::waitForStartupSync(int64_t timeoutMs) {
     std::unique_lock<std::mutex> lock(startupMutex_);
     startupCv_.wait_for(lock, std::chrono::milliseconds(timeoutMs), [this]() {
-        return startupDone_.load() || !running_.load();
+        return startupEnded_ || !running_.load();
     });
     return startupDone_.load();
 }
