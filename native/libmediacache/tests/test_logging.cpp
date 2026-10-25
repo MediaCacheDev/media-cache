@@ -574,7 +574,7 @@ TEST(Boundary, RejectedConfigSaysWhy) {
 
     EXPECT_EQ(mc_create(&c), nullptr);
     EXPECT_NE(std::string(mc_last_error()).find("not-a-real-adapter"), std::string::npos);
-    EXPECT_STREQ(mc_last_error_code(), MC_ERROR_BRIDGE_ERROR);
+    EXPECT_STREQ(mc_last_error_code(), MC_ERROR_CONFIG_ERROR);
 
     Record r;
     ASSERT_TRUE(recorder.find(MC_LOG_EVENT_LIFECYCLE_CONFIG_REJECTED, &r));

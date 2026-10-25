@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <mediacache/media_cache.h>
 #include <mediacache/mediacache.h>  // C ABI
+#include <mediacache/log_events.h>
 #include <mediacache/platform_http.h>
 #include <mediacache/index_adapter.h>
 #include <mediacache/storage_adapter.h>
@@ -128,7 +129,7 @@ TEST(AdapterFactoryTest, UnknownAdapterTypeThrowsAtConstruction) {
     config.basePath = tmp.string();
     config.http = std::make_shared<MockPlatformHttp>();
     config.indexAdapterType = "no-such-backend";
-    EXPECT_THROW({ MediaCache c(config); }, std::runtime_error);
+    EXPECT_THROW({ MediaCache c(config); }, std::invalid_argument);
     fs::remove_all(tmp);
 }
 
@@ -550,6 +551,7 @@ TEST(SqliteCapiTest, UnknownAdapterTypeReturnsNull) {
     cfg.ttl = MC_TTL_UNSET;
     cfg.index_adapter_type = "definitely-not-registered";
     EXPECT_EQ(mc_create(&cfg), nullptr);
+    EXPECT_STREQ(mc_last_error_code(), MC_ERROR_CONFIG_ERROR);
     fs::remove_all(tmp);
 }
 

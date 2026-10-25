@@ -330,7 +330,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         cfg["basePath"] = config.basePath;
         indexAdapter = createIndexAdapterFromFactory(type, cfg);
         if (!indexAdapter) {
-            throw std::runtime_error("mediacache: unknown index adapter type '" + type + "'");
+            throw std::invalid_argument("mediacache: unknown index adapter type '" + type + "'");
         }
     }
 
@@ -343,7 +343,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         cfg["basePath"] = config.basePath;
         storageAdapter = createStorageAdapterFromFactory(config.storageAdapterType, cfg);
         if (!storageAdapter) {
-            throw std::runtime_error("mediacache: unknown storage adapter type '" +
+            throw std::invalid_argument("mediacache: unknown storage adapter type '" +
                                      config.storageAdapterType + "'");
         }
     }
