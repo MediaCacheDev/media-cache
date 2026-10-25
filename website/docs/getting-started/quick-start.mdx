@@ -1275,89 +1275,112 @@ assert!(cache.has(&key));
 doesn't wrap yet, such as streaming sessions and composite entries, is one
 `unsafe` call away through `cache.as_raw()` and `mediacache::sys`.
 
-### Extensions in Rust
+### Custom behaviour from Rust
 
-Every extension kind the C API has is a trait: `StorageAdapter`,
-`IndexAdapter`, `EvictionPolicy`, `CachePlugin`, `CacheStrategy` and
-`HttpTransport`. Register an implementation under a type name, and any cache
-created through the same `libmediacache` can select it by that name, from
-Rust or from C code linked into the same binary. Registrations are per copy
-of the library: an SDK that compiles its own core, as MediaCacheKit does,
-has a registry of its own. Or wrap one value for one cache:
+Storage and index adapters, eviction policies, plugins and strategies are
+written in C++ ([adapters](/storage/metadata-index#writing-a-custom-c-adapter),
+[policies](/eviction-cleanup/eviction-expiry#custom-c-eviction-policies-ios--android),
+[plugins](/advanced/cache-plugins#native-c-plugins), [strategies](/core-concepts/cache-strategies#custom-c-strategies)), and Rust
+selects them by name. The built-in ones are already registered; your own
+are compiled into the same binary and registered under names of your choosing.
+`rust/examples/cpp-providers` is a working crate that does this.
+
+```cpp
+// native/providers.cpp
+#include <mediacache/cache_plugin.h>
+
+class RefuseHost final : public mediacache::CachePlugin { /* ... */ };
+
+extern "C" void my_app_register_providers() {
+    mediacache::registerCachePluginFactory(
+        "refuse-host",
+        [](const mediacache::ScalarConfig& config) -> std::shared_ptr<mediacache::CachePlugin> {
+            return std::make_shared<RefuseHost>(mediacache::configString(config, "host", ""));
+        });
+}
+```
 
 ```rust
-use std::collections::HashMap;
-use std::sync::Mutex;
-use mediacache::{register_storage_adapter, Cache, Config, ExtError, StorageAdapter, StorageAdapterInstance};
+// build.rs - with `cc` in [build-dependencies]
+fn main() {
+    cc::Build::new()
+        .cpp(true)
+        .std("c++17")
+        .include(std::env::var("DEP_MEDIACACHE_INCLUDE").unwrap())
+        .file("native/providers.cpp")
+        .compile("providers");
+}
+```
 
-#[derive(Default)]
-struct MemoryStorage(Mutex<HashMap<String, Vec<u8>>>);
+```rust
+use mediacache::{has_cache_plugin, Cache, Config};
 
-impl StorageAdapter for MemoryStorage {
-    fn write_at(&self, key: &str, offset: u64, data: &[u8]) -> Result<(), ExtError> {
-        let mut blobs = self.0.lock().unwrap();
-        let blob = blobs.entry(key.to_owned()).or_default();
-        let end = offset as usize + data.len();
-        if blob.len() < end {
-            blob.resize(end, 0);
-        }
-        blob[offset as usize..end].copy_from_slice(data);
-        Ok(())
-    }
-
-    fn read_at(&self, key: &str, offset: u64, dst: &mut [u8]) -> Result<Option<usize>, ExtError> {
-        let blobs = self.0.lock().unwrap();
-        let Some(blob) = blobs.get(key).filter(|b| offset as usize <= b.len()) else { return Ok(None) };
-        let n = dst.len().min(blob.len() - offset as usize);
-        dst[..n].copy_from_slice(&blob[offset as usize..][..n]);
-        Ok(Some(n))
-    }
-
-    fn remove(&self, key: &str) -> Result<(), ExtError> {
-        self.0.lock().unwrap().remove(key);
-        Ok(())
-    }
+extern "C" {
+    fn my_app_register_providers();
 }
 
-// By name, for any cache in any language. The factory gets the cache's JSON
-// object of scalars, with `basePath` added.
-register_storage_adapter("rust-memory", |_config_json| Ok(MemoryStorage::default()))?;
-let named = Cache::new(Config::new("/tmp/a").storage_adapter_type("rust-memory", None))?;
+unsafe { my_app_register_providers() };
+assert!(has_cache_plugin("refuse-host"));
 
-// Or one instance, for one cache.
-let one_off = Cache::new(
-    Config::new("/tmp/b").storage_adapter(StorageAdapterInstance::new(MemoryStorage::default())?),
+let cache = Cache::new(
+    Config::new("/tmp/mediacache")
+        .storage_adapter_type("sqlite", None)
+        .index_adapter_type("sqlite", None)
+        .eviction_policy_type("lru", None)
+        .plugin("refuse-host", Some(r#"{"host":"ads.example.com"}"#.into())),
 )?;
 ```
 
-The traits follow the C contract, minus the bookkeeping:
+- **Headers.** `mediacache-sys` hands its include directory to the build
+  script of every crate that depends on it directly, as
+  `DEP_MEDIACACHE_INCLUDE`. So list `mediacache-sys` next to `mediacache` in
+  your `[dependencies]`.
+- **One core.** Registrations live in the copy of the core that registered
+  them. Your C++ links against the core `mediacache-sys` builds, which is what
+  happens when both end up in one binary. An SDK that compiles its own core,
+  as MediaCacheKit does, has a registry of its own.
+- **Register explicitly.** Call an exported function, as above, before the
+  first cache that names your types. A static constructor
+  (`__attribute__((constructor))`) also registers, but only if the linker
+  keeps its object file, and it drops one that nothing references from a
+  static library.
+- **Selecting.** `storage_adapter_type`, `index_adapter_type`,
+  `eviction_policy_type` and `plugin` take the registered name and an
+  optional JSON object of scalars, which the factory receives as its
+  `ScalarConfig`; `Cache::new` fails with `CONFIG_ERROR` when a name has
+  nothing registered under it. `strategy` takes a name, with
+  `strategy_config_json` for its config, and a get under an unknown one fails
+  with `UNKNOWN_STRATEGY`. `has_eviction_policy`, `has_cache_plugin` and
+  `has_cache_strategy` check first.
+- **Failures.** A plugin hook that throws fails the get with `PLUGIN_ERROR`;
+  see [When an adapter, policy or plugin throws](/core-concepts/logging-error-handling#when-an-adapter-policy-or-plugin-throws)
+  for the rest.
 
-- **Results.** A method returns `Result<_, ExtError>`. `Ok(None)` is the
-  method's "absent" answer (`MC_CALL_NOT_FOUND`), `ExtError::Unsupported`
-  makes the core behave as if the method were missing, and
-  `ExtError::with_code(codes::STORAGE_ERROR, …)` fails the operation under
-  that code. Optional methods default to `Unsupported`. Capabilities whose
-  mere presence means something to the core are associated constants
-  instead: `StorageAdapter::FILE_PATHS`, `IndexAdapter::CAPS`,
-  `EvictionPolicy::TRACKS_ACCESS`, `HttpTransport::CANCELS`.
-- **Threads.** Methods run on the cache's threads, so the traits require
-  `Send + Sync`. They must never call back into the cache that called them.
-- **Panics** stop at the boundary. A panicking method fails its call with
-  `EXTENSION_FAILED` and the panic message, and a panicking `handle` becomes a
-  miss. The process carries on.
-- **Logging.** `attach(&mut self, host: Host)` runs once, before any other
-  method. `host.log(...)` emits through the owning cache's logger, with its
-  `cacheId`.
-- **Strategies** get a `&Handler` and return a `StrategyResult` that one of
-  its blocks produced. Both borrow the `handle` call, so a result can't
-  outlive it, which is the rule the C API checks at run time.
+### Platform services in Rust
+
+What the cache needs from its surroundings is a different matter: it can be
+written in Rust.
+
+| Service | API |
+|---|---|
+| HTTP client | `HttpTransport`, wrapped once with `Transport::new` and shared by handle |
+| URL signing | `Config::sign_url` |
+| Free-space probe | `Config::device_free_bytes` |
+| Logs | `Config::log`, or `set_log_callback` for the whole process |
+
+- **Threads.** Each runs on the cache's threads, so it must be
+  `Send + Sync`, and must never call back into the cache that called it.
+- **Panics** stop at the boundary. A panicking signer or transport fails the
+  fetch with `EXTENSION_FAILED` and the panic message, and the process
+  carries on.
 - **Transports** get an owned `HttpRequest` and an `Exchange` they can move to
   any thread. Dropping an exchange without finishing it completes it with an
-  error, so a request can't be left hanging.
-
-Every Rust method answers before it returns. The C API's deferred completion
-(`MC_EXT_DEFERS`) exists for runtimes that can't answer on a foreign thread,
-which Rust can, so the crate doesn't expose it.
+  error, so a request can't be left hanging. `HttpTransport::CANCELS` says
+  whether `cancel` is implemented.
+- **Transport logging.** `attach(&mut self, host: Host)` runs once, when the
+  transport is created. A transport is shared by handle across caches, so
+  `host.log(...)` goes to the process-wide sink (`set_log_callback`) with no
+  `cacheId`, not to any one cache's `Config::log`.
 
 </TabItem>
 <TabItem value="electron" label="Electron">

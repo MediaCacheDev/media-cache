@@ -1,13 +1,11 @@
 #![allow(dead_code)]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use mediacache::{
-    Exchange, ExtError, Field, Host, HttpRequest, HttpTransport, IndexAdapter, LogLevel, RecordSink, StorageAdapter,
-};
+use mediacache::{Exchange, Field, HttpRequest, HttpTransport, LogLevel};
 
 /// A directory removed on drop.
 pub struct TempDir(pub PathBuf);
@@ -29,94 +27,6 @@ impl TempDir {
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// Blobs in a map, shared with the test through an `Arc`.
-#[derive(Clone, Default)]
-pub struct MemoryStorage {
-    pub blobs: Arc<Mutex<HashMap<String, Vec<u8>>>>,
-    pub host: Arc<Mutex<Option<Host>>>,
-}
-
-impl StorageAdapter for MemoryStorage {
-    fn attach(&mut self, host: Host) {
-        *self.host.lock().unwrap() = Some(host);
-    }
-
-    fn write_at(&self, key: &str, offset: u64, data: &[u8]) -> Result<(), ExtError> {
-        let mut blobs = self.blobs.lock().unwrap();
-        let blob = blobs.entry(key.to_owned()).or_default();
-        let end = offset as usize + data.len();
-        if blob.len() < end {
-            blob.resize(end, 0);
-        }
-        blob[offset as usize..end].copy_from_slice(data);
-        Ok(())
-    }
-
-    fn read_at(&self, key: &str, offset: u64, dst: &mut [u8]) -> Result<Option<usize>, ExtError> {
-        let blobs = self.blobs.lock().unwrap();
-        let Some(blob) = blobs.get(key) else { return Ok(None) };
-        let offset = offset as usize;
-        if offset > blob.len() {
-            return Ok(None);
-        }
-        let n = dst.len().min(blob.len() - offset);
-        dst[..n].copy_from_slice(&blob[offset..offset + n]);
-        Ok(Some(n))
-    }
-
-    fn remove(&self, key: &str) -> Result<(), ExtError> {
-        self.blobs.lock().unwrap().remove(key);
-        Ok(())
-    }
-
-    fn size(&self, key: &str) -> Result<Option<u64>, ExtError> {
-        Ok(self.blobs.lock().unwrap().get(key).map(|b| b.len() as u64))
-    }
-
-    fn total_bytes(&self) -> Result<u64, ExtError> {
-        Ok(self.blobs.lock().unwrap().values().map(|b| b.len() as u64).sum())
-    }
-}
-
-/// Records in a map, shared with the test through an `Arc`.
-#[derive(Clone, Default)]
-pub struct MemoryIndex {
-    pub records: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
-    pub meta: Arc<Mutex<Option<Vec<u8>>>>,
-}
-
-impl IndexAdapter for MemoryIndex {
-    fn get_entry(&self, key: &str) -> Result<Option<Vec<u8>>, ExtError> {
-        Ok(self.records.lock().unwrap().get(key).cloned())
-    }
-
-    fn put_entry(&self, key: &str, record: &[u8]) -> Result<(), ExtError> {
-        self.records.lock().unwrap().insert(key.to_owned(), record.to_vec());
-        Ok(())
-    }
-
-    fn remove_entry(&self, key: &str) -> Result<(), ExtError> {
-        self.records.lock().unwrap().remove(key);
-        Ok(())
-    }
-
-    fn iterate(&self, sink: &mut RecordSink<'_>) -> Result<(), ExtError> {
-        for (key, record) in self.records.lock().unwrap().iter() {
-            sink.push(key, record);
-        }
-        Ok(())
-    }
-
-    fn get_meta(&self) -> Result<Option<Vec<u8>>, ExtError> {
-        Ok(self.meta.lock().unwrap().clone())
-    }
-
-    fn put_meta(&self, json: &[u8]) -> Result<(), ExtError> {
-        *self.meta.lock().unwrap() = Some(json.to_vec());
-        Ok(())
     }
 }
 

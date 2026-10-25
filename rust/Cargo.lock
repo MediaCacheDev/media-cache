@@ -139,6 +139,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mediacache-cpp-providers-example"
+version = "1.0.0"
+dependencies = [
+ "cc",
+ "mediacache",
+ "mediacache-sys",
+]
+
+[[package]]
 name = "mediacache-sys"
 version = "1.0.0"
 dependencies = [

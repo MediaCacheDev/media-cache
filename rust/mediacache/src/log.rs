@@ -1,5 +1,4 @@
 use std::ffi::{c_void, CStr, CString};
-use std::path::PathBuf;
 
 use crate::ffi;
 use crate::sys;
@@ -166,11 +165,10 @@ pub fn set_log_callback(sink: Option<Box<LogFn>>) {
     }
 }
 
-/// What a cache offers the extensions it uses: its logger, and for storage
-/// adapters the paths its layout gives keys.
+/// What the core offers an [`HttpTransport`](crate::HttpTransport): logging.
 ///
-/// Valid from `attach` until the extension is dropped, from any thread; do
-/// not keep a copy anywhere that outlives the extension.
+/// Valid from `attach` until the transport is dropped, from any thread; do
+/// not keep a copy anywhere that outlives the transport.
 #[derive(Clone, Copy)]
 pub struct Host(*const sys::mc_ext_host_t);
 
@@ -189,8 +187,9 @@ impl Host {
         unsafe { sys::mc_ext_log_enabled(self.0, level.as_raw()) != 0 }
     }
 
-    /// Emits a record through the owning cache's logger, so it carries the
-    /// cache's `cacheId`. Prefix `event` with the extension's name.
+    /// Emits a record to the process-wide sink. A transport can serve several
+    /// caches, so its records carry no `cacheId`. Prefix `event` with the
+    /// transport's name.
     pub fn log(&self, level: LogLevel, event: &str, fields: &[(&str, Field<'_>)]) {
         if !self.log_enabled(level) {
             return;
@@ -224,30 +223,5 @@ impl Host {
             raw.push(field);
         }
         unsafe { sys::mc_ext_log(self.0, level.as_raw(), event.as_ptr(), raw.as_ptr(), raw.len() as i32) }
-    }
-
-    /// Storage adapters only: the file the cache's layout gives a physical
-    /// key, for an adapter that keeps its bytes in files of its own. `None`
-    /// when the key has no path, or this is not a storage adapter's host.
-    pub fn resolve_path(&self, key: &str) -> Option<PathBuf> {
-        let mut buf = vec![0u8; 512];
-        loop {
-            let len = unsafe { sys::mc_ext_resolve_path(self.0, ffi::view(key.as_bytes()), buf.as_mut_ptr().cast(), buf.len()) };
-            if len < 0 {
-                return None;
-            }
-            let len = len as usize;
-            if len < buf.len() {
-                buf.truncate(len);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::ffi::OsStringExt;
-                    return Some(PathBuf::from(std::ffi::OsString::from_vec(buf)));
-                }
-                #[cfg(not(unix))]
-                return Some(PathBuf::from(String::from_utf8_lossy(&buf).into_owned()));
-            }
-            buf.resize(len + 1, 0);
-        }
     }
 }

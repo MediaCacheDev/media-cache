@@ -1,6 +1,6 @@
 [package]
 name = "mediacache"
-description = "Safe Rust bindings to media-cache: caches, and storage adapters, index adapters, eviction policies, plugins, strategies and HTTP transports written in Rust"
+description = "Safe Rust bindings to media-cache: caches, C++ extensions selected by name, and HTTP transports written in Rust"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

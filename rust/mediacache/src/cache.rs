@@ -6,10 +6,7 @@ use std::time::Duration;
 
 use crate::ffi::{self, Status};
 use crate::log::{log_trampoline, LogFn, LogLevel, LogRecord};
-use crate::{
-    sys, CachePluginInstance, Error, EvictionPolicyInstance, ExtError, IndexAdapterInstance, StorageAdapterInstance,
-    Transport,
-};
+use crate::{codes, sys, Error, ExtError, Transport};
 
 /// A signed fetch URL, from [`Config::sign_url`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,11 +40,11 @@ impl StaleIfError {
     }
 }
 
-/// A backend chosen by registered type name or as a one-off instance.
-enum Backend<I> {
-    Default,
-    Named { type_name: String, config_json: Option<String> },
-    Instance(I),
+/// An implementation chosen by its registered type name, with the JSON
+/// object of scalars its factory reads.
+struct Named {
+    type_name: String,
+    config_json: Option<String>,
 }
 
 /// The settings a [`Cache`] is created with. Anything the C config has that
@@ -74,10 +71,10 @@ pub struct Config {
     connect_timeout: Option<Duration>,
     stall_timeout: Option<Duration>,
     max_in_memory_body_bytes: u64,
-    storage: Backend<StorageAdapterInstance>,
-    index: Backend<IndexAdapterInstance>,
-    eviction: Backend<EvictionPolicyInstance>,
-    plugins: Vec<CachePluginInstance>,
+    storage: Option<Named>,
+    index: Option<Named>,
+    eviction: Option<Named>,
+    plugins: Vec<Named>,
     sign_url: Option<Box<SignFn>>,
     device_free_bytes: Option<Box<FreeBytesFn>>,
     raw: Vec<RawEdit>,
@@ -108,9 +105,9 @@ impl Config {
             connect_timeout: None,
             stall_timeout: None,
             max_in_memory_body_bytes: 0,
-            storage: Backend::Default,
-            index: Backend::Default,
-            eviction: Backend::Default,
+            storage: None,
+            index: None,
+            eviction: None,
             plugins: Vec::new(),
             sign_url: None,
             device_free_bytes: None,
@@ -242,44 +239,30 @@ impl Config {
         self
     }
 
-    /// A storage adapter registered as `type_name` - `"sqlite"`, or one
-    /// registered from any language - with its JSON object of scalars.
+    /// The storage adapter registered as `type_name` - `"sqlite"`, or one
+    /// your C++ registers - with the JSON object of scalars its factory reads.
     pub fn storage_adapter_type(mut self, type_name: impl Into<String>, config_json: Option<String>) -> Self {
-        self.storage = Backend::Named { type_name: type_name.into(), config_json };
-        self
-    }
-
-    /// A one-off storage adapter, which the cache takes over.
-    pub fn storage_adapter(mut self, adapter: StorageAdapterInstance) -> Self {
-        self.storage = Backend::Instance(adapter);
+        self.storage = Some(Named { type_name: type_name.into(), config_json });
         self
     }
 
     pub fn index_adapter_type(mut self, type_name: impl Into<String>, config_json: Option<String>) -> Self {
-        self.index = Backend::Named { type_name: type_name.into(), config_json };
+        self.index = Some(Named { type_name: type_name.into(), config_json });
         self
     }
 
-    pub fn index_adapter(mut self, adapter: IndexAdapterInstance) -> Self {
-        self.index = Backend::Instance(adapter);
-        self
-    }
-
-    /// An eviction policy by registered name: `"lru"`, `"lfu"`, `"decay"`
-    /// (the default), or a registration from any language.
+    /// The eviction policy registered as `type_name`: `"lru"`, `"lfu"`,
+    /// `"decay"` (the default), or one your C++ registers.
     pub fn eviction_policy_type(mut self, type_name: impl Into<String>, config_json: Option<String>) -> Self {
-        self.eviction = Backend::Named { type_name: type_name.into(), config_json };
+        self.eviction = Some(Named { type_name: type_name.into(), config_json });
         self
     }
 
-    pub fn eviction_policy(mut self, policy: EvictionPolicyInstance) -> Self {
-        self.eviction = Backend::Instance(policy);
-        self
-    }
-
-    /// Appends a plugin; plugins run in the order they were added.
-    pub fn plugin(mut self, plugin: CachePluginInstance) -> Self {
-        self.plugins.push(plugin);
+    /// Appends the plugin registered as `type_name`; plugins run in the order
+    /// they were added. [`Cache::new`] fails when nothing is registered
+    /// under the name.
+    pub fn plugin(mut self, type_name: impl Into<String>, config_json: Option<String>) -> Self {
+        self.plugins.push(Named { type_name: type_name.into(), config_json });
         self
     }
 
@@ -342,6 +325,40 @@ unsafe extern "C" fn free_bytes_trampoline(ctx: *mut c_void) -> i64 {
     ffi::guard(-1, || {
         callbacks.device_free_bytes.as_ref().and_then(|probe| probe()).map_or(-1, |n| n.min(i64::MAX as u64) as i64)
     })
+}
+
+/// Plugins built by name, released unless `mc_create` takes them over.
+struct PluginHandles(Vec<sys::mc_cache_plugin_t>);
+
+impl PluginHandles {
+    fn create(plugins: &[Named]) -> Result<Self, Error> {
+        let mut handles = PluginHandles(Vec::with_capacity(plugins.len()));
+        for Named { type_name, config_json } in plugins {
+            let name = ffi::cstring(type_name)?;
+            let config = config_json.as_deref().map(ffi::cstring).transpose()?;
+            let handle = unsafe {
+                sys::mc_cache_plugin_create(name.as_ptr(), config.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()))
+            };
+            if handle.is_null() {
+                let error = Error::last();
+                return Err(if error.message.is_empty() {
+                    Error::new(codes::CONFIG_ERROR, format!("no cache plugin is registered as {type_name:?}"))
+                } else {
+                    error
+                });
+            }
+            handles.0.push(handle);
+        }
+        Ok(handles)
+    }
+}
+
+impl Drop for PluginHandles {
+    fn drop(&mut self) {
+        for handle in self.0.drain(..) {
+            unsafe { sys::mc_cache_plugin_release(handle) };
+        }
+    }
 }
 
 /// Keeps the C strings a config points at alive until `mc_create` returns.
@@ -694,18 +711,19 @@ impl Cache {
         c.retry_config_json = strings.opt(&retry_config_json)?;
         c.negative_cache_json = strings.opt(&negative_cache_json)?;
         c.index_tuning_json = strings.opt(&index_tuning_json)?;
-        if let Backend::Named { type_name, config_json } = &storage {
+        if let Some(Named { type_name, config_json }) = &storage {
             c.storage_adapter_type = strings.add(type_name)?;
             c.storage_adapter_config_json = strings.opt(config_json)?;
         }
-        if let Backend::Named { type_name, config_json } = &index {
+        if let Some(Named { type_name, config_json }) = &index {
             c.index_adapter_type = strings.add(type_name)?;
             c.index_adapter_config_json = strings.opt(config_json)?;
         }
-        if let Backend::Named { type_name, config_json } = &eviction {
+        if let Some(Named { type_name, config_json }) = &eviction {
             c.eviction_policy_type = strings.add(type_name)?;
             c.eviction_policy_config_json = strings.opt(config_json)?;
         }
+        let mut plugin_handles = PluginHandles::create(&plugins)?;
 
         c.max_size_bytes = bytes(max_size_bytes);
         c.ttl = ttl.map_or(sys::MC_TTL_UNSET as i64, |d| d.as_secs() as i64);
@@ -729,29 +747,19 @@ impl Cache {
             c.sign_url_ctx = ctx;
         }
 
-        // mc_create takes these over whether or not it succeeds.
-        if let Backend::Instance(adapter) = storage {
-            c.storage_adapter = adapter.into_raw();
-        }
-        if let Backend::Instance(adapter) = index {
-            c.index_adapter = adapter.into_raw();
-        }
-        if let Backend::Instance(policy) = eviction {
-            c.eviction_policy_instance = policy.into_raw();
-        }
-        let mut plugin_handles: Vec<sys::mc_cache_plugin_t> = plugins.into_iter().map(CachePluginInstance::into_raw).collect();
-        c.plugins = plugin_handles.as_mut_ptr();
-        c.plugin_count = plugin_handles.len() as i32;
+        c.plugins = plugin_handles.0.as_mut_ptr();
+        c.plugin_count = plugin_handles.0.len() as i32;
 
         for edit in raw {
             edit(&mut c);
         }
 
-        crate::error::take_factory_error();
         let handle = unsafe { sys::mc_create(&c) };
+        // mc_create took the plugins over, whether or not it succeeded.
+        plugin_handles.0.clear();
         drop(strings);
         if handle.is_null() {
-            return Err(Error::last_with_factory_error());
+            return Err(Error::last());
         }
         if has_probe {
             unsafe { sys::mc_set_device_free_bytes_provider(handle, Some(free_bytes_trampoline), ctx) };

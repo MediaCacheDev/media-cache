@@ -1,12 +1,13 @@
-//! Plumbing shared by every extension kind: borrowed strings, C strings, the
-//! call object methods report through, and containing panics.
+//! Plumbing shared by the callbacks the core calls: borrowed strings, C
+//! strings, the call object the signer reports through, and containing
+//! panics.
 
 use std::any::Any;
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
-use crate::error::{set_factory_error, ExtError};
+use crate::error::ExtError;
 use crate::sys;
 
 /// The bytes of a borrowed `mc_str_t`.
@@ -38,26 +39,6 @@ pub(crate) unsafe fn lossy<'a>(s: sys::mc_str_t) -> std::borrow::Cow<'a, str> {
     String::from_utf8_lossy(bytes(s))
 }
 
-/// A borrowed `mc_str_t` as a path, `None` when empty.
-///
-/// # Safety
-/// As for [`bytes`].
-pub(crate) unsafe fn path<'a>(s: sys::mc_str_t) -> Option<&'a Path> {
-    let raw = bytes(s);
-    if raw.is_empty() {
-        return None;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        Some(Path::new(std::ffi::OsStr::from_bytes(raw)))
-    }
-    #[cfg(not(unix))]
-    {
-        std::str::from_utf8(raw).ok().map(Path::new)
-    }
-}
-
 pub(crate) fn view(b: &[u8]) -> sys::mc_str_t {
     sys::mc_str_t { ptr: b.as_ptr().cast(), len: b.len() }
 }
@@ -83,18 +64,6 @@ pub(crate) fn path_cstring(path: &Path) -> Result<CString, crate::Error> {
     #[cfg(not(unix))]
     {
         cstring(&path.to_string_lossy())
-    }
-}
-
-pub(crate) fn path_bytes(path: &Path) -> std::borrow::Cow<'_, [u8]> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        std::borrow::Cow::Borrowed(path.as_os_str().as_bytes())
-    }
-    #[cfg(not(unix))]
-    {
-        std::borrow::Cow::Owned(path.to_string_lossy().into_owned().into_bytes())
     }
 }
 
@@ -138,18 +107,6 @@ impl Call {
     pub(crate) fn set_bytes(&self, data: &[u8]) {
         unsafe { sys::mc_call_set_bytes(self.0, data.as_ptr().cast(), data.len()) }
     }
-
-    pub(crate) fn push_str(&self, value: &[u8]) {
-        unsafe { sys::mc_call_push_str(self.0, view(value)) }
-    }
-
-    pub(crate) fn push_pair(&self, first: &[u8], second: &[u8]) {
-        unsafe { sys::mc_call_push_pair(self.0, view(first), view(second)) }
-    }
-
-    pub(crate) fn push_triple(&self, first: &[u8], second: &[u8], third: &[u8]) {
-        unsafe { sys::mc_call_push_triple(self.0, view(first), view(second), view(third)) }
-    }
 }
 
 /// Runs one method body and completes its call exactly once, whatever the
@@ -180,81 +137,12 @@ pub(crate) fn guard<R>(fallback: R, body: impl FnOnce() -> R) -> R {
     catch_unwind(AssertUnwindSafe(body)).unwrap_or(fallback)
 }
 
-// ── Factories ────────────────────────────────────────────────────────────
-
-pub(crate) type FactoryFn<T> = dyn Fn(&str) -> Result<T, ExtError> + Send + Sync;
-
-/// What a registration hands the core as `factory_data`.
-pub(crate) struct Factory<T>(pub(crate) Box<FactoryFn<T>>);
-
-pub(crate) unsafe extern "C" fn create<T: Send + Sync + 'static>(
-    factory_data: *mut std::ffi::c_void,
-    config_json: *const c_char,
-    out_self: *mut *mut std::ffi::c_void,
-) -> i32 {
-    let factory = &*(factory_data as *const Factory<T>);
-    let config = if config_json.is_null() { "" } else { CStr::from_ptr(config_json).to_str().unwrap_or("") };
-    match catch_unwind(AssertUnwindSafe(|| (factory.0)(config))) {
-        Ok(Ok(instance)) => {
-            *out_self = Box::into_raw(Box::new(instance)).cast();
-            0
-        }
-        Ok(Err(error)) => {
-            set_factory_error(error.to_string());
-            1
-        }
-        Err(payload) => {
-            set_factory_error(panic_message(payload.as_ref()));
-            1
-        }
-    }
-}
-
-pub(crate) unsafe extern "C" fn release<T: Send + Sync + 'static>(factory_data: *mut std::ffi::c_void) {
-    let factory = Box::from_raw(factory_data as *mut Factory<T>);
-    guard((), move || drop(factory));
-}
-
 pub(crate) unsafe extern "C" fn destroy<T: Send + Sync + 'static>(this: *mut std::ffi::c_void) {
     if this.is_null() {
         return;
     }
     let instance = Box::from_raw(this as *mut T);
     guard((), move || drop(instance));
-}
-
-/// The signature every `mc_register_*` shares.
-pub(crate) type RegisterFn<V> = unsafe extern "C" fn(
-    *const c_char,
-    *const V,
-    sys::mc_ext_create_fn,
-    *mut std::ffi::c_void,
-    sys::mc_ext_release_fn,
-) -> i32;
-
-pub(crate) fn register<T: Send + Sync + 'static, V>(
-    raw_register: RegisterFn<V>,
-    type_name: &str,
-    vtable: &V,
-    factory: Box<FactoryFn<T>>,
-) -> Result<(), crate::Error> {
-    let name = cstring(type_name)?;
-    let data = Box::into_raw(Box::new(Factory(factory)));
-    let status = unsafe { raw_register(name.as_ptr(), vtable, Some(create::<T>), data.cast(), Some(release::<T>)) };
-    if status == 0 {
-        Ok(())
-    } else {
-        // A rejected registration leaves factory_data with its host.
-        drop(unsafe { Box::from_raw(data) });
-        Err(crate::Error::last())
-    }
-}
-
-pub(crate) fn unregister(raw_unregister: unsafe extern "C" fn(*const c_char) -> i32, type_name: &str) -> bool {
-    match cstring(type_name) {
-        Ok(name) => unsafe { raw_unregister(name.as_ptr()) == 1 },
-        Err(_) => false,
-    }
 }
 
 pub(crate) fn has_factory(raw_has: unsafe extern "C" fn(*const c_char) -> i32, type_name: &str) -> bool {
@@ -282,67 +170,9 @@ pub(crate) fn wrap<T: Send + Sync + 'static, V, H>(
     }
 }
 
-/// An owned handle the core releases unless a config consumes it.
-macro_rules! instance_handle {
-    ($(#[$meta:meta])* $name:ident, $raw:ty, $release:path) => {
-        $(#[$meta])*
-        pub struct $name(*mut $raw);
-
-        // SAFETY: the core's instance handles are thread-safe and owned here.
-        unsafe impl Send for $name {}
-        unsafe impl Sync for $name {}
-
-        impl $name {
-            /// Takes an `mc_*_t` handle over.
-            ///
-            /// # Safety
-            /// `raw` must be a live handle nobody else will release.
-            pub unsafe fn from_raw(raw: *mut $raw) -> Self {
-                $name(raw)
-            }
-
-            /// Gives the handle up, for a C config that takes ownership.
-            pub fn into_raw(self) -> *mut $raw {
-                let raw = self.0;
-                std::mem::forget(self);
-                raw
-            }
-        }
-
-        impl Drop for $name {
-            fn drop(&mut self) {
-                unsafe { $release(self.0) }
-            }
-        }
-
-        impl std::fmt::Debug for $name {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.debug_tuple(stringify!($name)).field(&self.0).finish()
-            }
-        }
-    };
-}
-pub(crate) use instance_handle;
-
 // ── JSON ─────────────────────────────────────────────────────────────────
 // Just enough for the few JSON documents the C API hands back: string
 // arrays and string maps.
-
-pub(crate) fn json_string(out: &mut String, s: &str) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
 
 struct JsonReader<'a> {
     rest: std::str::Chars<'a>,
@@ -433,10 +263,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn string_arrays_and_maps_round_trip_escapes() {
-        let mut encoded = String::new();
-        json_string(&mut encoded, "a\"b\\c\n");
-        assert_eq!(parse_string_array(&format!("[{encoded}, \"d\"]")).unwrap(), vec!["a\"b\\c\n", "d"]);
+    fn string_arrays_and_maps_read_escapes() {
+        assert_eq!(parse_string_array(r#"["a\"b\\c\n", "d"]"#).unwrap(), vec!["a\"b\\c\n", "d"]);
         assert_eq!(parse_string_array("[]").unwrap(), Vec::<String>::new());
         assert_eq!(
             parse_string_map(r#"{"Accept": "*/*", "X": "\u0041"}"#).unwrap(),

@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::ffi::CStr;
 use std::fmt;
 
@@ -30,16 +29,6 @@ impl Error {
         };
         Error { code, message }
     }
-
-    /// Like [`Error::last`], with a factory's own message when one of this
-    /// thread's factories failed during the call.
-    pub(crate) fn last_with_factory_error() -> Self {
-        let mut error = Error::last();
-        if let Some(reason) = take_factory_error() {
-            error.message = if error.message.is_empty() { reason } else { format!("{}: {reason}", error.message) };
-        }
-        error
-    }
 }
 
 impl fmt::Display for Error {
@@ -54,11 +43,11 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// How an extension method declines or fails. `Ok(None)` - where a method's
-/// result is an `Option` - is the method's "absent" answer instead.
+/// How a callback the core calls - the URL signer - declines or fails.
+/// `Ok(None)` is its "absent" answer instead.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtError {
-    /// The core does what it would do with no method at all.
+    /// The core does what it would do with no callback at all.
     Unsupported,
     /// The operation fails. `code` is one of the [`codes`] constants; `None`
     /// reports `EXTENSION_FAILED`.
@@ -85,12 +74,6 @@ impl fmt::Display for ExtError {
     }
 }
 
-impl From<std::io::Error> for ExtError {
-    fn from(error: std::io::Error) -> Self {
-        ExtError::with_code(codes::STORAGE_ERROR, error.to_string())
-    }
-}
-
 impl From<String> for ExtError {
     fn from(message: String) -> Self {
         ExtError::failed(message)
@@ -101,20 +84,6 @@ impl From<&str> for ExtError {
     fn from(message: &str) -> Self {
         ExtError::failed(message)
     }
-}
-
-thread_local! {
-    static FACTORY_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
-}
-
-/// Factories run on the thread calling `mc_create`, which only sees a
-/// non-zero return; the reason waits here for [`Error::last_with_factory_error`].
-pub(crate) fn set_factory_error(message: String) {
-    FACTORY_ERROR.with(|slot| *slot.borrow_mut() = Some(message));
-}
-
-pub(crate) fn take_factory_error() -> Option<String> {
-    FACTORY_ERROR.with(|slot| slot.borrow_mut().take())
 }
 
 const fn code(bytes: &'static [u8]) -> &'static str {
