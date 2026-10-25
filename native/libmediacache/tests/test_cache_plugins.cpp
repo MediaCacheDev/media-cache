@@ -2,6 +2,8 @@
 #include <stdexcept>
 #include <cstdint>
 #include <mediacache/cache_plugin.h>
+#include <mediacache/extension.h>
+#include <mediacache/log_events.h>
 #include <mediacache/media_cache.h>
 #include <mediacache/platform_http.h>
 #include <filesystem>
@@ -160,6 +162,34 @@ TEST_F(CachePluginIntegrationTest, CacheWillReadFiresOnCacheHitOnly) {
     EXPECT_EQ(plugin->reads_[0].first, url);
 }
 
+TEST_F(CachePluginIntegrationTest, CacheWillReadRejectionFailsTheHitAsAPluginError) {
+    class Verifier : public CachePlugin {
+    public:
+        std::string name() const override { return "verify"; }
+        void cacheWillRead(const PluginContext&, const std::string&) override {
+            throw std::runtime_error("signature mismatch");
+        }
+    };
+
+    MediaCacheConfig config;
+    config.basePath = tmpDir.string() + "_verify";
+    fs::create_directories(config.basePath);
+    config.http = mockHttp;
+    config.plugins = {std::make_shared<Verifier>()};
+    MediaCache verifiedCache(config);
+
+    std::string url = "https://example.com/signed.mp4";
+    setMockResponse(url, {7, 7, 7});
+    ASSERT_TRUE(verifiedCache.get(url).error.empty());
+
+    GetResult hit = verifiedCache.get(url);
+    EXPECT_NE(hit.error.find("signature mismatch"), std::string::npos) << hit.error;
+    EXPECT_EQ(hit.errorCode, MC_ERROR_PLUGIN_ERROR);
+    EXPECT_TRUE(verifiedCache.has(url)) << "the entry stays cached";
+
+    fs::remove_all(config.basePath);
+}
+
 TEST_F(CachePluginIntegrationTest, CacheWillReadDoesNotFireOnMiss) {
     // CacheOnly on a missing key should skip cacheWillRead entirely.
     GetOptions opts;
@@ -198,7 +228,8 @@ TEST_F(CachePluginIntegrationTest, CacheWillWriteRejectionDiscardsTheDownload) {
     setMockResponse(url, {'A', 'B', 'C', 'D'});
 
     GetResult rejected = checkedCache.get(url);
-    EXPECT_FALSE(rejected.error.empty());
+    EXPECT_NE(rejected.error.find("checksum mismatch"), std::string::npos) << rejected.error;
+    EXPECT_EQ(rejected.errorCode, MC_ERROR_PLUGIN_ERROR);
     EXPECT_EQ(checker->seenBytes, 4u) << "the hook sees the complete, unmodified file";
     EXPECT_TRUE(checkedCache.listAll().empty()) << "a rejected download must not be indexed";
 
@@ -285,6 +316,30 @@ TEST_F(CachePluginIntegrationTest, HandlerDidErrorPropagatesWhenNoRecovery) {
     GetResult r = throwCache.get("https://example.com/whatever.mp4");
     EXPECT_EQ(r.uri, "");
     EXPECT_EQ(r.error, "upstream refused");
+    EXPECT_EQ(r.errorCode, MC_ERROR_PLUGIN_ERROR);
+
+    fs::remove_all(config.basePath);
+}
+
+TEST_F(CachePluginIntegrationTest, AFailedHookKeepsItsOwnCodeOnTheResult) {
+    class Tenant : public CachePlugin {
+    public:
+        std::string name() const override { return "tenant"; }
+        std::string cacheKeyWillResolve(const PluginContext&, const std::string&) override {
+            throw ExtensionError(MC_ERROR_CONFIG_ERROR, "no such tenant");
+        }
+    };
+
+    MediaCacheConfig config;
+    config.basePath = tmpDir.string() + "_code";
+    fs::create_directories(config.basePath);
+    config.http = mockHttp;
+    config.plugins = {std::make_shared<Tenant>()};
+    MediaCache tenantCache(config);
+
+    GetResult r = tenantCache.get("https://example.com/tenant.bin");
+    EXPECT_EQ(r.errorCode, MC_ERROR_CONFIG_ERROR);
+    EXPECT_EQ(r.error, "no such tenant");
 
     fs::remove_all(config.basePath);
 }

@@ -212,14 +212,15 @@ bool StrategyEngine::isExpired(const CacheEntry& entry) const {
 }
 
 // A get a throw ended - a plugin hook, usually. An extension's failure keeps
-// the code it failed with, which is the only way a host learns which one.
-static GetResult thrownResult(const std::string& cacheKey, const std::exception& e) {
+// the code it failed with, which is the only way a host learns which one;
+// any other throw gets `fallbackCode`.
+static GetResult thrownResult(const std::string& cacheKey, const std::exception& e,
+                              const char* fallbackCode = "") {
     GetResult r{};
     r.cacheKey = cacheKey;
     r.error = e.what();
-    if (const auto* extension = dynamic_cast<const ExtensionError*>(&e)) {
-        r.errorCode = extension->code();
-    }
+    const auto* extension = dynamic_cast<const ExtensionError*>(&e);
+    r.errorCode = extension && *extension->code() ? extension->code() : fallbackCode;
     return r;
 }
 
@@ -238,11 +239,15 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
         } catch (const std::exception& e) {
             auto recovered = recoverWithPlugins(pluginCtx, e.what());
             if (recovered.has_value()) return *recovered;
-            return thrownResult(cacheKey, e);
+            return thrownResult(cacheKey, e, MC_ERROR_PLUGIN_ERROR);
         } catch (...) {
             auto recovered = recoverWithPlugins(pluginCtx, "unknown error");
             if (recovered.has_value()) return *recovered;
-            GetResult r{}; r.cacheKey = cacheKey; r.error = "unknown error"; return r;
+            GetResult r{};
+            r.cacheKey = cacheKey;
+            r.error = "unknown error";
+            r.errorCode = MC_ERROR_PLUGIN_ERROR;
+            return r;
         }
     }
 
@@ -365,13 +370,29 @@ static PluginContext storedBodyContext(RangeStore& store, const std::string& url
     return ctx;
 }
 
+// Runs a read or write hook, so that what it throws fails the get as the
+// plugin's error rather than the engine's.
+template <typename Hook>
+static void runBodyHook(Hook&& hook) {
+    try {
+        hook();
+    } catch (const ExtensionError& e) {
+        if (*e.code()) throw;
+        throw ExtensionError(MC_ERROR_PLUGIN_ERROR, e.what());
+    } catch (const std::exception& e) {
+        throw ExtensionError(MC_ERROR_PLUGIN_ERROR, e.what());
+    }
+}
+
 // Fire `cacheWillRead` once per whole-file hit. A no-op with no plugins.
 static void applyCacheWillRead(CachePluginRegistry* plugins, RangeStore& store,
                                const std::string& url, const std::string& cacheKey,
                                const GetOptions* opts, const std::string& filePath,
                                int64_t sizeBytes) {
     if (!plugins || plugins->empty() || sizeBytes <= 0) return;
-    plugins->runCacheWillRead(storedBodyContext(store, url, cacheKey, opts, sizeBytes), filePath);
+    runBodyHook([&] {
+        plugins->runCacheWillRead(storedBodyContext(store, url, cacheKey, opts, sizeBytes), filePath);
+    });
 }
 
 // Fire `cacheWillWrite` once per stored whole-file download, before indexing.
@@ -380,7 +401,9 @@ static void applyCacheWillWrite(CachePluginRegistry* plugins, RangeStore& store,
                                 const GetOptions* opts, const std::string& filePath,
                                 int64_t sizeBytes) {
     if (!plugins || plugins->empty() || sizeBytes <= 0) return;
-    plugins->runCacheWillWrite(storedBodyContext(store, url, cacheKey, opts, sizeBytes), filePath);
+    runBodyHook([&] {
+        plugins->runCacheWillWrite(storedBodyContext(store, url, cacheKey, opts, sizeBytes), filePath);
+    });
 }
 
 bool StrategyEngine::canServeCachedOrSelfHeal(const std::string& cacheKey, const CacheEntry& entry) {

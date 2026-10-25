@@ -14182,6 +14182,8 @@ The two tiers differ in one way that matters. JS byte hooks take and return an `
 | `cacheWillEvict` | Before the eviction manager removes an entry | Veto to keep the entry |
 | `handlerDidError` | After any hook throws or a get fails - natively that includes offline, an HTTP error and a cache-only miss, never a cancellation | Recover. JS returns a replacement value; native answers with another stored entry, and the result is marked `fromFallback` |
 
+Natively, a get a hook threw from fails with error code `PLUGIN_ERROR` and the thrown message, unless the hook threw a `mediacache::ExtensionError`, whose own code it keeps. `handlerDidError` sees the failure first.
+
 All hooks are **synchronous and blocking** - the cache operation waits for them to complete. For passive observation (analytics, metrics, logging of hits/misses) use the [event system](#event-system) instead; events are async and fire-and-forget.
 
 <!-- docs:platforms js -->
