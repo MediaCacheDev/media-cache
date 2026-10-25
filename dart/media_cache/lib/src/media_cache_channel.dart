@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'dart:convert';
 
-import 'extensions.dart';
 import 'log_vocabulary.dart';
 import 'logging.dart';
 import 'strategy_wire.dart';
@@ -76,20 +75,13 @@ class MediaCacheChannel {
 
   int get nativePointerAddress => _cachePtr;
 
-  /// The core runs inside the platform plugin here, out of reach of Dart
-  /// objects, so a config that relies on one cannot be honoured.
-  static void _rejectDartExtensions(CacheConfig config) {
-    final field = [
-      if (config.storageAdapter != null) 'storageAdapter',
-      if (config.indexAdapter != null) 'indexAdapter',
-      if (config.http != null) 'http',
-      if (config.evictionPolicy is EvictionPolicy) 'evictionPolicy',
-      if (config.plugins.any((p) => p is CachePlugin)) 'plugins',
-    ].firstOrNull;
-    if (field != null) {
+  /// The platform plugin fetches with the platform client, out of reach of a
+  /// Dart object, so a Dart transport cannot be honoured.
+  static void _rejectDartTransport(CacheConfig config) {
+    if (config.http != null) {
       throw UnsupportedError(
-          'CacheConfig.$field: Dart extensions are desktop-only; on Android and iOS, '
-          'register the extension natively and select it by name');
+          'CacheConfig.http: a Dart HttpTransport is desktop-only; Android and iOS '
+          'fetch with the platform client');
     }
   }
 
@@ -100,7 +92,7 @@ class MediaCacheChannel {
   CacheStrategy get strategy => _strategy;
 
   Future<void> init(CacheConfig config) async {
-    _rejectDartExtensions(config);
+    _rejectDartTransport(config);
     // Before `create`, so the native sink is live in time for the records
     // construction itself emits.
     final forwardLogs =

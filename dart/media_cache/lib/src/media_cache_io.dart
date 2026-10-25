@@ -11,10 +11,9 @@ import 'package:ffi/ffi.dart';
 import 'bindings.dart';
 import 'cache_key.dart';
 import 'cookies.dart';
-import 'extensions.dart';
-import 'extensions_io.dart';
 import 'ffi_worker.dart';
 import 'http_overrides_io.dart';
+import 'http_transport_io.dart';
 import 'log_vocabulary.dart';
 import 'logging.dart';
 import 'media_cache_channel.dart';
@@ -41,7 +40,7 @@ class MediaCache {
   // FFI state (desktop only)
   Pointer<Void> _native = Pointer.fromAddress(0);
   Pointer<Void> _connectivityObserver = Pointer.fromAddress(0);
-  WrappedExtensions? _extensions;
+  WrappedTransport? _transport;
   final List<int> _listenerIds = [];
 
   // Open desktop FFI event bridges (one NativeCallable per active eventStream).
@@ -167,7 +166,9 @@ class MediaCache {
       );
     }
 
-    final extensions = _extensions = WrappedExtensions.of(config);
+    final dartTransport = config.http;
+    final wrappedTransport =
+        _transport = dartTransport == null ? null : WrappedTransport.of(dartTransport);
 
     final configPtr = calloc<McConfig>();
     final pathPtr = basePath.toNativeUtf8();
@@ -265,19 +266,14 @@ class MediaCache {
     // Pluggable storage/index backends (design §11). Only a type name + a
     // scalar JSON object string cross the FFI boundary; the core injects
     // base_path and builds the adapter ("sqlite" or an app-registered factory).
-    // A Dart instance replaces the type it would otherwise be built from.
-    configPtr.ref.storageAdapter = extensions?.storageAdapter ?? nullptr;
-    configPtr.ref.indexAdapter = extensions?.indexAdapter ?? nullptr;
-    final storageAdapterTypePtr = config.storageAdapter == null &&
-            (config.storageAdapterType?.isNotEmpty ?? false)
+    final storageAdapterTypePtr = (config.storageAdapterType?.isNotEmpty ?? false)
             ? config.storageAdapterType!.toNativeUtf8()
             : nullptr;
     final storageAdapterConfigPtr =
         (config.storageAdapterConfig?.isNotEmpty ?? false)
             ? jsonEncode(config.storageAdapterConfig).toNativeUtf8()
             : nullptr;
-    final indexAdapterTypePtr = config.indexAdapter == null &&
-            (config.indexAdapterType?.isNotEmpty ?? false)
+    final indexAdapterTypePtr = (config.indexAdapterType?.isNotEmpty ?? false)
             ? config.indexAdapterType!.toNativeUtf8()
             : nullptr;
     final indexAdapterConfigPtr =
@@ -290,19 +286,16 @@ class MediaCache {
     configPtr.ref.indexAdapterConfigJson = indexAdapterConfigPtr;
 
     // The policy goes by name, so a built-in and an app-registered policy take
-    // the same route; "decay" also reads the three decay fields. A Dart policy
-    // is an instance instead.
+    // the same route; "decay" also reads the three decay fields.
     final policy = config.evictionPolicy;
-    configPtr.ref.evictionPolicyInstance = extensions?.evictionPolicy ?? nullptr;
     final policyType = switch (policy) {
-      EvictionPolicy() => null,
       EvictionPolicyWithConfig(:final type) => type,
       EvictionPolicyType(:final value) => value,
       _ => policy.toString(),
     };
     final policyParams =
         policy is EvictionPolicyWithConfig ? policy.config : const <String, Object>{};
-    final evictionPolicyTypePtr = policyType?.toNativeUtf8() ?? nullptr;
+    final evictionPolicyTypePtr = policyType.toNativeUtf8();
     final evictionPolicyConfigPtr =
         policyParams.isNotEmpty ? jsonEncode(policyParams).toNativeUtf8() : nullptr;
     configPtr.ref.evictionPolicyType = evictionPolicyTypePtr;
@@ -330,17 +323,11 @@ class MediaCache {
         indexTuning.isNotEmpty ? jsonEncode(indexTuning).toNativeUtf8() : nullptr;
     configPtr.ref.indexTuningJson = indexTuningPtr;
 
-    // Each plugin is built by name through the registry - a C++ factory or a C
-    // vtable. A name nothing is registered under is left out, as on mobile.
+    // Each plugin is built by name through the registry. A name nothing is
+    // registered under is left out, as on mobile.
     final pluginHandles = <Pointer<Void>>[];
     final unregisteredPlugins = <String>[];
-    final dartPlugins = (extensions?.plugins ?? const <Pointer<Void>>[]).iterator;
     for (final plugin in config.plugins) {
-      if (plugin is CachePlugin) {
-        dartPlugins.moveNext();
-        pluginHandles.add(dartPlugins.current);
-        continue;
-      }
       final (type, params) = plugin is CachePluginConfig
           ? (plugin.type, plugin.config)
           : (plugin.toString(), const <String, Object>{});
@@ -364,15 +351,14 @@ class MediaCache {
     configPtr.ref.plugins = pluginsPtr;
     configPtr.ref.pluginCount = pluginHandles.length;
 
-    final dartTransport = extensions?.http ?? nullptr;
-    final transport = dartTransport != nullptr
+    final transport = wrappedTransport != null
         ? nullptr
         : b.httpTransportUrlsession?.call(_cookiesEnabled ? 1 : 0) ?? nullptr;
-    configPtr.ref.http = dartTransport != nullptr ? dartTransport : transport;
+    configPtr.ref.http = wrappedTransport?.handle ?? transport;
     final (native, createError) = await offload(nativeCreate, configPtr);
     _native = native ?? nullptr;
     if (transport != nullptr) b.httpTransportRelease(transport);
-    extensions?.created();
+    wrappedTransport?.created();
 
     calloc.free(pathPtr);
     calloc.free(strategyPtr);
@@ -385,14 +371,14 @@ class MediaCache {
     if (storageAdapterConfigPtr != nullptr) calloc.free(storageAdapterConfigPtr);
     if (indexAdapterTypePtr != nullptr) calloc.free(indexAdapterTypePtr);
     if (indexAdapterConfigPtr != nullptr) calloc.free(indexAdapterConfigPtr);
-    if (evictionPolicyTypePtr != nullptr) calloc.free(evictionPolicyTypePtr);
+    calloc.free(evictionPolicyTypePtr);
     if (evictionPolicyConfigPtr != nullptr) calloc.free(evictionPolicyConfigPtr);
     if (indexTuningPtr != nullptr) calloc.free(indexTuningPtr);
     if (pluginsPtr != nullptr) calloc.free(pluginsPtr);
     calloc.free(configPtr);
 
     if (_native == nullptr) {
-      extensions?.detach();
+      wrappedTransport?.detach();
       throw StateError(createError.isEmpty
           ? 'Failed to create MediaCache'
           : 'Failed to create MediaCache: $createError');
@@ -490,7 +476,7 @@ class MediaCache {
         cb.close();
       }
       _eventCallbacks.clear();
-      _extensions?.detach();
+      _transport?.detach();
       await offload(nativeDestroy, _native);
       if (_connectivityObserver != nullptr) {
         b.destroyConnectivityObserver(_connectivityObserver);

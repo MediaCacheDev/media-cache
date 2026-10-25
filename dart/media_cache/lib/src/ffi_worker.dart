@@ -5,9 +5,9 @@ import 'dart:isolate';
 ///
 /// Desktop cache calls block: a cold `get()` waits for the whole download.
 /// Run on the calling isolate they would freeze it - the UI isolate, usually -
-/// and they would deadlock a Dart extension, whose answers are delivered on
-/// that same isolate while the cache waits for them. So every call that can
-/// block, or reach an extension, comes through here.
+/// and they would deadlock a Dart `HttpTransport`, whose exchanges are fed
+/// from that same isolate while the cache waits for them. So every call that
+/// can block comes through here.
 ///
 /// [call] must be a static or top-level function, and [argument] and the
 /// result must be sendable: a closure written inside an instance method
@@ -17,11 +17,10 @@ import 'dart:isolate';
 Future<R> offload<A, R>(R Function(A) call, A argument) =>
     _pool.run(() => call(argument));
 
-/// [offload] for a call a Dart extension makes into the core while one of its
-/// own methods is pending - a plugin reading the body it was called for, a
-/// transport handing over a chunk. These get workers of their own: queued
-/// behind cache calls that are waiting on that very method, they would
-/// deadlock until it timed out.
+/// [offload] for a call a Dart transport's exchange makes into the core - the
+/// headers, a chunk, the completion. These get workers of their own: queued
+/// behind cache calls that are waiting on that very exchange, they would
+/// deadlock until the fetch timed out.
 Future<R> offloadForExtension<A, R>(R Function(A) call, A argument) =>
     _extensionPool.run(() => call(argument));
 

@@ -449,7 +449,7 @@ final cache = await MediaCache.create(CacheConfig(
   ),
 
   // ── Eviction ────────────────────────────────────────────────────
-  evictionPolicy: 'decay',                          // 'lru' | 'lfu' | 'decay' - or EvictionPolicyWithConfig('priority', { ... }), or a Dart EvictionPolicy (desktop)
+  evictionPolicy: 'decay',                          // 'lru' | 'lfu' | 'decay' - or EvictionPolicyWithConfig('priority', { ... })
   decayHalfLifeMs: 604800000,                       // 7 days
   sizeWeight: 0.0,
   ageWeight: 0.0,
@@ -485,16 +485,14 @@ final cache = await MediaCache.create(CacheConfig(
 
   // ── Signed URLs & plugins ───────────────────────────────────────
   resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String cacheKey)
-  plugins: const [],                                // ['hook-counter'] or [CachePluginConfig('size-guard', { 'maxBytes': 5000000 })], or Dart CachePlugins (desktop)
+  plugins: const [],                                // ['hook-counter'] or [CachePluginConfig('size-guard', { 'maxBytes': 5000000 })]
 
   // ── Backends (see § Pluggable Storage & Index) ──────────────────
   storageAdapterType: null,                         // 'sqlite', or a name registered natively
   storageAdapterConfig: null,                       // scalars for that factory; basePath is added
   indexAdapterType: null,
   indexAdapterConfig: null,
-  storageAdapter: null,                             // desktop only: a Dart StorageAdapter (see § Extensions in Dart)
-  indexAdapter: null,                               // desktop only: a Dart IndexAdapter
-  http: null,                                       // desktop only: a Dart HttpTransport instead of the platform client
+  http: null,                                       // desktop only: a Dart HttpTransport instead of the platform client (see § HTTP transport in Dart)
 
   // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
   webStorageType: WebStorageType.cacheApi,          // cacheApi | indexeddb | opfs

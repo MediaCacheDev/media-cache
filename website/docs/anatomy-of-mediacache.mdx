@@ -469,9 +469,9 @@ On macOS, Linux and Windows there is no channel: `MediaCache` calls
 pool of long-lived worker isolates, spawned as calls need them, up to eight,
 so a cold `get` waits on a worker while the UI isolate keeps running. The
 calls that can't block, such as `setOnline` and listener registration, stay on
-the calling isolate. This is also what lets [Dart extensions](/getting-started/quick-start#extensions-in-dart)
-work: their answers are delivered to the isolate that created the cache, which
-is never blocked inside a cache call that is waiting for them.
+the calling isolate. This is also what lets a [Dart HTTP transport](/getting-started/quick-start#http-transport-in-dart)
+work: its exchanges are fed from the isolate that created the cache, which is
+never blocked inside a cache call that is waiting for them.
 
 </TabItem>
 <TabItem value="ios" label="iOS">

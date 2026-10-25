@@ -219,8 +219,8 @@ function pointers plus a `self` pointer you own. The core wraps the vtable in
 the C++ interface a C++ implementation would subclass, so nothing downstream
 can tell them apart. From Rust, the `mediacache` crate wraps every kind below
 as a safe trait (see [Extensions in Rust](/getting-started/quick-start#extensions-in-rust)). From Dart on
-desktop, `media_cache` wraps every kind but strategies as an abstract class
-(see [Extensions in Dart](/getting-started/quick-start#extensions-in-dart)).
+desktop, `media_cache` wraps the HTTP transport as an abstract class (see
+[HTTP transport in Dart](/getting-started/quick-start#http-transport-in-dart)).
 
 ```c
 int mc_ext_abi_version(void);       // the MC_EXT_ABI_VERSION the library was built with

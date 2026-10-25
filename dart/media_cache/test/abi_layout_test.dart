@@ -2,7 +2,7 @@ import 'dart:ffi';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_cache/src/bindings.dart';
-import 'package:media_cache/src/extensions_io.dart';
+import 'package:media_cache/src/http_transport_io.dart';
 
 /// The structs in `bindings.dart` are hand-written mirrors of the C ones in
 /// `native/libmediacache/include/mediacache/mediacache.h`, and nothing in the
@@ -33,17 +33,10 @@ void main() {
         () => expect(sizeOf<McRevalidateResult>(), 48));
   });
 
-  // From `mediacache/mediacache_ext.h`. The vtables are copied by the core up
+  // From `mediacache/mediacache_ext.h`. The vtable is copied by the core up
   // to `struct_size`, so a short mirror silently drops the last methods.
-  group('C extension struct mirrors', () {
-    test('mc_storage_adapter_vtable_t', () => expect(sizeOf<McStorageAdapterVtable>(), 96));
-    test('mc_index_adapter_vtable_t', () => expect(sizeOf<McIndexAdapterVtable>(), 152));
-    test('mc_eviction_policy_vtable_t', () => expect(sizeOf<McEvictionPolicyVtable>(), 64));
-    test('mc_cache_plugin_vtable_t', () => expect(sizeOf<McCachePluginVtable>(), 88));
+  group('C transport struct mirrors', () {
     test('mc_http_transport_vtable_t', () => expect(sizeOf<McHttpTransportVtable>(), 56));
-    test('mc_index_query_t', () => expect(sizeOf<McIndexQuery>(), 40));
-    test('mc_index_filters_t', () => expect(sizeOf<McIndexFilters>(), 8));
-    test('mc_policy_entry_t', () => expect(sizeOf<McPolicyEntry>(), 136));
     test('mc_header_t', () => expect(sizeOf<McHeader>(), 32));
     test('mc_http_request_t', () => expect(sizeOf<McHttpRequest>(), 64));
   });

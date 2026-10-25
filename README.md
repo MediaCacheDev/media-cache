@@ -689,9 +689,9 @@ On macOS, Linux and Windows there is no channel: `MediaCache` calls
 pool of long-lived worker isolates, spawned as calls need them, up to eight,
 so a cold `get` waits on a worker while the UI isolate keeps running. The
 calls that can't block, such as `setOnline` and listener registration, stay on
-the calling isolate. This is also what lets [Dart extensions](#extensions-in-dart)
-work: their answers are delivered to the isolate that created the cache, which
-is never blocked inside a cache call that is waiting for them.
+the calling isolate. This is also what lets a [Dart HTTP transport](#http-transport-in-dart)
+work: its exchanges are fed from the isolate that created the cache, which is
+never blocked inside a cache call that is waiting for them.
 
 #### Request path (iOS)
 
@@ -1673,98 +1673,67 @@ The video package is a separate dependency (`media_cache_video_player`) - see
 
 > **Flutter Web is not supported.** On web, every `MediaCache.*` call throws a descriptive `UnsupportedError`. If you need media caching in a Flutter-Web-hosted app, call the `media-cache` npm package directly from your JS/TS entry point - the same API surface is available there.
 
-#### Extensions in Dart
+#### HTTP transport in Dart
 
-On macOS, Linux and Windows, the extension kinds of the [C API](#extensions-mediacache_exth)
-are abstract classes you can implement in Dart: `StorageAdapter`,
-`IndexAdapter`, `EvictionPolicy`, `CachePlugin` and `HttpTransport`. Pass an
-instance in the config:
+On macOS, Linux and Windows, a cache can fetch with a client written in Dart
+instead of the platform's: implement `HttpTransport` and pass it as
+`CacheConfig.http`. Storage, indexing, eviction and plugins stay in native
+code, selected by name (see [Pluggable Storage & Index](#pluggable-storage--index)).
 
 ```dart
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
 import 'package:media_cache/media_cache.dart';
 import 'package:path_provider/path_provider.dart';
 
-class MemoryStorage extends StorageAdapter {
-  final _objects = <String, List<int>>{};
+class PackageHttpTransport extends HttpTransport {
+  final _client = http.Client();
 
   @override
-  Future<void> writeAt(String key, int offset, Uint8List data) async {
-    final object = _objects.putIfAbsent(key, () => []);
-    if (object.length < offset + data.length) {
-      object.addAll(List.filled(offset + data.length - object.length, 0));
-    }
-    object.setRange(offset, offset + data.length, data);
-  }
-
-  @override
-  Future<Uint8List?> readAt(String key, int offset, int length) async {
-    final object = _objects[key];
-    if (object == null || offset >= object.length) return null;   // null: no such object
-    final end = offset + length < object.length ? offset + length : object.length;
-    return Uint8List.fromList(object.sublist(offset, end));
-  }
-
-  @override
-  Future<void> remove(String key) async => _objects.remove(key);
-}
-
-class TenantGate extends CachePlugin {
-  @override
-  Set<CachePluginHook> get hooks => {CachePluginHook.requestWillStart};
-
-  @override
-  Future<void> requestWillStart(PluginContext context) async {
-    if (!context.url.startsWith('https://cdn.example.com/')) {
-      throw ExtensionError('not a tenant host', code: ErrorCodes.pluginError);
+  void start(HttpTransportRequest request, HttpExchange exchange) async {
+    try {
+      final outgoing = http.Request(request.method, Uri.parse(request.url));
+      for (final (name, value) in request.headers) {
+        outgoing.headers[name] = value;
+      }
+      final response = await _client.send(outgoing);
+      exchange.headers(response.statusCode, response.headers.entries.map((e) => (e.key, e.value)).toList());
+      await for (final chunk in response.stream) {
+        if (!await exchange.body(Uint8List.fromList(chunk))) break;   // cancelled
+      }
+      await exchange.complete();
+    } catch (e) {
+      await exchange.complete('$e');
     }
   }
+
+  @override
+  void dispose() => _client.close();
 }
 
 final cache = await MediaCache.create(CacheConfig(
   basePath: '${(await getApplicationSupportDirectory()).path}/mediacache',
-  storageAdapter: MemoryStorage(),
-  plugins: [TenantGate()],
+  http: PackageHttpTransport(),
 ));
 ```
 
-The classes follow the C contract:
-
-- **Desktop only, and instances only.** Android and iOS run the core inside
-  their platform plugins, out of reach of a Dart object, so a Dart instance in
-  the config throws `UnsupportedError` there: register the extension natively
-  and select it by name. Dart can't register a name either, because a factory
-  runs on the thread creating the cache, and Dart answers only on its own
-  isolate.
-- **No strategies.** A strategy's `handle` must answer before it returns, on
-  the get's thread. Write one in C, C++ or Rust.
-- **Answers are futures.** The core waits for each one, up to `callTimeout`
-  (30 seconds by default). After that the operation fails with
-  `EXTENSION_TIMEOUT` and `extension.call_timed_out` is logged. Return null for
-  the method's "absent" answer. Throw `ExtensionError(message, code: ...)` to
-  fail under one of the `ErrorCodes`, and any other exception to fail with
-  `EXTENSION_FAILED`. Throwing `UnsupportedError` declines the call, and the
-  core does what it would with no such method. That is what the optional
-  methods do unless you override them.
-- **Capabilities** are declared, not discovered: `StorageAdapter.keepsFiles`,
-  `IndexAdapter.capabilities` and `CachePlugin.hooks`. Only what they name is
-  wired up.
-- **Where they run.** Every method runs on the isolate that created the cache,
-  while a core thread waits for its answer, often holding a lock: each
-  storage adapter method runs under the cache's store lock. Keep methods quick,
-  and never call the cache from inside one, since that call would wait for the
-  answer you're about to give, until the timeout.
-- **Bookkeeping stays native.** An `EvictionPolicy` ranks candidates, but the
-  per-hit score and access count are the core's, because they're updated on
-  every hit, where nothing can wait for Dart.
-- **Logging.** `attach(host)` runs once for each cache using the instance, and
-  `host.log(...)` goes through that cache's logger, with its `cacheId`. Records
-  logged from `attach` itself arrive before the cache exists and reach the
-  native process-wide sink instead.
-- **Transports** get an `HttpTransportRequest` and an `HttpExchange`: call
-  `headers` once, then `body` for each chunk in order (it returns false when
-  the request has been cancelled), then `complete`.
+- **Desktop only.** Android and iOS fetch inside their platform plugins, so
+  `CacheConfig.http` throws `UnsupportedError` there.
+- **The exchange:** call `headers` once, then `body` for each chunk in order
+  (it returns false when the request has been cancelled), then `complete`
+  exactly once, with an error message if the transfer failed. The core
+  retries failed transfers as transport errors.
+- **Where it runs.** `start` runs on the isolate that created the cache,
+  while a download thread waits for the exchange. That isolate never blocks
+  in a cache call (see [Request path (Flutter)](#request-path-flutter)), so
+  the transport can take as long as the network does. An exchange that sends
+  nothing for the request's connect plus stall timeout is abandoned, and
+  `cancel(url)` is called.
+- **Sharing and logging.** One transport may serve several caches: `attach`
+  runs once, and `dispose` when the last of them is disposed. A transport
+  isn't one cache's, so `host.log(...)` goes to the native process-wide sink
+  without a `cacheId`.
 
 ### Ionic / Capacitor
 
@@ -2649,7 +2618,7 @@ final cache = await MediaCache.create(CacheConfig(
   ),
 
   // ── Eviction ────────────────────────────────────────────────────
-  evictionPolicy: 'decay',                          // 'lru' | 'lfu' | 'decay' - or EvictionPolicyWithConfig('priority', { ... }), or a Dart EvictionPolicy (desktop)
+  evictionPolicy: 'decay',                          // 'lru' | 'lfu' | 'decay' - or EvictionPolicyWithConfig('priority', { ... })
   decayHalfLifeMs: 604800000,                       // 7 days
   sizeWeight: 0.0,
   ageWeight: 0.0,
@@ -2685,16 +2654,14 @@ final cache = await MediaCache.create(CacheConfig(
 
   // ── Signed URLs & plugins ───────────────────────────────────────
   resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String cacheKey)
-  plugins: const [],                                // ['hook-counter'] or [CachePluginConfig('size-guard', { 'maxBytes': 5000000 })], or Dart CachePlugins (desktop)
+  plugins: const [],                                // ['hook-counter'] or [CachePluginConfig('size-guard', { 'maxBytes': 5000000 })]
 
   // ── Backends (see § Pluggable Storage & Index) ──────────────────
   storageAdapterType: null,                         // 'sqlite', or a name registered natively
   storageAdapterConfig: null,                       // scalars for that factory; basePath is added
   indexAdapterType: null,
   indexAdapterConfig: null,
-  storageAdapter: null,                             // desktop only: a Dart StorageAdapter (see § Extensions in Dart)
-  indexAdapter: null,                               // desktop only: a Dart IndexAdapter
-  http: null,                                       // desktop only: a Dart HttpTransport instead of the platform client
+  http: null,                                       // desktop only: a Dart HttpTransport instead of the platform client (see § HTTP transport in Dart)
 
   // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
   webStorageType: WebStorageType.cacheApi,          // cacheApi | indexeddb | opfs
@@ -4509,7 +4476,6 @@ On iOS / Android / desktop both surfaces live in the C++ core and are **swappabl
 - **`StorageAdapter`** (data plane): implement `read` / `write` / `delete` / `exists` (+ optional range reads) - back it with a remote API, an encrypted store, anything. The [Electron main-process example](#electron) is just the filesystem adapter.
 - **`IndexAdapter`** (metadata): implement the tier-0 blob methods and you're done - declare `granularEntries` / `granularChunks` / `query` capabilities only if your backend can honor them, and the core unlocks the corresponding fast paths. Tutorial: [Writing a custom index adapter](#writing-a-custom-index-adapter).
 - Either may throw when its backend fails; see [When an adapter, policy or plugin throws](#when-an-adapter-policy-or-plugin-throws) for what the cache does with it.
-- On Flutter desktop, either can be a Dart class passed to `CacheConfig` as an instance: see [Extensions in Dart](#extensions-in-dart).
 
 <!-- docs:platforms ionic -->
 
@@ -14998,8 +14964,8 @@ function pointers plus a `self` pointer you own. The core wraps the vtable in
 the C++ interface a C++ implementation would subclass, so nothing downstream
 can tell them apart. From Rust, the `mediacache` crate wraps every kind below
 as a safe trait (see [Extensions in Rust](#extensions-in-rust)). From Dart on
-desktop, `media_cache` wraps every kind but strategies as an abstract class
-(see [Extensions in Dart](#extensions-in-dart)).
+desktop, `media_cache` wraps the HTTP transport as an abstract class (see
+[HTTP transport in Dart](#http-transport-in-dart)).
 
 ```c
 int mc_ext_abi_version(void);       // the MC_EXT_ABI_VERSION the library was built with

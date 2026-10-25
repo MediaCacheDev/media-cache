@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:media_cache/src/extensions.dart';
+import 'package:media_cache/src/http_transport.dart';
 import 'package:media_cache/src/log_vocabulary.dart';
 import 'package:media_cache/src/logging.dart';
 import 'package:media_cache/src/media_cache_channel.dart';
@@ -250,10 +250,10 @@ void main() {
       expect(createCall.arguments['plugins'], isEmpty);
     });
 
-    test('init refuses a Dart extension before calling create', () async {
-      final config = CacheConfig(basePath: '/tmp/mc', plugins: [_NoHooks()]);
+    test('init refuses a Dart transport before calling create', () async {
+      final config = CacheConfig(basePath: '/tmp/mc', http: _NoRequests());
       expect(() => cache.init(config),
-          throwsA(isA<UnsupportedError>().having((e) => e.message, 'message', contains('CacheConfig.plugins'))));
+          throwsA(isA<UnsupportedError>().having((e) => e.message, 'message', contains('CacheConfig.http'))));
       expect(log.where((c) => c.method == 'create'), isEmpty);
     });
 
@@ -1590,7 +1590,7 @@ void main() {
   });
 }
 
-class _NoHooks extends CachePlugin {
+class _NoRequests extends HttpTransport {
   @override
-  Set<CachePluginHook> get hooks => const {};
+  void start(HttpTransportRequest request, HttpExchange exchange) => exchange.complete('unused');
 }
