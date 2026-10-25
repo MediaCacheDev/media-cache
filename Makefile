@@ -192,7 +192,7 @@ endif
 # lets you watch a build live while the stdout stays clean.
 QUIET := scripts/quiet-build.sh
 
-.PHONY: test-js test-js-e2e test-cpp test-kotlin test-dart test-rust test-unit test-all \
+.PHONY: test-js test-js-e2e test-cpp test-kotlin test-dart test-dart-ffi test-rust test-unit test-all \
         gen-rust-bindings check-rust-bindings \
         build-desktop-example check-core-headers verify-cpp-consumer \
         coverage-js coverage-cpp coverage-swift coverage \
@@ -305,6 +305,17 @@ test-kotlin:
 test-dart:
 	cd dart/media_cache && flutter pub get && flutter test
 
+# The desktop FFI tests - worker isolates, Dart extensions - drive a shared
+# build of the core, which plain `flutter test` has no copy of, so it skips them.
+DART_FFI_CORE := native/libmediacache/build-shared
+DART_FFI_LIB := $(CURDIR)/$(DART_FFI_CORE)/libmediacache$(if $(filter Darwin,$(shell uname -s)),.dylib,.so)
+
+test-dart-ffi:
+	cmake -S native/libmediacache -B $(DART_FFI_CORE) -DCMAKE_BUILD_TYPE=Release \
+		-DMC_BUILD_SHARED=ON -DMC_BUILD_TESTS=OFF -DMC_INSTALL=OFF
+	cmake --build $(DART_FFI_CORE) --target mediacache -j$$(sysctl -n hw.ncpu 2>/dev/null || nproc)
+	cd dart/media_cache && flutter pub get && MEDIACACHE_LIBRARY_PATH=$(DART_FFI_LIB) flutter test test/ffi
+
 # ── Rust crates (mediacache-sys + mediacache) ────────────────
 # mediacache-sys builds native/libmediacache with CMake and links it statically.
 # Its bindgen output is committed, so consumers need no libclang: regenerate it
@@ -363,7 +374,7 @@ verify-cpp-consumer: check-core-headers
 
 test-unit:
 	@failed=""; \
-	for suite in test-js test-js-e2e test-cpp test-kotlin test-dart test-rust; do \
+	for suite in test-js test-js-e2e test-cpp test-kotlin test-dart test-dart-ffi test-rust; do \
 		echo ""; echo "━━━ $$suite ━━━"; echo ""; \
 		if $(MAKE) $$suite; then \
 			echo "✅ $$suite passed"; \

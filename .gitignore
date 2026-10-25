@@ -33,6 +33,7 @@ scripts/.xcframework.stamp
 native/libmediacache/build/
 native/libmediacache/build-cov/
 native/libmediacache/build-release/
+native/libmediacache/build-shared/
 
 # Cargo
 rust/target/

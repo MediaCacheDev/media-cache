@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:media_cache/src/extensions.dart';
 import 'package:media_cache/src/log_vocabulary.dart';
 import 'package:media_cache/src/logging.dart';
 import 'package:media_cache/src/media_cache_channel.dart';
@@ -247,6 +248,13 @@ void main() {
 
       final createCall = log.firstWhere((c) => c.method == 'create');
       expect(createCall.arguments['plugins'], isEmpty);
+    });
+
+    test('init refuses a Dart extension before calling create', () async {
+      final config = CacheConfig(basePath: '/tmp/mc', plugins: [_NoHooks()]);
+      expect(() => cache.init(config),
+          throwsA(isA<UnsupportedError>().having((e) => e.message, 'message', contains('CacheConfig.plugins'))));
+      expect(log.where((c) => c.method == 'create'), isEmpty);
     });
 
     test('init throws StateError when cachePtr is 0', () async {
@@ -1580,4 +1588,9 @@ void main() {
       expect(unset.arguments['chunkSizeBytes'], 0);
     });
   });
+}
+
+class _NoHooks extends CachePlugin {
+  @override
+  Set<CachePluginHook> get hooks => const {};
 }

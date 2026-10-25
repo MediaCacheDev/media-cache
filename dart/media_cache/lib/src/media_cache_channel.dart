@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'dart:convert';
 
+import 'extensions.dart';
 import 'log_vocabulary.dart';
 import 'logging.dart';
 import 'strategy_wire.dart';
@@ -75,6 +76,23 @@ class MediaCacheChannel {
 
   int get nativePointerAddress => _cachePtr;
 
+  /// The core runs inside the platform plugin here, out of reach of Dart
+  /// objects, so a config that relies on one cannot be honoured.
+  static void _rejectDartExtensions(CacheConfig config) {
+    final field = [
+      if (config.storageAdapter != null) 'storageAdapter',
+      if (config.indexAdapter != null) 'indexAdapter',
+      if (config.http != null) 'http',
+      if (config.evictionPolicy is EvictionPolicy) 'evictionPolicy',
+      if (config.plugins.any((p) => p is CachePlugin)) 'plugins',
+    ].firstOrNull;
+    if (field != null) {
+      throw UnsupportedError(
+          'CacheConfig.$field: Dart extensions are desktop-only; on Android and iOS, '
+          'register the extension natively and select it by name');
+    }
+  }
+
   CacheStrategy _strategy = CacheStrategy.cacheFirst;
 
   /// The cache-level strategy type the core resolved the config to; set by
@@ -82,6 +100,7 @@ class MediaCacheChannel {
   CacheStrategy get strategy => _strategy;
 
   Future<void> init(CacheConfig config) async {
+    _rejectDartExtensions(config);
     // Before `create`, so the native sink is live in time for the records
     // construction itself emits.
     final forwardLogs =

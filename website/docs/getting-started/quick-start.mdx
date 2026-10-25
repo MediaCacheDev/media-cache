@@ -890,9 +890,102 @@ The video package is a separate dependency (`media_cache_video_player`) - see
 `media_cache` ships on Android, iOS, macOS, Linux, and Windows. The right binding is selected automatically at compile time via conditional imports:
 
 - **Android / iOS** - MethodChannel to `media-cache-android` / `MediaCacheKit` (same native SDK as the standalone native apps).
-- **macOS / Linux / Windows** - `dart:ffi` direct to `libmediacache`.
+- **macOS / Linux / Windows** - `dart:ffi` direct to `libmediacache`. Every call that can block runs on a worker isolate, so a cold `get` never stalls the UI isolate.
 
 > **Flutter Web is not supported.** On web, every `MediaCache.*` call throws a descriptive `UnsupportedError`. If you need media caching in a Flutter-Web-hosted app, call the `media-cache` npm package directly from your JS/TS entry point - the same API surface is available there.
+
+### Extensions in Dart
+
+On macOS, Linux and Windows, the extension kinds of the [C API](/reference/c-api-reference#extensions-mediacache_exth)
+are abstract classes you can implement in Dart: `StorageAdapter`,
+`IndexAdapter`, `EvictionPolicy`, `CachePlugin` and `HttpTransport`. Pass an
+instance in the config:
+
+```dart
+import 'dart:typed_data';
+
+import 'package:media_cache/media_cache.dart';
+import 'package:path_provider/path_provider.dart';
+
+class MemoryStorage extends StorageAdapter {
+  final _objects = <String, List<int>>{};
+
+  @override
+  Future<void> writeAt(String key, int offset, Uint8List data) async {
+    final object = _objects.putIfAbsent(key, () => []);
+    if (object.length < offset + data.length) {
+      object.addAll(List.filled(offset + data.length - object.length, 0));
+    }
+    object.setRange(offset, offset + data.length, data);
+  }
+
+  @override
+  Future<Uint8List?> readAt(String key, int offset, int length) async {
+    final object = _objects[key];
+    if (object == null || offset >= object.length) return null;   // null: no such object
+    final end = offset + length < object.length ? offset + length : object.length;
+    return Uint8List.fromList(object.sublist(offset, end));
+  }
+
+  @override
+  Future<void> remove(String key) async => _objects.remove(key);
+}
+
+class TenantGate extends CachePlugin {
+  @override
+  Set<CachePluginHook> get hooks => {CachePluginHook.requestWillStart};
+
+  @override
+  Future<void> requestWillStart(PluginContext context) async {
+    if (!context.url.startsWith('https://cdn.example.com/')) {
+      throw ExtensionError('not a tenant host', code: ErrorCodes.pluginError);
+    }
+  }
+}
+
+final cache = await MediaCache.create(CacheConfig(
+  basePath: '${(await getApplicationSupportDirectory()).path}/mediacache',
+  storageAdapter: MemoryStorage(),
+  plugins: [TenantGate()],
+));
+```
+
+The classes follow the C contract:
+
+- **Desktop only, and instances only.** Android and iOS run the core inside
+  their platform plugins, out of reach of a Dart object, so a Dart instance in
+  the config throws `UnsupportedError` there: register the extension natively
+  and select it by name. Dart can't register a name either, because a factory
+  runs on the thread creating the cache, and Dart answers only on its own
+  isolate.
+- **No strategies.** A strategy's `handle` must answer before it returns, on
+  the get's thread. Write one in C, C++ or Rust.
+- **Answers are futures.** The core waits for each one, up to `callTimeout`
+  (30 seconds by default). After that the operation fails with
+  `EXTENSION_TIMEOUT` and `extension.call_timed_out` is logged. Return null for
+  the method's "absent" answer. Throw `ExtensionError(message, code: ...)` to
+  fail under one of the `ErrorCodes`, and any other exception to fail with
+  `EXTENSION_FAILED`. Throwing `UnsupportedError` declines the call, and the
+  core does what it would with no such method. That is what the optional
+  methods do unless you override them.
+- **Capabilities** are declared, not discovered: `StorageAdapter.keepsFiles`,
+  `IndexAdapter.capabilities` and `CachePlugin.hooks`. Only what they name is
+  wired up.
+- **Where they run.** Every method runs on the isolate that created the cache,
+  while a core thread waits for its answer, often holding a lock: each
+  storage adapter method runs under the cache's store lock. Keep methods quick,
+  and never call the cache from inside one, since that call would wait for the
+  answer you're about to give, until the timeout.
+- **Bookkeeping stays native.** An `EvictionPolicy` ranks candidates, but the
+  per-hit score and access count are the core's, because they're updated on
+  every hit, where nothing can wait for Dart.
+- **Logging.** `attach(host)` runs once for each cache using the instance, and
+  `host.log(...)` goes through that cache's logger, with its `cacheId`. Records
+  logged from `attach` itself arrive before the cache exists and reach the
+  native process-wide sink instead.
+- **Transports** get an `HttpTransportRequest` and an `HttpExchange`: call
+  `headers` once, then `body` for each chunk in order (it returns false when
+  the request has been cancelled), then `complete`.
 
 </TabItem>
 <TabItem value="ionic" label="Ionic / Capacitor">

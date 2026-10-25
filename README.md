@@ -684,6 +684,15 @@ main for `FlutterResult`.
   native pointers into the platform `video_player` forks via their own
   channels.
 
+On macOS, Linux and Windows there is no channel: `MediaCache` calls
+`libmediacache` over `dart:ffi`. Every call that can block runs on one of a
+pool of long-lived worker isolates, spawned as calls need them, up to eight,
+so a cold `get` waits on a worker while the UI isolate keeps running. The
+calls that can't block, such as `setOnline` and listener registration, stay on
+the calling isolate. This is also what lets [Dart extensions](#extensions-in-dart)
+work: their answers are delivered to the isolate that created the cache, which
+is never blocked inside a cache call that is waiting for them.
+
 #### Request path (iOS)
 
 An iOS app uses the Swift `MediaCacheKit` facade, which bridges through
@@ -1660,9 +1669,102 @@ The video package is a separate dependency (`media_cache_video_player`) - see
 `media_cache` ships on Android, iOS, macOS, Linux, and Windows. The right binding is selected automatically at compile time via conditional imports:
 
 - **Android / iOS** - MethodChannel to `media-cache-android` / `MediaCacheKit` (same native SDK as the standalone native apps).
-- **macOS / Linux / Windows** - `dart:ffi` direct to `libmediacache`.
+- **macOS / Linux / Windows** - `dart:ffi` direct to `libmediacache`. Every call that can block runs on a worker isolate, so a cold `get` never stalls the UI isolate.
 
 > **Flutter Web is not supported.** On web, every `MediaCache.*` call throws a descriptive `UnsupportedError`. If you need media caching in a Flutter-Web-hosted app, call the `media-cache` npm package directly from your JS/TS entry point - the same API surface is available there.
+
+#### Extensions in Dart
+
+On macOS, Linux and Windows, the extension kinds of the [C API](#extensions-mediacache_exth)
+are abstract classes you can implement in Dart: `StorageAdapter`,
+`IndexAdapter`, `EvictionPolicy`, `CachePlugin` and `HttpTransport`. Pass an
+instance in the config:
+
+```dart
+import 'dart:typed_data';
+
+import 'package:media_cache/media_cache.dart';
+import 'package:path_provider/path_provider.dart';
+
+class MemoryStorage extends StorageAdapter {
+  final _objects = <String, List<int>>{};
+
+  @override
+  Future<void> writeAt(String key, int offset, Uint8List data) async {
+    final object = _objects.putIfAbsent(key, () => []);
+    if (object.length < offset + data.length) {
+      object.addAll(List.filled(offset + data.length - object.length, 0));
+    }
+    object.setRange(offset, offset + data.length, data);
+  }
+
+  @override
+  Future<Uint8List?> readAt(String key, int offset, int length) async {
+    final object = _objects[key];
+    if (object == null || offset >= object.length) return null;   // null: no such object
+    final end = offset + length < object.length ? offset + length : object.length;
+    return Uint8List.fromList(object.sublist(offset, end));
+  }
+
+  @override
+  Future<void> remove(String key) async => _objects.remove(key);
+}
+
+class TenantGate extends CachePlugin {
+  @override
+  Set<CachePluginHook> get hooks => {CachePluginHook.requestWillStart};
+
+  @override
+  Future<void> requestWillStart(PluginContext context) async {
+    if (!context.url.startsWith('https://cdn.example.com/')) {
+      throw ExtensionError('not a tenant host', code: ErrorCodes.pluginError);
+    }
+  }
+}
+
+final cache = await MediaCache.create(CacheConfig(
+  basePath: '${(await getApplicationSupportDirectory()).path}/mediacache',
+  storageAdapter: MemoryStorage(),
+  plugins: [TenantGate()],
+));
+```
+
+The classes follow the C contract:
+
+- **Desktop only, and instances only.** Android and iOS run the core inside
+  their platform plugins, out of reach of a Dart object, so a Dart instance in
+  the config throws `UnsupportedError` there: register the extension natively
+  and select it by name. Dart can't register a name either, because a factory
+  runs on the thread creating the cache, and Dart answers only on its own
+  isolate.
+- **No strategies.** A strategy's `handle` must answer before it returns, on
+  the get's thread. Write one in C, C++ or Rust.
+- **Answers are futures.** The core waits for each one, up to `callTimeout`
+  (30 seconds by default). After that the operation fails with
+  `EXTENSION_TIMEOUT` and `extension.call_timed_out` is logged. Return null for
+  the method's "absent" answer. Throw `ExtensionError(message, code: ...)` to
+  fail under one of the `ErrorCodes`, and any other exception to fail with
+  `EXTENSION_FAILED`. Throwing `UnsupportedError` declines the call, and the
+  core does what it would with no such method. That is what the optional
+  methods do unless you override them.
+- **Capabilities** are declared, not discovered: `StorageAdapter.keepsFiles`,
+  `IndexAdapter.capabilities` and `CachePlugin.hooks`. Only what they name is
+  wired up.
+- **Where they run.** Every method runs on the isolate that created the cache,
+  while a core thread waits for its answer, often holding a lock: each
+  storage adapter method runs under the cache's store lock. Keep methods quick,
+  and never call the cache from inside one, since that call would wait for the
+  answer you're about to give, until the timeout.
+- **Bookkeeping stays native.** An `EvictionPolicy` ranks candidates, but the
+  per-hit score and access count are the core's, because they're updated on
+  every hit, where nothing can wait for Dart.
+- **Logging.** `attach(host)` runs once for each cache using the instance, and
+  `host.log(...)` goes through that cache's logger, with its `cacheId`. Records
+  logged from `attach` itself arrive before the cache exists and reach the
+  native process-wide sink instead.
+- **Transports** get an `HttpTransportRequest` and an `HttpExchange`: call
+  `headers` once, then `body` for each chunk in order (it returns false when
+  the request has been cancelled), then `complete`.
 
 ### Ionic / Capacitor
 
@@ -2547,7 +2649,7 @@ final cache = await MediaCache.create(CacheConfig(
   ),
 
   // ── Eviction ────────────────────────────────────────────────────
-  evictionPolicy: 'decay',                          // 'lru' | 'lfu' | 'decay' - or EvictionPolicyWithConfig('priority', { ... })
+  evictionPolicy: 'decay',                          // 'lru' | 'lfu' | 'decay' - or EvictionPolicyWithConfig('priority', { ... }), or a Dart EvictionPolicy (desktop)
   decayHalfLifeMs: 604800000,                       // 7 days
   sizeWeight: 0.0,
   ageWeight: 0.0,
@@ -2583,7 +2685,16 @@ final cache = await MediaCache.create(CacheConfig(
 
   // ── Signed URLs & plugins ───────────────────────────────────────
   resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String cacheKey)
-  plugins: const [],                                // ['hook-counter'] or [CachePluginConfig('size-guard', { 'maxBytes': 5000000 })]
+  plugins: const [],                                // ['hook-counter'] or [CachePluginConfig('size-guard', { 'maxBytes': 5000000 })], or Dart CachePlugins (desktop)
+
+  // ── Backends (see § Pluggable Storage & Index) ──────────────────
+  storageAdapterType: null,                         // 'sqlite', or a name registered natively
+  storageAdapterConfig: null,                       // scalars for that factory; basePath is added
+  indexAdapterType: null,
+  indexAdapterConfig: null,
+  storageAdapter: null,                             // desktop only: a Dart StorageAdapter (see § Extensions in Dart)
+  indexAdapter: null,                               // desktop only: a Dart IndexAdapter
+  http: null,                                       // desktop only: a Dart HttpTransport instead of the platform client
 
   // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
   webStorageType: WebStorageType.cacheApi,          // cacheApi | indexeddb | opfs
@@ -4398,6 +4509,7 @@ On iOS / Android / desktop both surfaces live in the C++ core and are **swappabl
 - **`StorageAdapter`** (data plane): implement `read` / `write` / `delete` / `exists` (+ optional range reads) - back it with a remote API, an encrypted store, anything. The [Electron main-process example](#electron) is just the filesystem adapter.
 - **`IndexAdapter`** (metadata): implement the tier-0 blob methods and you're done - declare `granularEntries` / `granularChunks` / `query` capabilities only if your backend can honor them, and the core unlocks the corresponding fast paths. Tutorial: [Writing a custom index adapter](#writing-a-custom-index-adapter).
 - Either may throw when its backend fails; see [When an adapter, policy or plugin throws](#when-an-adapter-policy-or-plugin-throws) for what the cache does with it.
+- On Flutter desktop, either can be a Dart class passed to `CacheConfig` as an instance: see [Extensions in Dart](#extensions-in-dart).
 
 <!-- docs:platforms ionic -->
 
@@ -14885,7 +14997,9 @@ adapter, index adapter, eviction policy, plugin, strategy, HTTP transport - is a
 function pointers plus a `self` pointer you own. The core wraps the vtable in
 the C++ interface a C++ implementation would subclass, so nothing downstream
 can tell them apart. From Rust, the `mediacache` crate wraps every kind below
-as a safe trait (see [Extensions in Rust](#extensions-in-rust)).
+as a safe trait (see [Extensions in Rust](#extensions-in-rust)). From Dart on
+desktop, `media_cache` wraps every kind but strategies as an abstract class
+(see [Extensions in Dart](#extensions-in-dart)).
 
 ```c
 int mc_ext_abi_version(void);       // the MC_EXT_ABI_VERSION the library was built with
@@ -15244,7 +15358,9 @@ int plugin_count;
 A vtable may stop at the common header: it is a plugin that does nothing. A
 hook's file path is empty when the storage adapter keeps no files, so read the
 body through `mc_plugin_ctx_read_range` instead. The core holds no lock while a
-hook runs, so every hook may defer with `MC_EXT_DEFERS`.
+hook runs, so every hook may defer with `MC_EXT_DEFERS`. A get that a hook
+fails with `mc_call_fail` carries the hook's code in
+`mc_get_result_t.error_code`.
 
 | Hook | Answers |
 |---|---|
@@ -15492,6 +15608,17 @@ flutter install
 flutter build ios --simulator --debug
 flutter install --device-id <simulator-id>
 ```
+
+Desktop has a test suite of its own, which drives the real core over FFI:
+
+```bash
+make test-dart        # unit tests; the FFI tests skip themselves
+make test-dart-ffi    # builds a shared core in native/libmediacache/build-shared, then runs test/ffi on it
+```
+
+`MEDIACACHE_LIBRARY_PATH` names the `libmediacache` the package loads on desktop,
+in place of the one its platform plugin bundles. `test-dart-ffi` sets it, since
+`flutter test` has no plugin bundling one.
 
 The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `media-cache-android` which compiles `libmediacache` via CMake. On iOS, the plugin depends on `MediaCacheKit` via CocoaPods. The video player plugins (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`) are forked from the official Flutter `video_player` with cache integration added.
 

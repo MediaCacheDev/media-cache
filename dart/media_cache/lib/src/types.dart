@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'extensions.dart';
 import 'log_vocabulary.dart';
 import 'logging.dart';
 
@@ -996,6 +997,8 @@ class CacheConfig {
   ///   'mode': 'strict',
   /// })
   /// ```
+  ///
+  /// Or, on desktop, an [EvictionPolicy] written in Dart.
   final Object evictionPolicy;
   final int decayHalfLifeMs;
   final double sizeWeight;
@@ -1119,11 +1122,12 @@ class CacheConfig {
   ///
   /// * A `String` - factory name with default (empty) config.
   /// * A [CachePluginConfig] - factory name + scalar config map.
+  /// * On desktop, a [CachePlugin] written in Dart.
   ///
-  /// Plugin hook logic runs entirely in native code; no cache data crosses
-  /// the Flutter method channel during plugin execution. Only the factory
-  /// name and scalar config cross, once, during [MediaCache.create]. A name
-  /// nothing is registered under is skipped and logged as
+  /// A named plugin's hook logic runs entirely in native code; no cache data
+  /// crosses the Flutter method channel during plugin execution. Only the
+  /// factory name and scalar config cross, once, during [MediaCache.create]. A
+  /// name nothing is registered under is skipped and logged as
   /// `config.option_downgraded`.
   ///
   /// Ignored on Flutter web (plugins there are wired via the JS plugin
@@ -1145,6 +1149,18 @@ class CacheConfig {
   /// factory. Ignored on web.
   final String? indexAdapterType;
   final Map<String, Object>? indexAdapterConfig;
+
+  /// Desktop only: a [StorageAdapter] written in Dart, used instead of
+  /// [storageAdapterType]. Android and iOS reject it.
+  final StorageAdapter? storageAdapter;
+
+  /// Desktop only: an [IndexAdapter] written in Dart, used instead of
+  /// [indexAdapterType]. Android and iOS reject it.
+  final IndexAdapter? indexAdapter;
+
+  /// Desktop only: the [HttpTransport] the cache fetches with, instead of the
+  /// platform client. Android and iOS reject it.
+  final HttpTransport? http;
 
   /// Index write cadence (index-persistence design §5). Mirrors the web/C++
   /// `indexPersistence` group. `null` = coalesced write-back defaults.
@@ -1224,6 +1240,9 @@ class CacheConfig {
     this.storageAdapterConfig,
     this.indexAdapterType,
     this.indexAdapterConfig,
+    this.storageAdapter,
+    this.indexAdapter,
+    this.http,
     this.indexPersistence,
     this.indexCoherence,
     this.storagePressure,

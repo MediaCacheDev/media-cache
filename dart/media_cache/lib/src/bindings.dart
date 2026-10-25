@@ -1119,6 +1119,11 @@ typedef McHttpTransportReleaseNative = Void Function(Pointer<Void> transport);
 typedef McHttpTransportReleaseDart = void Function(Pointer<Void> transport);
 
 /// Loads the native library and provides access to all C API functions.
+/// This isolate's bindings. Each isolate opens its own - a [DynamicLibrary]
+/// cannot be sent between isolates - and they all find the same loaded core.
+MediaCacheBindings get mediaCacheBindings => _isolateBindings ??= MediaCacheBindings();
+MediaCacheBindings? _isolateBindings;
+
 class MediaCacheBindings {
   late final DynamicLibrary _lib;
 
@@ -1241,17 +1246,32 @@ class MediaCacheBindings {
   McVideoMemberInvalidateSignedUrlDart? videoMemberInvalidateSignedUrl;
   McWarmVideoSectionDart? warmVideoSection;
 
+  /// Why the last call on this thread failed; empty when it did not.
+  late final Pointer<Utf8> Function() lastError;
+
+  /// The MC_ERROR_* code of that failure; empty when it had none.
+  late final Pointer<Utf8> Function() lastErrorCode;
+
   MediaCacheBindings() {
     _lib = _loadLibrary();
     create = _lib.lookupFunction<McCreateNative, McCreateDart>('mc_create');
     if (Platform.isIOS || Platform.isMacOS) {
-      httpTransportUrlsession = _lib.lookupFunction<McHttpTransportUrlsessionNative,
-          McHttpTransportUrlsessionDart>('mc_http_transport_urlsession');
+      // Absent from a plain core build loaded through MEDIACACHE_LIBRARY_PATH.
+      try {
+        httpTransportUrlsession = _lib.lookupFunction<McHttpTransportUrlsessionNative,
+            McHttpTransportUrlsessionDart>('mc_http_transport_urlsession');
+      } on ArgumentError {
+        httpTransportUrlsession = null;
+      }
     }
     httpTransportRelease = _lib.lookupFunction<McHttpTransportReleaseNative,
         McHttpTransportReleaseDart>('mc_http_transport_release');
     destroy =
         _lib.lookupFunction<McDestroyNative, McDestroyDart>('mc_destroy');
+    lastError = _lib.lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>(
+        'mc_last_error');
+    lastErrorCode = _lib.lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>(
+        'mc_last_error_code');
     cachePluginCreate = _lib.lookupFunction<McCachePluginCreateNative,
         McCachePluginCreateDart>('mc_cache_plugin_create');
     get = _lib.lookupFunction<McGetNative, McGetDart>('mc_get');
@@ -1488,7 +1508,15 @@ class MediaCacheBindings {
     }
   }
 
+  /// The loaded core, for bindings that live outside this class.
+  DynamicLibrary get library => _lib;
+
+  /// `MEDIACACHE_LIBRARY_PATH` loads a core built elsewhere - a debug build,
+  /// or the shared library the FFI tests run against - instead of the one the
+  /// plugin bundles.
   static DynamicLibrary _loadLibrary() {
+    final override = Platform.environment['MEDIACACHE_LIBRARY_PATH'];
+    if (override != null && override.isNotEmpty) return DynamicLibrary.open(override);
     if (Platform.isAndroid) return DynamicLibrary.open('libmediacache.so');
     if (Platform.isIOS || Platform.isMacOS) return DynamicLibrary.process();
     if (Platform.isLinux) return DynamicLibrary.open('libmediacache.so');

@@ -110,6 +110,17 @@ flutter build ios --simulator --debug
 flutter install --device-id <simulator-id>
 ```
 
+Desktop has a test suite of its own, which drives the real core over FFI:
+
+```bash
+make test-dart        # unit tests; the FFI tests skip themselves
+make test-dart-ffi    # builds a shared core in native/libmediacache/build-shared, then runs test/ffi on it
+```
+
+`MEDIACACHE_LIBRARY_PATH` names the `libmediacache` the package loads on desktop,
+in place of the one its platform plugin bundles. `test-dart-ffi` sets it, since
+`flutter test` has no plugin bundling one.
+
 The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `media-cache-android` which compiles `libmediacache` via CMake. On iOS, the plugin depends on `MediaCacheKit` via CocoaPods. The video player plugins (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`) are forked from the official Flutter `video_player` with cache integration added.
 
 </TabItem>
