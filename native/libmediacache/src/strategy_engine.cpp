@@ -6,6 +6,7 @@
 #include <mediacache/eviction_manager.h>
 #include <mediacache/cache_key.h>
 #include <mediacache/cache_plugin.h>
+#include <mediacache/extension.h>
 #include <mediacache/signed_url.h>
 #include <mediacache/signed_url_session.h>
 #include <mediacache/mp4_parser.h>
@@ -210,6 +211,18 @@ bool StrategyEngine::isExpired(const CacheEntry& entry) const {
     return now >= entry.expiresAt;
 }
 
+// A get a throw ended - a plugin hook, usually. An extension's failure keeps
+// the code it failed with, which is the only way a host learns which one.
+static GetResult thrownResult(const std::string& cacheKey, const std::exception& e) {
+    GetResult r{};
+    r.cacheKey = cacheKey;
+    r.error = e.what();
+    if (const auto* extension = dynamic_cast<const ExtensionError*>(&e)) {
+        r.errorCode = extension->code();
+    }
+    return r;
+}
+
 GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
     std::string cacheKey = resolveKey(url, opts);
 
@@ -225,7 +238,7 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
         } catch (const std::exception& e) {
             auto recovered = recoverWithPlugins(pluginCtx, e.what());
             if (recovered.has_value()) return *recovered;
-            GetResult r{}; r.cacheKey = cacheKey; r.error = e.what(); return r;
+            return thrownResult(cacheKey, e);
         } catch (...) {
             auto recovered = recoverWithPlugins(pluginCtx, "unknown error");
             if (recovered.has_value()) return *recovered;
@@ -304,7 +317,7 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
     } catch (const std::exception& e) {
         auto recovered = recoverWithPlugins(pluginCtx, e.what());
         if (recovered.has_value()) return *recovered;
-        GetResult r{}; r.cacheKey = cacheKey; r.error = e.what(); return r;
+        return thrownResult(cacheKey, e);
     } catch (...) {
         auto recovered = recoverWithPlugins(pluginCtx, "unknown error");
         if (recovered.has_value()) return *recovered;

@@ -466,6 +466,18 @@ TEST_F(ExtPluginGet, AStatusAHookHasNoUseForFailsTheGet) {
     EXPECT_EQ(http_->getRequestCount(url), 0);
 }
 
+TEST_F(ExtPluginGet, AFailedHookKeepsItsCodeOnTheResult) {
+    mc_cache_plugin_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.request_will_start = [](void*, const mc_plugin_ctx_t*, mc_call_t* call) {
+        mc_call_fail(call, MC_ERROR_CONFIG_ERROR, "no such tenant");
+    };
+    auto& cache = open({wrapped(vt)});
+    GetResult r = cache.get("https://cdn.example.com/tenant.bin");
+    EXPECT_EQ(r.errorCode, MC_ERROR_CONFIG_ERROR);
+    EXPECT_NE(r.error.find("no such tenant"), std::string::npos) << r.error;
+}
+
 TEST_F(ExtPluginGet, AnEmptyResolvedKeyFailsTheGet) {
     mc_cache_plugin_vtable_t vt{};
     vt.struct_size = sizeof vt;
