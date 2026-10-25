@@ -754,6 +754,11 @@ void MediaCache::finaliseStoredEntry(const std::string& cacheKey,
     applyRequestDefaultsToEntry(entry, opts);
 
     index_->put(entry);
+    // The write recorded its coverage in memory only. Without it on the record
+    // a restart finds a complete entry holding no bytes, and misses. Between
+    // the put and the eviction below: saving coverage for a key eviction has
+    // just removed would bring it back as a stub.
+    store_->persistIndex(cacheKey);
 
     if (events_) {
         CacheEvent ev{};

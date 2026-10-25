@@ -173,6 +173,29 @@ TEST_F(PutTest, RequestDefaults_RoundTripThroughIndexJson) {
     EXPECT_EQ(entry->requestHeaders["X-Test"], "yes");
 }
 
+// A complete entry whose coverage only lived in memory read as incomplete
+// after a restart - `cache.miss` with reason `incomplete-entry` - so every put
+// was lost to the next process.
+TEST_F(PutTest, PutEntryIsServedAfterRestart) {
+    std::vector<uint8_t> data = {1, 2, 3, 4, 5};
+    GetOptions opts;
+    opts.cacheKey = "restart:put";
+    cache->put("", data.data(), data.size(), opts);
+    cache.reset();
+
+    MediaCacheConfig config;
+    config.basePath = tmpDir.string();
+    config.http = std::make_shared<MockPlatformHttp>();
+    cache = std::make_unique<MediaCache>(config);
+
+    GetOptions getOpts;
+    getOpts.strategy = CacheStrategy::CacheOnly;
+    getOpts.cacheKey = "restart:put";
+    auto r = cache->get("", getOpts);
+    EXPECT_TRUE(r.fromCache) << r.error;
+    EXPECT_EQ(r.sizeBytes, 5);
+}
+
 TEST_F(PutTest, GetCacheKeyOnly_ServesUrlLessEntryBeforeExpiry) {
     std::vector<uint8_t> data = {99, 100};
     GetOptions putOpts;
@@ -402,6 +425,26 @@ TEST_F(PutFromPathTest, UrlLessWithCacheKey_StoresAndIsServable) {
     auto r = cache->get("", getOpts);
     EXPECT_TRUE(r.fromCache);
     EXPECT_EQ(r.sizeBytes, 10);
+}
+
+TEST_F(PutFromPathTest, InstalledEntryIsServedAfterRestart) {
+    auto src = makeSourceFile("installed-then-restarted");
+    GetOptions opts;
+    opts.cacheKey = "restart:install";
+    cache->putFromPath("", src.string(), opts, /*move=*/true);
+    cache.reset();
+
+    MediaCacheConfig config;
+    config.basePath = tmpDir.string();
+    config.http = std::make_shared<MockPlatformHttp>();
+    cache = std::make_unique<MediaCache>(config);
+
+    GetOptions getOpts;
+    getOpts.strategy = CacheStrategy::CacheOnly;
+    getOpts.cacheKey = "restart:install";
+    auto r = cache->get("", getOpts);
+    EXPECT_TRUE(r.fromCache) << r.error;
+    EXPECT_EQ(r.sizeBytes, 24);
 }
 
 TEST_F(PutFromPathTest, SourceInsideCacheTree_Rejected) {
