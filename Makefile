@@ -192,7 +192,8 @@ endif
 # lets you watch a build live while the stdout stays clean.
 QUIET := scripts/quiet-build.sh
 
-.PHONY: test-js test-js-e2e test-cpp test-kotlin test-dart test-unit test-all \
+.PHONY: test-js test-js-e2e test-cpp test-kotlin test-dart test-rust test-unit test-all \
+        gen-rust-bindings check-rust-bindings \
         build-desktop-example check-core-headers verify-cpp-consumer \
         coverage-js coverage-cpp coverage-swift coverage \
         e2e-all e2e-android e2e-ios e2e-web \
@@ -304,6 +305,28 @@ test-kotlin:
 test-dart:
 	cd dart/media_cache && flutter pub get && flutter test
 
+# ── Rust crates (mediacache-sys + mediacache) ────────────────
+# mediacache-sys builds native/libmediacache with CMake and links it statically.
+# Its bindgen output is committed, so consumers need no libclang: regenerate it
+# with gen-rust-bindings after changing mediacache.h or mediacache_ext.h, and
+# check-rust-bindings fails while the committed copy is stale.
+
+RUST_BINDINGS := rust/mediacache-sys/src/bindings.rs
+
+test-rust:
+	cd rust && CARGO_TARGET_DIR=$(CURDIR)/rust/target cargo test
+
+gen-rust-bindings:
+	cd rust && CARGO_TARGET_DIR=$(CURDIR)/rust/target MEDIACACHE_BINDINGS_OUT=$(CURDIR)/$(RUST_BINDINGS) \
+		cargo build -p mediacache-sys --features generate-bindings
+
+check-rust-bindings:
+	@tmp=$$(mktemp) && \
+	(cd rust && CARGO_TARGET_DIR=$(CURDIR)/rust/target MEDIACACHE_BINDINGS_OUT=$$tmp \
+		cargo build -q -p mediacache-sys --features generate-bindings) && \
+	if diff -q $$tmp $(RUST_BINDINGS) >/dev/null; then rm -f $$tmp; \
+	else rm -f $$tmp; echo "$(RUST_BINDINGS) is stale - run make gen-rust-bindings"; exit 1; fi
+
 # ── C++ core distribution (source, via CMake) ────────────────
 # The core is also consumable by pure-C++ projects through FetchContent / CPM /
 # find_package. Nothing else in this repo exercises that path - every SDK
@@ -340,7 +363,7 @@ verify-cpp-consumer: check-core-headers
 
 test-unit:
 	@failed=""; \
-	for suite in test-js test-js-e2e test-cpp test-kotlin test-dart; do \
+	for suite in test-js test-js-e2e test-cpp test-kotlin test-dart test-rust; do \
 		echo ""; echo "━━━ $$suite ━━━"; echo ""; \
 		if $(MAKE) $$suite; then \
 			echo "✅ $$suite passed"; \

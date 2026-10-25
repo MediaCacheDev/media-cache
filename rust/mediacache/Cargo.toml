@@ -1,0 +1,15 @@
+[package]
+name = "mediacache"
+description = "Safe Rust bindings to media-cache: caches, and storage adapters, index adapters, eviction policies, plugins, strategies and HTTP transports written in Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# The reference libcurl transport, as HttpTransport::curl().
+curl = ["mediacache-sys/curl"]
+
+[dependencies]
+mediacache-sys = { path = "../mediacache-sys", version = "1.0.0" }

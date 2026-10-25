@@ -34,6 +34,9 @@ native/libmediacache/build/
 native/libmediacache/build-cov/
 native/libmediacache/build-release/
 
+# Cargo
+rust/target/
+
 # Swift Package Manager
 apple/MediaCacheKit/.build/
 apple/MediaCacheKit/.swiftpm/

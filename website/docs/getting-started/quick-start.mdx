@@ -1171,6 +1171,132 @@ std::cout << "Entries: " << stats.entryCount
           << " Usage: " << stats.usagePercent << "%" << std::endl;
 ```
 
+### Rust
+
+Two crates in `rust/`: `mediacache-sys`, the raw bindings to the [C
+API](/reference/c-api-reference), and `mediacache`, the safe layer over them. Like the
+C++ core, they're consumed from the tagged repo:
+
+```toml
+[dependencies]
+mediacache = { git = "https://github.com/MediaCacheDev/media-cache", tag = "v1.0.0", features = ["curl"] }
+```
+
+`mediacache-sys` builds `native/libmediacache` with CMake (3.20 or newer and
+a C++17 compiler) and links it statically. Set `MEDIACACHE_LIB_DIR` to link a
+`libmediacache.a` you built yourself instead. The `curl` feature adds the
+bundled libcurl transport, `Transport::curl()`. Without it, bring your own
+`HttpTransport`.
+
+```rust
+use mediacache::{Cache, Config, GetOptions, Invalidation, Transport};
+
+let transport = Transport::curl()?;
+let cache = Cache::new(
+    Config::new("/tmp/mediacache")
+        .name("thumbs")
+        .max_size_bytes(100 * 1024 * 1024)
+        .http(&transport),
+)?;
+
+// `path` is the stored file; play it, open it, or hand it to your renderer.
+let result = cache.get("https://cdn.example.com/image.jpg")?;
+println!("{:?} from cache: {}", result.path, result.from_cache);
+
+// Bytes you already have, under a key of your own.
+let key = cache.put(None, b"{\"theme\":\"dark\"}", &GetOptions::new().cache_key("settings").tag("prefs"))?;
+cache.invalidate_by_tag("prefs", Invalidation::Soft)?;
+assert!(cache.has(&key));
+```
+
+`Cache` is `Send + Sync`: share it behind an `Arc`. Anything the safe crate
+doesn't wrap yet, such as streaming sessions and composite entries, is one
+`unsafe` call away through `cache.as_raw()` and `mediacache::sys`.
+
+### Extensions in Rust
+
+Every extension kind the C API has is a trait: `StorageAdapter`,
+`IndexAdapter`, `EvictionPolicy`, `CachePlugin`, `CacheStrategy` and
+`HttpTransport`. Register an implementation under a type name, and any cache
+created through the same `libmediacache` can select it by that name, from
+Rust or from C code linked into the same binary. Registrations are per copy
+of the library: an SDK that compiles its own core, as MediaCacheKit does,
+has a registry of its own. Or wrap one value for one cache:
+
+```rust
+use std::collections::HashMap;
+use std::sync::Mutex;
+use mediacache::{register_storage_adapter, Cache, Config, ExtError, StorageAdapter, StorageAdapterInstance};
+
+#[derive(Default)]
+struct MemoryStorage(Mutex<HashMap<String, Vec<u8>>>);
+
+impl StorageAdapter for MemoryStorage {
+    fn write_at(&self, key: &str, offset: u64, data: &[u8]) -> Result<(), ExtError> {
+        let mut blobs = self.0.lock().unwrap();
+        let blob = blobs.entry(key.to_owned()).or_default();
+        let end = offset as usize + data.len();
+        if blob.len() < end {
+            blob.resize(end, 0);
+        }
+        blob[offset as usize..end].copy_from_slice(data);
+        Ok(())
+    }
+
+    fn read_at(&self, key: &str, offset: u64, dst: &mut [u8]) -> Result<Option<usize>, ExtError> {
+        let blobs = self.0.lock().unwrap();
+        let Some(blob) = blobs.get(key).filter(|b| offset as usize <= b.len()) else { return Ok(None) };
+        let n = dst.len().min(blob.len() - offset as usize);
+        dst[..n].copy_from_slice(&blob[offset as usize..][..n]);
+        Ok(Some(n))
+    }
+
+    fn remove(&self, key: &str) -> Result<(), ExtError> {
+        self.0.lock().unwrap().remove(key);
+        Ok(())
+    }
+}
+
+// By name, for any cache in any language. The factory gets the cache's JSON
+// object of scalars, with `basePath` added.
+register_storage_adapter("rust-memory", |_config_json| Ok(MemoryStorage::default()))?;
+let named = Cache::new(Config::new("/tmp/a").storage_adapter_type("rust-memory", None))?;
+
+// Or one instance, for one cache.
+let one_off = Cache::new(
+    Config::new("/tmp/b").storage_adapter(StorageAdapterInstance::new(MemoryStorage::default())?),
+)?;
+```
+
+The traits follow the C contract, minus the bookkeeping:
+
+- **Results.** A method returns `Result<_, ExtError>`. `Ok(None)` is the
+  method's "absent" answer (`MC_CALL_NOT_FOUND`), `ExtError::Unsupported`
+  makes the core behave as if the method were missing, and
+  `ExtError::with_code(codes::STORAGE_ERROR, …)` fails the operation under
+  that code. Optional methods default to `Unsupported`. Capabilities whose
+  mere presence means something to the core are associated constants
+  instead: `StorageAdapter::FILE_PATHS`, `IndexAdapter::CAPS`,
+  `EvictionPolicy::TRACKS_ACCESS`, `HttpTransport::CANCELS`.
+- **Threads.** Methods run on the cache's threads, so the traits require
+  `Send + Sync`. They must never call back into the cache that called them.
+- **Panics** stop at the boundary. A panicking method fails its call with
+  `EXTENSION_FAILED` and the panic message, and a panicking `handle` becomes a
+  miss. The process carries on.
+- **Logging.** `attach(&mut self, host: Host)` runs once, before any other
+  method. `host.log(...)` emits through the owning cache's logger, with its
+  `cacheId`.
+- **Strategies** get a `&Handler` and return a `StrategyResult` that one of
+  its blocks produced. Both borrow the `handle` call, so a result can't
+  outlive it, which is the rule the C API checks at run time.
+- **Transports** get an owned `HttpRequest` and an `Exchange` they can move to
+  any thread. Dropping an exchange without finishing it completes it with an
+  error, so a request can't be left hanging.
+
+Every Rust method answers before it returns. The C API's deferred completion
+(`MC_EXT_DEFERS`) exists for runtimes that can't answer on a foreign thread,
+which Rust can, so the crate doesn't expose it.
+
 </TabItem>
 <TabItem value="electron" label="Electron">
 
