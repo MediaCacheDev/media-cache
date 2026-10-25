@@ -14,7 +14,7 @@
  * someone edits a generated file or forgets to regenerate after touching the
  * registry. Same contract as `website/scripts/sync-docs.mjs --check`.
  *
- * The generated C header is written into `native/libmediacache/include/` only;
+ * The generated C header is written into `cpp/libmediacache/include/` only;
  * `make sync-cpp` mirrors it into the Apple tree.
  */
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
@@ -493,7 +493,7 @@ const outputs = new Map([
   // not be made to install the JS engine just to name a log event.
   ["js/react-native/src/log-vocabulary.ts", genTypeScript(v)],
   ["js/capacitor/src/log-vocabulary.ts", genTypeScript(v)],
-  ["native/libmediacache/include/mediacache/log_events.h", genCHeader(v)],
+  ["cpp/libmediacache/include/mediacache/log_events.h", genCHeader(v)],
   ["android/media-cache/src/main/java/dev/mediacache/LogVocabulary.kt", genKotlin(v)],
   ["apple/MediaCacheKit/Sources/MediaCacheKit/LogVocabulary.swift", genSwift(v)],
   ["dart/media_cache/lib/src/log_vocabulary.dart", genDart(v)],

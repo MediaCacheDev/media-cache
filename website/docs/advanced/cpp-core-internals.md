@@ -54,7 +54,7 @@ FetchContent_Declare(MediaCache
     GIT_REPOSITORY https://github.com/MediaCacheDev/media-cache.git
     GIT_TAG        v1.0.0
     GIT_SHALLOW    TRUE
-    SOURCE_SUBDIR  native/libmediacache)
+    SOURCE_SUBDIR  cpp/libmediacache)
 FetchContent_MakeAvailable(MediaCache)
 target_link_libraries(myapp PRIVATE MediaCache::mediacache)
 ```
@@ -64,7 +64,7 @@ target_link_libraries(myapp PRIVATE MediaCache::mediacache)
 CPMAddPackage(NAME MediaCache
     GITHUB_REPOSITORY MediaCacheDev/media-cache
     GIT_TAG       v1.0.0
-    SOURCE_SUBDIR native/libmediacache)
+    SOURCE_SUBDIR cpp/libmediacache)
 target_link_libraries(myapp PRIVATE MediaCache::mediacache)
 ```
 
@@ -75,7 +75,7 @@ target_link_libraries(myapp PRIVATE MediaCache::mediacache)
 ```
 
 `SOURCE_SUBDIR` is required in the first two: the core lives at
-`native/libmediacache` inside the monorepo, not at the repo root.
+`cpp/libmediacache` inside the monorepo, not at the repo root.
 
 **Build options.** All of them are off or narrow by default, so adding the core
 to your build adds exactly one static library:
@@ -101,7 +101,7 @@ config.http = std::make_shared<mediacache::CurlPlatformHttp>();
 That implementation (~250 lines over libcurl's multi interface) is also the
 worked example for writing your own - see [PlatformHttp
 Interface](#platformhttp-interface) for the contract, and
-`native/desktop_example` for a complete consumer that builds with
+`cpp/desktop_example` for a complete consumer that builds with
 `make build-desktop-example`.
 
 **What you don't have to supply:** nlohmann. It's a private, build-time-only
@@ -120,7 +120,7 @@ The core defines a `PlatformHttp` abstract class. Each platform provides an impl
 |----------|---------------|------|
 | iOS/macOS | `URLSessionPlatformHttp` (Obj-C++) | `apple/MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm` |
 | Android | `OkHttpPlatformHttp` (C++ via JNI) | `android/media-cache/src/main/cpp/platform_http_okhttp.cpp` |
-| Desktop | `CurlPlatformHttp`, or your own | `native/libmediacache/src/platform_http_curl.cpp` (`MC_BUILD_CURL_HTTP`) |
+| Desktop | `CurlPlatformHttp`, or your own | `cpp/libmediacache/src/platform_http_curl.cpp` (`MC_BUILD_CURL_HTTP`) |
 
 A host without C++ supplies its transport through the C API instead - a vtable
 fed through an exchange, wrapped with `mc_http_transport_wrap` (see

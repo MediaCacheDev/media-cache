@@ -7,7 +7,7 @@ cursor_instructions.md
 
 # Fetched SQLite amalgamation for the example adapters (scripts/fetch_sqlite.sh).
 # Not vendored - pulled on demand into the tester apps' build.
-native/tester-plugins/third_party/
+cpp/tester-plugins/third_party/
 
 # Generated video test fixtures (scripts/generate_test_media.sh / `make fixtures`).
 test-server/media/
@@ -30,10 +30,10 @@ build/
 scripts/.xcframework.stamp
 
 # C++ / CMake
-native/libmediacache/build/
-native/libmediacache/build-cov/
-native/libmediacache/build-release/
-native/libmediacache/build-shared/
+cpp/libmediacache/build/
+cpp/libmediacache/build-cov/
+cpp/libmediacache/build-release/
+cpp/libmediacache/build-shared/
 
 # Cargo
 rust/target/
@@ -132,7 +132,7 @@ examples/ionic/ios/App/Pods/
 examples/ionic/ios/DerivedData/
 
 # Desktop
-native/desktop_example/build/
+cpp/desktop_example/build/
 
 # Binaries / build artifacts
 *.o

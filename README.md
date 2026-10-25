@@ -248,7 +248,7 @@ cancellation and teardown behaviour.
 
 Every platform funnels into one of two engines that implement the same
 semantics: a TypeScript engine (`js/core`) for the web, and a
-C++17 engine (`native/libmediacache`) for everything else. Native and hybrid
+C++17 engine (`cpp/libmediacache`) for everything else. Native and hybrid
 bindings are thin facades over the C++ core.
 
 ```mermaid
@@ -277,7 +277,7 @@ flowchart LR
         SDK_ios["apple/MediaCacheKit<br/>MediaCache.swift + MCNativeCache (ObjC++)"]
     end
 
-    CORE["native/libmediacache<br/>mediacache::MediaCache (C++)<br/>StrategyEngine · DownloadManager ·<br/>RangeStore · CacheIndex · EventEmitter"]
+    CORE["cpp/libmediacache<br/>mediacache::MediaCache (C++)<br/>StrategyEngine · DownloadManager ·<br/>RangeStore · CacheIndex · EventEmitter"]
 
     A_web --> P_web
     A_rn --> P_rn
@@ -1946,7 +1946,7 @@ FetchContent_Declare(MediaCache
     GIT_REPOSITORY https://github.com/MediaCacheDev/media-cache.git
     GIT_TAG        v1.0.0
     GIT_SHALLOW    TRUE
-    SOURCE_SUBDIR  native/libmediacache)   # the core is a subdirectory of the monorepo
+    SOURCE_SUBDIR  cpp/libmediacache)   # the core is a subdirectory of the monorepo
 set(MC_BUILD_CURL_HTTP ON)                 # opt into the reference cURL backend
 FetchContent_MakeAvailable(MediaCache)
 
@@ -2019,7 +2019,7 @@ C++ core, they're consumed from the tagged repo:
 mediacache = { git = "https://github.com/MediaCacheDev/media-cache", tag = "v1.0.0", features = ["curl"] }
 ```
 
-`mediacache-sys` builds `native/libmediacache` with CMake (3.20 or newer and
+`mediacache-sys` builds `cpp/libmediacache` with CMake (3.20 or newer and
 a C++17 compiler) and links it statically. Set `MEDIACACHE_LIB_DIR` to link a
 `libmediacache.a` you built yourself instead. The `curl` feature adds the
 bundled libcurl transport, `Transport::curl()`. Without it, bring your own
@@ -9440,7 +9440,7 @@ plugins, strategies - works the same way:
 SQLite is **not bundled** in the cache core - keeping the shipped library slim
 (no ~1 MB/arch amalgamation, no SQLite in your binary unless you ask for it). The
 `"sqlite"` backend is instead provided as a **complete, copy-paste example** at
-[`tester-plugins/sqlite_adapters_example.{h,cpp}`](native/tester-plugins/sqlite_adapters_example.cpp):
+[`tester-plugins/sqlite_adapters_example.{h,cpp}`](cpp/tester-plugins/sqlite_adapters_example.cpp):
 a single file that implements **both** the storage and index contracts over
 SQLite and self-registers under the name `"sqlite"`. It's the worked reference for
 ["Writing a custom C++ adapter"](#writing-a-custom-c-adapter) below - compile it
@@ -9530,14 +9530,14 @@ Drop a `.cpp` into your **app's own native target** (not inside `libmediacache`)
 implement `IStorageAdapter` and/or `IIndexAdapter`, and self-register a factory at
 library-load - identical to the custom-eviction / plugin pattern. The factory
 receives a `ScalarConfig` (with `basePath` injected); use the
-`configString` / `configInt` / `configBool` helpers. The [SQLite example](native/tester-plugins/sqlite_adapters_example.cpp)
+`configString` / `configInt` / `configBool` helpers. The [SQLite example](cpp/tester-plugins/sqlite_adapters_example.cpp)
 is a complete, both-surfaces reference; the snippet below is a storage-only one.
 
 **Encryption at rest belongs here, in a storage adapter** - not in a
 [cache plugin](#cache-plugins), whose byte hooks only observe or reject. Wrap the
 public `FilesystemStorageAdapter` so the files keep the default layout, and
 transform the bytes on their way through. The
-[`"xor-fs"` example](native/tester-plugins/xor_fs_adapter_example.cpp) is this pattern,
+[`"xor-fs"` example](cpp/tester-plugins/xor_fs_adapter_example.cpp) is this pattern,
 complete and tested, with a repeating-key XOR standing in for the cipher:
 
 ```cpp
@@ -9610,7 +9610,7 @@ your adapter just moves opaque record strings) and register with
 > it per segment (O(segments²) over a download). These methods are **additive and
 > default to no-ops**, so a tier-0/1 adapter that ignores them keeps working
 > unchanged; the core only calls them when the capability is declared. The
-> [SQLite example](native/tester-plugins/sqlite_adapters_example.cpp) implements them
+> [SQLite example](cpp/tester-plugins/sqlite_adapters_example.cpp) implements them
 > against a `chunks(parent, id, record)` table.
 
 ```typescript
@@ -14355,7 +14355,7 @@ FetchContent_Declare(MediaCache
     GIT_REPOSITORY https://github.com/MediaCacheDev/media-cache.git
     GIT_TAG        v1.0.0
     GIT_SHALLOW    TRUE
-    SOURCE_SUBDIR  native/libmediacache)
+    SOURCE_SUBDIR  cpp/libmediacache)
 FetchContent_MakeAvailable(MediaCache)
 target_link_libraries(myapp PRIVATE MediaCache::mediacache)
 ```
@@ -14365,7 +14365,7 @@ target_link_libraries(myapp PRIVATE MediaCache::mediacache)
 CPMAddPackage(NAME MediaCache
     GITHUB_REPOSITORY MediaCacheDev/media-cache
     GIT_TAG       v1.0.0
-    SOURCE_SUBDIR native/libmediacache)
+    SOURCE_SUBDIR cpp/libmediacache)
 target_link_libraries(myapp PRIVATE MediaCache::mediacache)
 ```
 
@@ -14376,7 +14376,7 @@ target_link_libraries(myapp PRIVATE MediaCache::mediacache)
 ```
 
 `SOURCE_SUBDIR` is required in the first two: the core lives at
-`native/libmediacache` inside the monorepo, not at the repo root.
+`cpp/libmediacache` inside the monorepo, not at the repo root.
 
 **Build options.** All of them are off or narrow by default, so adding the core
 to your build adds exactly one static library:
@@ -14402,7 +14402,7 @@ config.http = std::make_shared<mediacache::CurlPlatformHttp>();
 That implementation (~250 lines over libcurl's multi interface) is also the
 worked example for writing your own - see [PlatformHttp
 Interface](#platformhttp-interface) for the contract, and
-`native/desktop_example` for a complete consumer that builds with
+`cpp/desktop_example` for a complete consumer that builds with
 `make build-desktop-example`.
 
 **What you don't have to supply:** nlohmann. It's a private, build-time-only
@@ -14421,7 +14421,7 @@ The core defines a `PlatformHttp` abstract class. Each platform provides an impl
 |----------|---------------|------|
 | iOS/macOS | `URLSessionPlatformHttp` (Obj-C++) | `apple/MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm` |
 | Android | `OkHttpPlatformHttp` (C++ via JNI) | `android/media-cache/src/main/cpp/platform_http_okhttp.cpp` |
-| Desktop | `CurlPlatformHttp`, or your own | `native/libmediacache/src/platform_http_curl.cpp` (`MC_BUILD_CURL_HTTP`) |
+| Desktop | `CurlPlatformHttp`, or your own | `cpp/libmediacache/src/platform_http_curl.cpp` (`MC_BUILD_CURL_HTTP`) |
 
 A host without C++ supplies its transport through the C API instead - a vtable
 fed through an exchange, wrapped with `mc_http_transport_wrap` (see
@@ -14907,7 +14907,7 @@ once, when the last one goes, on whichever thread that happens.
 ### C++ Core
 
 ```bash
-cd native/libmediacache
+cd cpp/libmediacache
 mkdir build && cd build
 cmake .. -DCMAKE_BUILD_TYPE=Release
 make -j$(nproc)
@@ -14922,11 +14922,12 @@ make verify-cpp-consumer      # install + build an out-of-tree consumer
 
 ```bash
 cd rust
-cargo test                    # builds the core with CMake, then the crates' tests
-cargo test --features curl    # with the bundled libcurl transport
+cargo test --workspace        # builds the core with CMake, then the crates' tests
+cargo test -p mediacache --features curl   # with the bundled libcurl transport
 
-# Or, from the repo root:
-make test-rust
+# Or, from the repo root (both into rust/target):
+make build-rust               # the workspace, tests and examples included
+make test-rust                # both test runs above
 make gen-rust-bindings        # after changing mediacache.h or mediacache_ext.h
 make check-rust-bindings      # fails while the committed bindings are stale
 ```
@@ -15007,7 +15008,7 @@ Desktop has a test suite of its own, which drives the real core over FFI:
 
 ```bash
 make test-dart        # unit tests; the FFI tests skip themselves
-make test-dart-ffi    # builds a shared core in native/libmediacache/build-shared, then runs test/ffi on it
+make test-dart-ffi    # builds a shared core in cpp/libmediacache/build-shared, then runs test/ffi on it
 ```
 
 `MEDIACACHE_LIBRARY_PATH` names the `libmediacache` the package loads on desktop,
@@ -15121,8 +15122,9 @@ manage it manually. Android emulators reach it via `10.0.2.2:4567`.
   log lands in `.build-logs/<step>.log` (on failure the tail is dumped
   inline). Test runners keep their live output.
 - `make reset-rn-metro` clears the RN tester app's Metro, watchman and
-  file-map caches; `make clean` wipes every build cache of this repo (C++, Pods,
-  Gradle, Flutter, Metro, DerivedData, local CocoaPods repo, and our own
+  file-map caches; `make clean` wipes every build cache of this repo (C++, Rust's
+  `rust/target`, Pods, Gradle, Flutter and Dart, Metro, DerivedData, local
+  CocoaPods repo, and our own
   `dev.mediacache` artifacts in `~/.m2` so `build-aar` really does rebuild).
 - Both stay inside this repo's own state. `examples/rn/metro.config.js` points
   Metro's transform and file-map caches at `examples/rn/.metro-cache` rather
@@ -15140,13 +15142,15 @@ manage it manually. Android emulators reach it via `10.0.2.2:4567`.
 | Every watchman watch (`watch-del-all`) | Watches re-establish on the next start |
 | `~/Library/Caches/CocoaPods`, downloaded specs included | Every CocoaPods project re-downloads pods and specs |
 | `~/.gradle/caches` | Every Gradle project re-downloads its dependencies |
+| `~/.cargo/registry`, `~/.cargo/git` | Every Cargo project re-downloads its crates |
 
   Nothing there survives only in a cache, so the cost is time rather than data.
   It prints the sizes and asks before deleting anything - `make clean` included,
   so declining leaves the machine untouched. `YES=1 make clean-all` skips the
   prompt, and `make clean-all ARGS=--dry-run` prints the sweep without running
   it. `~/.m2/repository` stays out of even this: it also holds artifacts someone
-  installed from a working copy, which no build here can reproduce.
+  installed from a working copy, which no build here can reproduce. So does
+  `~/.cargo/bin`, which holds installed tools rather than a cache.
 
 ### Prerequisites
 
@@ -15181,7 +15185,7 @@ publish to them automatically; the full model - daemons, force republish,
 
 MediaCache ships **the same SDK artifacts** in dev and in prod - the only thing that changes between "working in this repo" and "installed from a published registry" is **where the artifact is resolved from**. No SDK consumer builds from source, there are no vendored symlinks in consumer apps, and there are no bundled copies of native binaries inside the npm packages. That means the dev loop mirrors the future public install flow 1:1, and the tester apps under `examples/` are the reference implementations for each framework.
 
-The one deliberate exception is the C++ core on its own: pure-C++ projects have no registry to install from, so they consume `native/libmediacache` as source from a git tag via CMake. That channel is documented under [Consuming the C++ core](#consuming-the-c-core) and is independent of everything below.
+The one deliberate exception is the C++ core on its own: pure-C++ projects have no registry to install from, so they consume `cpp/libmediacache` as source from a git tag via CMake. That channel is documented under [Consuming the C++ core](#consuming-the-c-core) and is independent of everything below.
 
 ### Artifacts produced
 
@@ -15621,14 +15625,14 @@ The `build-xcframework` target also unconditionally invalidates CocoaPods' auto-
 
 ## Repository Structure
 
-One directory per language runtime. `native/libmediacache` is the canonical
+One directory per language runtime. `cpp/libmediacache` is the canonical
 C++ core, and the Apple, Android, Dart, Rust, React Native, and Capacitor SDKs
 are bindings over it; `js/core` is the separate TypeScript engine that backs the
 web.
 
 ```
 media-cache/
-├── native/                     C++17 core - the engine every native SDK wraps
+├── cpp/                        C++17 core - the engine every native SDK wraps
 │   ├── libmediacache/            Canonical source
 │   │   ├── include/mediacache/     Public headers - C++ API + C ABI
 │   │   ├── src/                    Implementation
@@ -15642,7 +15646,7 @@ media-cache/
 │   │   ├── CMediaCache/          C++ sources + URLSession HTTP + C API header
 │   │   └── MediaCacheKit/        Swift API, AVPlayer integration, HLS proxy
 │   ├── Tests/
-│   └── libmediacache/            Copy of native/libmediacache, kept in step by
+│   └── libmediacache/            Copy of cpp/libmediacache, kept in step by
 │                                   scripts/sync_libmediacache.sh
 │
 ├── android/media-cache/        Android library - dev.mediacache:media-cache
@@ -15679,7 +15683,8 @@ media-cache/
 │
 ├── rust/                       Cargo workspace over the C API
 │   ├── mediacache-sys/           Raw bindings; builds and links libmediacache
-│   └── mediacache/               Safe API + extension traits
+│   ├── mediacache/               Safe API over the C API
+│   └── examples/cpp-providers/   C++ plugins registered from Rust
 │
 ├── examples/                   Demo apps, also the end-to-end test beds
 │   ├── ios/                      SwiftUI demo app
@@ -15728,7 +15733,7 @@ The **public API** is what this documentation and the [API reference](https://me
 | `media_cache_video_player_avfoundation` (pub.dev) | [dart/media_cache_video_player_avfoundation/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache_video_player_avfoundation/CHANGELOG.md) |
 | `media-cache-android` (Maven Central) | [android/media-cache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/android/media-cache/CHANGELOG.md) |
 | `MediaCacheKit` (SwiftPM / CocoaPods) | [apple/MediaCacheKit/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/apple/MediaCacheKit/CHANGELOG.md) |
-| `libmediacache` (C++ core) | [native/libmediacache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/native/libmediacache/CHANGELOG.md) |
+| `libmediacache` (C++ core) | [cpp/libmediacache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/cpp/libmediacache/CHANGELOG.md) |
 
 **Minimum supported versions.** Raising any of these is a breaking change and happens only in a major release.
 

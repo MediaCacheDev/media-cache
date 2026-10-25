@@ -1,1 +1,1 @@
-../../../../native/tester-plugins/third_party/sqlite3/sqlite3.h
+../../../../cpp/tester-plugins/third_party/sqlite3/sqlite3.h

@@ -10,7 +10,7 @@ sidebar_position: 1
 <TabItem value="desktop" label="C++ Core">
 
 ```bash
-cd native/libmediacache
+cd cpp/libmediacache
 mkdir build && cd build
 cmake .. -DCMAKE_BUILD_TYPE=Release
 make -j$(nproc)
@@ -25,11 +25,12 @@ make verify-cpp-consumer      # install + build an out-of-tree consumer
 
 ```bash
 cd rust
-cargo test                    # builds the core with CMake, then the crates' tests
-cargo test --features curl    # with the bundled libcurl transport
+cargo test --workspace        # builds the core with CMake, then the crates' tests
+cargo test -p mediacache --features curl   # with the bundled libcurl transport
 
-# Or, from the repo root:
-make test-rust
+# Or, from the repo root (both into rust/target):
+make build-rust               # the workspace, tests and examples included
+make test-rust                # both test runs above
 make gen-rust-bindings        # after changing mediacache.h or mediacache_ext.h
 make check-rust-bindings      # fails while the committed bindings are stale
 ```
@@ -114,7 +115,7 @@ Desktop has a test suite of its own, which drives the real core over FFI:
 
 ```bash
 make test-dart        # unit tests; the FFI tests skip themselves
-make test-dart-ffi    # builds a shared core in native/libmediacache/build-shared, then runs test/ffi on it
+make test-dart-ffi    # builds a shared core in cpp/libmediacache/build-shared, then runs test/ffi on it
 ```
 
 `MEDIACACHE_LIBRARY_PATH` names the `libmediacache` the package loads on desktop,

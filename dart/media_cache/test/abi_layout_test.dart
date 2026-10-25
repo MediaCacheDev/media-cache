@@ -5,7 +5,7 @@ import 'package:media_cache/src/bindings.dart';
 import 'package:media_cache/src/http_transport_io.dart';
 
 /// The structs in `bindings.dart` are hand-written mirrors of the C ones in
-/// `native/libmediacache/include/mediacache/mediacache.h`, and nothing in the
+/// `cpp/libmediacache/include/mediacache/mediacache.h`, and nothing in the
 /// build compares them: a field added to the C header is a silent layout shift
 /// on this side, and the compiler has nothing to complain about.
 ///
@@ -17,7 +17,7 @@ import 'package:media_cache/src/http_transport_io.dart';
 /// Regenerate the expected sizes with:
 /// ```
 /// printf '#include <stdio.h>\n#include "mediacache/mediacache.h"\nint main(void){printf("%%zu\\n", sizeof(mc_metrics_t));}\n' \
-///   | cc -I native/libmediacache/include -x c - -o /tmp/sz && /tmp/sz
+///   | cc -I cpp/libmediacache/include -x c - -o /tmp/sz && /tmp/sz
 /// ```
 void main() {
   group('C struct mirrors', () {

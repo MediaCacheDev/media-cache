@@ -45,7 +45,7 @@ EOF
 }
 
 echo "── 1/2  find_package(MediaCache) against an install tree ─────────────────"
-cmake -S "$REPO_ROOT/native/libmediacache" -B "$WORK/build-install" \
+cmake -S "$REPO_ROOT/cpp/libmediacache" -B "$WORK/build-install" \
   -DCMAKE_BUILD_TYPE=Release \
   -DMC_BUILD_TESTS=OFF \
   -DMC_INSTALL=ON \
@@ -83,7 +83,7 @@ set(MC_BUILD_CURL_HTTP ON)   # plain set(), exactly as the README documents
 include(FetchContent)
 FetchContent_Declare(MediaCache
     SOURCE_DIR    "$REPO_ROOT"
-    SOURCE_SUBDIR native/libmediacache)
+    SOURCE_SUBDIR cpp/libmediacache)
 FetchContent_MakeAvailable(MediaCache)
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE MediaCache::curl_http)

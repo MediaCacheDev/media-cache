@@ -1171,7 +1171,7 @@ FetchContent_Declare(MediaCache
     GIT_REPOSITORY https://github.com/MediaCacheDev/media-cache.git
     GIT_TAG        v1.0.0
     GIT_SHALLOW    TRUE
-    SOURCE_SUBDIR  native/libmediacache)   # the core is a subdirectory of the monorepo
+    SOURCE_SUBDIR  cpp/libmediacache)   # the core is a subdirectory of the monorepo
 set(MC_BUILD_CURL_HTTP ON)                 # opt into the reference cURL backend
 FetchContent_MakeAvailable(MediaCache)
 
@@ -1244,7 +1244,7 @@ C++ core, they're consumed from the tagged repo:
 mediacache = { git = "https://github.com/MediaCacheDev/media-cache", tag = "v1.0.0", features = ["curl"] }
 ```
 
-`mediacache-sys` builds `native/libmediacache` with CMake (3.20 or newer and
+`mediacache-sys` builds `cpp/libmediacache` with CMake (3.20 or newer and
 a C++17 compiler) and links it statically. Set `MEDIACACHE_LIB_DIR` to link a
 `libmediacache.a` you built yourself instead. The `curl` feature adds the
 bundled libcurl transport, `Transport::curl()`. Without it, bring your own

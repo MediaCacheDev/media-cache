@@ -339,7 +339,7 @@ plugins, strategies - works the same way:
 SQLite is **not bundled** in the cache core - keeping the shipped library slim
 (no ~1 MB/arch amalgamation, no SQLite in your binary unless you ask for it). The
 `"sqlite"` backend is instead provided as a **complete, copy-paste example** at
-[`tester-plugins/sqlite_adapters_example.{h,cpp}`](https://github.com/MediaCacheDev/media-cache/tree/main/native/tester-plugins/sqlite_adapters_example.cpp):
+[`tester-plugins/sqlite_adapters_example.{h,cpp}`](https://github.com/MediaCacheDev/media-cache/tree/main/cpp/tester-plugins/sqlite_adapters_example.cpp):
 a single file that implements **both** the storage and index contracts over
 SQLite and self-registers under the name `"sqlite"`. It's the worked reference for
 ["Writing a custom C++ adapter"](#writing-a-custom-c-adapter) below - compile it
@@ -429,14 +429,14 @@ Drop a `.cpp` into your **app's own native target** (not inside `libmediacache`)
 implement `IStorageAdapter` and/or `IIndexAdapter`, and self-register a factory at
 library-load - identical to the custom-eviction / plugin pattern. The factory
 receives a `ScalarConfig` (with `basePath` injected); use the
-`configString` / `configInt` / `configBool` helpers. The [SQLite example](https://github.com/MediaCacheDev/media-cache/tree/main/native/tester-plugins/sqlite_adapters_example.cpp)
+`configString` / `configInt` / `configBool` helpers. The [SQLite example](https://github.com/MediaCacheDev/media-cache/tree/main/cpp/tester-plugins/sqlite_adapters_example.cpp)
 is a complete, both-surfaces reference; the snippet below is a storage-only one.
 
 **Encryption at rest belongs here, in a storage adapter** - not in a
 [cache plugin](/advanced/cache-plugins), whose byte hooks only observe or reject. Wrap the
 public `FilesystemStorageAdapter` so the files keep the default layout, and
 transform the bytes on their way through. The
-[`"xor-fs"` example](https://github.com/MediaCacheDev/media-cache/tree/main/native/tester-plugins/xor_fs_adapter_example.cpp) is this pattern,
+[`"xor-fs"` example](https://github.com/MediaCacheDev/media-cache/tree/main/cpp/tester-plugins/xor_fs_adapter_example.cpp) is this pattern,
 complete and tested, with a repeating-key XOR standing in for the cipher:
 
 ```cpp
@@ -509,7 +509,7 @@ your adapter just moves opaque record strings) and register with
 > it per segment (O(segments²) over a download). These methods are **additive and
 > default to no-ops**, so a tier-0/1 adapter that ignores them keeps working
 > unchanged; the core only calls them when the capability is declared. The
-> [SQLite example](https://github.com/MediaCacheDev/media-cache/tree/main/native/tester-plugins/sqlite_adapters_example.cpp) implements them
+> [SQLite example](https://github.com/MediaCacheDev/media-cache/tree/main/cpp/tester-plugins/sqlite_adapters_example.cpp) implements them
 > against a `chunks(parent, id, record)` table.
 
 ```typescript

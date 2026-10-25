@@ -27,7 +27,7 @@ FetchContent_Declare(MediaCache
     GIT_REPOSITORY https://github.com/MediaCacheDev/media-cache.git
     GIT_TAG        v1.0.0
     GIT_SHALLOW    TRUE
-    SOURCE_SUBDIR  native/libmediacache)
+    SOURCE_SUBDIR  cpp/libmediacache)
 set(MC_BUILD_CURL_HTTP ON)   # the reference cURL backend
 FetchContent_MakeAvailable(MediaCache)
 

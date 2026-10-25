@@ -8,7 +8,7 @@ sidebar_position: 4
 
 MediaCache ships **the same SDK artifacts** in dev and in prod - the only thing that changes between "working in this repo" and "installed from a published registry" is **where the artifact is resolved from**. No SDK consumer builds from source, there are no vendored symlinks in consumer apps, and there are no bundled copies of native binaries inside the npm packages. That means the dev loop mirrors the future public install flow 1:1, and the tester apps under `examples/` are the reference implementations for each framework.
 
-The one deliberate exception is the C++ core on its own: pure-C++ projects have no registry to install from, so they consume `native/libmediacache` as source from a git tag via CMake. That channel is documented under [Consuming the C++ core](/advanced/cpp-core-internals#consuming-the-c-core) and is independent of everything below.
+The one deliberate exception is the C++ core on its own: pure-C++ projects have no registry to install from, so they consume `cpp/libmediacache` as source from a git tag via CMake. That channel is documented under [Consuming the C++ core](/advanced/cpp-core-internals#consuming-the-c-core) and is independent of everything below.
 
 ## Artifacts produced
 

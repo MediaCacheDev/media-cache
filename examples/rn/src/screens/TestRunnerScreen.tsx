@@ -4462,7 +4462,7 @@ export function TestRunnerScreen() {
         // Left bare, A believes it owns the store alone: its flush claims the
         // whole set, which compacts the index into a new generation and moves
         // the pointer under B. Mirrors makeEvictionOwner() in the C++ test
-        // (native/libmediacache/tests/test_index_coherence.cpp).
+        // (cpp/libmediacache/tests/test_index_coherence.cpp).
         const mcA = await createTestCache({
           name,
           indexCoherence: { readThrough: true },

@@ -1,6 +1,6 @@
 /**
  * The web half of the demo plugins - JS twins of the four C++ plugins in
- * `native/tester-plugins/demo_plugins.cpp` and of the strategy in
+ * `cpp/tester-plugins/demo_plugins.cpp` and of the strategy in
  * `demo_strategies.cpp`, which every example app reaches through a symlink
  * (`android/app/src/main/cpp/`, `ios/DemoPlugins/`), plus the counters the
  * ops read back.

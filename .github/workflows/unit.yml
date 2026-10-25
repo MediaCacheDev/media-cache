@@ -58,8 +58,8 @@ jobs:
       - name: Cache CMake build tree
         uses: actions/cache@v4
         with:
-          path: native/libmediacache/build
-          key: cmake-${{ runner.os }}-${{ hashFiles('native/libmediacache/CMakeLists.txt') }}
+          path: cpp/libmediacache/build
+          key: cmake-${{ runner.os }}-${{ hashFiles('cpp/libmediacache/CMakeLists.txt') }}
 
       - run: make test-cpp
 

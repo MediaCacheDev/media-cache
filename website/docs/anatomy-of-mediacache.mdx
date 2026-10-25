@@ -26,7 +26,7 @@ cancellation and teardown behaviour.
 
 Every platform funnels into one of two engines that implement the same
 semantics: a TypeScript engine (`js/core`) for the web, and a
-C++17 engine (`native/libmediacache`) for everything else. Native and hybrid
+C++17 engine (`cpp/libmediacache`) for everything else. Native and hybrid
 bindings are thin facades over the C++ core.
 
 ```mermaid
@@ -55,7 +55,7 @@ flowchart LR
         SDK_ios["apple/MediaCacheKit<br/>MediaCache.swift + MCNativeCache (ObjC++)"]
     end
 
-    CORE["native/libmediacache<br/>mediacache::MediaCache (C++)<br/>StrategyEngine · DownloadManager ·<br/>RangeStore · CacheIndex · EventEmitter"]
+    CORE["cpp/libmediacache<br/>mediacache::MediaCache (C++)<br/>StrategyEngine · DownloadManager ·<br/>RangeStore · CacheIndex · EventEmitter"]
 
     A_web --> P_web
     A_rn --> P_rn

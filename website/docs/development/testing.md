@@ -60,8 +60,9 @@ manage it manually. Android emulators reach it via `10.0.2.2:4567`.
   log lands in `.build-logs/<step>.log` (on failure the tail is dumped
   inline). Test runners keep their live output.
 - `make reset-rn-metro` clears the RN tester app's Metro, watchman and
-  file-map caches; `make clean` wipes every build cache of this repo (C++, Pods,
-  Gradle, Flutter, Metro, DerivedData, local CocoaPods repo, and our own
+  file-map caches; `make clean` wipes every build cache of this repo (C++, Rust's
+  `rust/target`, Pods, Gradle, Flutter and Dart, Metro, DerivedData, local
+  CocoaPods repo, and our own
   `dev.mediacache` artifacts in `~/.m2` so `build-aar` really does rebuild).
 - Both stay inside this repo's own state. `examples/rn/metro.config.js` points
   Metro's transform and file-map caches at `examples/rn/.metro-cache` rather
@@ -79,13 +80,15 @@ manage it manually. Android emulators reach it via `10.0.2.2:4567`.
 | Every watchman watch (`watch-del-all`) | Watches re-establish on the next start |
 | `~/Library/Caches/CocoaPods`, downloaded specs included | Every CocoaPods project re-downloads pods and specs |
 | `~/.gradle/caches` | Every Gradle project re-downloads its dependencies |
+| `~/.cargo/registry`, `~/.cargo/git` | Every Cargo project re-downloads its crates |
 
   Nothing there survives only in a cache, so the cost is time rather than data.
   It prints the sizes and asks before deleting anything - `make clean` included,
   so declining leaves the machine untouched. `YES=1 make clean-all` skips the
   prompt, and `make clean-all ARGS=--dry-run` prints the sweep without running
   it. `~/.m2/repository` stays out of even this: it also holds artifacts someone
-  installed from a working copy, which no build here can reproduce.
+  installed from a working copy, which no build here can reproduce. So does
+  `~/.cargo/bin`, which holds installed tools rather than a cache.
 
 ## Prerequisites
 

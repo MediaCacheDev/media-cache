@@ -59,12 +59,12 @@ targets:
         HEADER_SEARCH_PATHS:
           - $(PROJECT_DIR)/../../apple/MediaCacheKit/Sources/CMediaCache/private_headers
           - $(PROJECT_DIR)/../../apple/MediaCacheKit/Sources/CMediaCache/include
-          - $(PROJECT_DIR)/../../native/libmediacache/include
+          - $(PROJECT_DIR)/../../cpp/libmediacache/include
     sources:
       # Paths are relative to THIS spec file (scripts/xcframework.project.yml).
       # C++ core - all libmediacache sources except platforms we don't ship
       # on Apple (curl / mock).
-      - path: ../native/libmediacache/src
+      - path: ../cpp/libmediacache/src
         type: group
         excludes:
           - platform_http_curl.cpp
@@ -103,7 +103,7 @@ targets:
       #
       # Project-visibility so libmediacache/src/*.cpp compilation can
       # still resolve `#include <mediacache/X.h>` via HEADER_SEARCH_PATHS.
-      - path: ../native/libmediacache/include/mediacache
+      - path: ../cpp/libmediacache/include/mediacache
         type: group
         includes: ["*.h"]
         headerVisibility: project

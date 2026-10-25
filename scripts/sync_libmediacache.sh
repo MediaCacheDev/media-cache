@@ -21,7 +21,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CANONICAL="$REPO_ROOT/native/libmediacache"
+CANONICAL="$REPO_ROOT/cpp/libmediacache"
 
 # Full targets get both src/ and include/mediacache/
 FULL_TARGETS=(

@@ -5,7 +5,7 @@
 # Doxygen has no Markdown backend of its own, and its HTML would be a third
 # visual style on a site that already carries DocC's and Dokka's.
 #
-# Paths are relative to this file, so `doxygen native/libmediacache/Doxyfile`
+# Paths are relative to this file, so `doxygen cpp/libmediacache/Doxyfile`
 # behaves the same from anywhere.
 
 PROJECT_NAME           = "libmediacache"

@@ -34,7 +34,7 @@ The **public API** is what this documentation and the [API reference](https://me
 | `media_cache_video_player_avfoundation` (pub.dev) | [dart/media_cache_video_player_avfoundation/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache_video_player_avfoundation/CHANGELOG.md) |
 | `media-cache-android` (Maven Central) | [android/media-cache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/android/media-cache/CHANGELOG.md) |
 | `MediaCacheKit` (SwiftPM / CocoaPods) | [apple/MediaCacheKit/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/apple/MediaCacheKit/CHANGELOG.md) |
-| `libmediacache` (C++ core) | [native/libmediacache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/native/libmediacache/CHANGELOG.md) |
+| `libmediacache` (C++ core) | [cpp/libmediacache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/cpp/libmediacache/CHANGELOG.md) |
 
 **Minimum supported versions.** Raising any of these is a breaking change and happens only in a major release.
 

@@ -31,7 +31,7 @@ ZIP_SHA256="646421e12aac110282ef8cc68f1a62d4bb15fc7b8f09da0b53e29ee690500431"
 SQLITE3C_SHA256="87497ab605bedd0dbee27a209c1eeff8c89b229b13f921a7efdbb81a13f779fd"
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DEST="$REPO_ROOT/native/tester-plugins/third_party/sqlite3"
+DEST="$REPO_ROOT/cpp/tester-plugins/third_party/sqlite3"
 
 mode="fetch"
 case "${1:-}" in

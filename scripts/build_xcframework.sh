@@ -171,7 +171,7 @@ inject_mediacache_headers() {
   fi
 
   mkdir -p "$dest"
-  cp "$REPO_ROOT"/native/libmediacache/include/mediacache/*.h "$dest/"
+  cp "$REPO_ROOT"/cpp/libmediacache/include/mediacache/*.h "$dest/"
 
   # URLSessionPlatformHttp.h is kept at project-visibility in the xcodegen
   # spec (so it doesn't get promoted into the Swift-visible Clang module
@@ -241,7 +241,7 @@ cp "$REPO_ROOT/apple/MediaCacheKit/Sources/CMediaCache/include/MCNativeCache.h" 
 cp "$REPO_ROOT/apple/MediaCacheKit/Sources/CMediaCache/include/MCPaths.h"       "$HEADERS_OUT/"
 
 # Public C++ plugin-author headers
-cp "$REPO_ROOT"/native/libmediacache/include/mediacache/*.h "$HEADERS_OUT/mediacache/"
+cp "$REPO_ROOT"/cpp/libmediacache/include/mediacache/*.h "$HEADERS_OUT/mediacache/"
 
 header_count=$(find "$HEADERS_OUT" -name '*.h' | wc -l | tr -d ' ')
 echo "📄  Flat header copy → $HEADERS_OUT ($header_count headers)"

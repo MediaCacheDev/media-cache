@@ -1,7 +1,7 @@
 /// Cache-key derivation, kept step for step with the other implementations
 /// of the same rules:
 ///
-///   - C++ core: `native/libmediacache/src/cache_key.cpp`
+///   - C++ core: `cpp/libmediacache/src/cache_key.cpp`
 ///   - JS core:  `js/core/src/cache-key.ts`
 ///
 /// `conformance/cache-keys.json` at the repo root holds the cases all three

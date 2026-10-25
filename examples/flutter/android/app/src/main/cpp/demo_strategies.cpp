@@ -1,1 +1,1 @@
-../../../../../../../native/tester-plugins/demo_strategies.cpp
+../../../../../../../cpp/tester-plugins/demo_strategies.cpp

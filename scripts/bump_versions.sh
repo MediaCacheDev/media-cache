@@ -28,7 +28,7 @@
 #   dart/media_cache_video_player_android/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
 #   dart/media_cache_video_player_avfoundation/pubspec.yaml                  ← MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
 #   android/media-cache/build.gradle                                ← MEDIA_CACHE_NATIVE_VERSION
-#   native/libmediacache/CMakeLists.txt                             ← MEDIA_CACHE_NATIVE_VERSION
+#   cpp/libmediacache/CMakeLists.txt                             ← MEDIA_CACHE_NATIVE_VERSION
 #   js/core/package.json                              ← MEDIA_CACHE_JS_VERSION
 #   js/react-native/package.json                          ← MEDIA_CACHE_RN_VERSION
 #   js/capacitor/package.json                             ← MEDIA_CACHE_CAPACITOR_VERSION
@@ -260,7 +260,7 @@ write_inplace "android/media-cache/build.gradle" \
 # Drives MediaCacheConfigVersion.cmake, so a `find_package(MediaCache 1.2)`
 # from an out-of-tree C++ consumer resolves against the real release.
 
-write_inplace "native/libmediacache/CMakeLists.txt" \
+write_inplace "cpp/libmediacache/CMakeLists.txt" \
   "CMake project VERSION → $MEDIA_CACHE_NATIVE_VERSION" \
   "^project\(libmediacache VERSION $MEDIA_CACHE_NATIVE_VERSION LANGUAGES CXX\)$" \
   "s|^project\(libmediacache VERSION .* LANGUAGES CXX\)\$|project(libmediacache VERSION $MEDIA_CACHE_NATIVE_VERSION LANGUAGES CXX)|"

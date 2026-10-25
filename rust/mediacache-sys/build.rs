@@ -5,7 +5,7 @@ fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let source_dir = env::var_os("MEDIACACHE_SRC_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| manifest_dir.join("../../native/libmediacache"));
+        .unwrap_or_else(|| manifest_dir.join("../../cpp/libmediacache"));
 
     println!("cargo:rerun-if-env-changed=MEDIACACHE_LIB_DIR");
     println!("cargo:rerun-if-env-changed=MEDIACACHE_SRC_DIR");

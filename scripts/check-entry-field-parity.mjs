@@ -41,7 +41,7 @@ const LIST = process.argv.includes("--list");
 
 /**
  * What an entry carries, in the facades' shared vocabulary. Derived from
- * `mc_entry_t` (native/libmediacache/include/mediacache/mediacache.h), which
+ * `mc_entry_t` (cpp/libmediacache/include/mediacache/mediacache.h), which
  * is what every native binding is handed.
  */
 const ENTRY_FIELDS = [
@@ -65,7 +65,7 @@ const ENTRY_FIELDS = [
 
 /**
  * What `metrics()` reports, from `mc_metrics_t` / C++ `CacheMetrics`
- * (native/libmediacache/include/mediacache/metrics_collector.h). Counters
+ * (cpp/libmediacache/include/mediacache/metrics_collector.h). Counters
  * accumulate and reset; `activeDownloads`, `queuedDownloads` and
  * `activeFailures` are gauges re-derived on every read.
  */

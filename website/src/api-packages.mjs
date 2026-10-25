@@ -105,7 +105,7 @@ export const API_PACKAGES = [
     id: "libmediacache",
     label: "libmediacache",
     registry: "source / xcframework",
-    install: () => "add_subdirectory(native/libmediacache)",
+    install: () => "add_subdirectory(cpp/libmediacache)",
     kind: "docs",
     route: "c",
     position: 4,

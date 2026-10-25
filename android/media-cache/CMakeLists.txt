@@ -12,7 +12,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
-set(LIBMEDIACACHE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../native/libmediacache)
+set(LIBMEDIACACHE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../cpp/libmediacache)
 
 set(LIBMEDIACACHE_SOURCES
     ${LIBMEDIACACHE_DIR}/src/logging.cpp

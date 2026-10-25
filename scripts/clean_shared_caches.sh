@@ -6,15 +6,16 @@
 # `make clean` deliberately stops at this repo's boundary - its build
 # directories, its Pods, its Gradle state, its Metro cache, and the Xcode
 # DerivedData belonging to its own workspaces. That is the right default, and it
-# is not always enough: Xcode, Metro, CocoaPods and Gradle all keep a cache
+# is not always enough: Xcode, Metro, CocoaPods, Gradle and Cargo all keep a cache
 # outside any project, and when one of those goes stale the only way to clear
 # ours is to clear the lot.
 #
 # So this is the wider sweep, asked for on purpose. What it costs, since the
 # prompt should not be a mystery: every Xcode project on the machine does a cold
 # rebuild, every React Native project re-transforms its bundle, every CocoaPods
-# project re-downloads its pods and specs, and every Gradle project re-downloads
-# its dependencies. Nothing is lost that a build cannot produce again.
+# project re-downloads its pods and specs, and every Gradle and Cargo project
+# re-downloads its dependencies. Nothing is lost that a build cannot produce
+# again.
 #
 #   scripts/clean_shared_caches.sh              # ask, then clean
 #   scripts/clean_shared_caches.sh --yes        # do not ask
@@ -24,6 +25,8 @@
 # Gradle or CocoaPods cache it also holds artifacts people installed from a
 # working copy, which a build here cannot reproduce. `make clean` already removes
 # our own group id (dev.mediacache) from it, which is the part we put there.
+# The same goes for ~/.cargo/bin: those are tools someone installed, not a cache,
+# so only Cargo's registry and git checkouts go.
 #
 # The prompt precedes every deletion, `make clean` included, so declining leaves
 # the machine exactly as it was - which is why this lives in a script. A
@@ -47,6 +50,7 @@ done
 
 TMP="${TMPDIR:-/tmp}"
 TMP="${TMP%/}"
+CARGO_DIR="${CARGO_HOME:-$HOME/.cargo}"
 
 # Reported in the prompt, because the size of the shared caches is the whole
 # story of what running this costs. Slow enough on a large ~/.gradle to be worth
@@ -60,6 +64,8 @@ if [ "$ASSUME_YES" = "0" ] && [ "$DRY_RUN" = "0" ]; then
   if [ -t 1 ]; then printf "    measuring the shared caches...\r"; fi
   pods_size="$(size_of "$HOME/Library/Caches/CocoaPods")"
   gradle_size="$(size_of "$HOME/.gradle/caches")"
+  cargo_registry_size="$(size_of "$CARGO_DIR/registry")"
+  cargo_git_size="$(size_of "$CARGO_DIR/git")"
   if [ -t 1 ]; then printf "                                  \r"; fi
 
   echo "⚠️   About to run \`make clean\`, and then clear caches shared with every"
@@ -70,6 +76,7 @@ if [ "$ASSUME_YES" = "0" ] && [ "$DRY_RUN" = "0" ]; then
   echo "      • every watchman watch"
   echo "      • the whole CocoaPods cache, downloaded specs included ($pods_size)"
   echo "      • Gradle's shared caches, ~/.gradle/caches ($gradle_size)"
+  echo "      • Cargo's registry ($cargo_registry_size) and git checkouts ($cargo_git_size)"
   echo ""
   echo "    Other projects will rebuild and re-download. Nothing unrecoverable."
   printf "    Continue? [y/N] "
@@ -220,6 +227,21 @@ if [ -d "$HOME/.gradle/caches" ]; then
     fi
   fi
 fi
+
+# ── Cargo's shared caches ─────────────────────────────────────────────
+# The registry index, the downloaded crates and their unpacked sources, and git
+# dependencies' checkouts. `make clean` already took this repo's rust/target.
+# A cargo build running elsewhere at the time loses sources from under it and
+# fails; rerunning it downloads them again.
+for cargo_cache in "$CARGO_DIR/registry" "$CARGO_DIR/git"; do
+  [ -d "$cargo_cache" ] || continue
+  if [ "$DRY_RUN" = "1" ]; then
+    echo "    would remove $cargo_cache ($(du -sh "$cargo_cache" 2>/dev/null | cut -f1))"
+  else
+    rm -rf "$cargo_cache" || true
+    echo "    🗑   $cargo_cache removed"
+  fi
+done
 
 echo
 if [ "$DRY_RUN" = "1" ]; then
