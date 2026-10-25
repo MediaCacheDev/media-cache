@@ -508,21 +508,14 @@
       "level": "warn",
       "fields": ["method", "durationMs"],
       "optional": ["extensionKind", "typeName"],
-      "doc": "A host-supplied extension that completes its calls later (`MC_EXT_DEFERS`) did not complete one within its timeout, so the operation failed with `EXTENSION_TIMEOUT`. A completion that arrives afterwards is ignored. A host that is blocked inside a cache call on the thread meant to complete this one would look exactly like this."
-    },
-    {
-      "name": "extension.call_incomplete",
-      "level": "error",
-      "fields": ["method"],
-      "optional": ["extensionKind", "typeName"],
-      "doc": "A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`."
+      "doc": "A host-implemented service did not answer in time: a URL signer that left its `mc_call_t` uncompleted past the connect timeout, failing the operation with `EXTENSION_TIMEOUT`, or an HTTP transport that sent nothing on an exchange for the connect plus stall timeout, failing the fetch as a timeout. A late answer is ignored. A host that is blocked inside a cache call on the thread meant to answer would look exactly like this."
     },
     {
       "name": "extension.registration_rejected",
       "level": "warn",
       "fields": ["method", "extensionKind", "reason"],
-      "optional": ["typeName", "message"],
-      "doc": "A C vtable was refused by `mc_register_*` or `mc_*_wrap`, which returned failure and left `mc_last_error` saying why: `null-vtable`, `struct-too-small`, `unknown-flags`, `unknown-caps`, `missing-method`, `incomplete-cap` or `sync-only-method` (with `message` naming the method), `sync-only-kind` (a strategy asked to defer), `unknown-streaming`, `empty-type-name`, `null-create` or `builtin-type` (a strategy claiming a built-in's name). Nothing was registered."
+      "optional": ["message"],
+      "doc": "An HTTP transport vtable was refused by `mc_http_transport_wrap`, which returned NULL and left `mc_last_error` saying why: `null-vtable`, `struct-too-small` (with `message` giving the sizes) or `missing-method` (with `message` naming the method). Nothing was wrapped."
     },
 
     {

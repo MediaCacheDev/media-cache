@@ -330,7 +330,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         cfg["basePath"] = config.basePath;
         indexAdapter = createIndexAdapterFromFactory(type, cfg);
         if (!indexAdapter) {
-            throw std::runtime_error("mediacache: unknown index adapter type '" + type + "'");
+            throw std::invalid_argument("mediacache: unknown index adapter type '" + type + "'");
         }
     }
 
@@ -343,7 +343,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         cfg["basePath"] = config.basePath;
         storageAdapter = createStorageAdapterFromFactory(config.storageAdapterType, cfg);
         if (!storageAdapter) {
-            throw std::runtime_error("mediacache: unknown storage adapter type '" +
+            throw std::invalid_argument("mediacache: unknown storage adapter type '" +
                                      config.storageAdapterType + "'");
         }
     }
@@ -754,6 +754,11 @@ void MediaCache::finaliseStoredEntry(const std::string& cacheKey,
     applyRequestDefaultsToEntry(entry, opts);
 
     index_->put(entry);
+    // The write recorded its coverage in memory only. Without it on the record
+    // a restart finds a complete entry holding no bytes, and misses. Between
+    // the put and the eviction below: saving coverage for a key eviction has
+    // just removed would bring it back as a stub.
+    store_->persistIndex(cacheKey);
 
     if (events_) {
         CacheEvent ev{};

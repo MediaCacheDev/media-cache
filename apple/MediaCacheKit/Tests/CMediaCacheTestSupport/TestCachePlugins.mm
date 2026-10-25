@@ -6,14 +6,16 @@
 // same registry singleton.
 
 #include <mediacache/cache_plugin.h>
+#include <mediacache/cache_strategy.h>
 
+#include <atomic>
 #include <cstring>
 #include <mutex>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 
-#include "cache_plugin_example.h"
-#include "strategy_example.h"
 #include "include/CMediaCacheTestSupport.h"
 
 namespace {
@@ -64,6 +66,63 @@ public:
     }
 private:
     std::string prefix_;
+};
+
+// ---------- mc-test-gatekeeper ----------
+// Refuses URLs containing the blocked text, and answers the failed get with
+// the stored entry at the fallback key.
+struct GatekeeperSettings {
+    std::string blocked;
+    std::string fallbackKey;
+};
+
+GatekeeperSettings& gatekeeperSettings() {
+    static GatekeeperSettings settings;
+    return settings;
+}
+
+class TestGatekeeperPlugin : public mediacache::CachePlugin {
+public:
+    explicit TestGatekeeperPlugin(GatekeeperSettings settings) : settings_(std::move(settings)) {}
+    std::string name() const override { return "mc-test-gatekeeper"; }
+
+    void requestWillStart(const mediacache::PluginContext& ctx) override {
+        if (!settings_.blocked.empty() && ctx.url.find(settings_.blocked) != std::string::npos) {
+            throw std::runtime_error("mc-test-gatekeeper: blocked");
+        }
+    }
+
+    std::optional<mediacache::GetResult> handlerDidError(const mediacache::PluginContext& ctx,
+                                                         const std::string&) override {
+        if (settings_.fallbackKey.empty() || !ctx.cacheMatch) return std::nullopt;
+        return ctx.cacheMatch(settings_.fallbackKey);
+    }
+
+private:
+    GatekeeperSettings settings_;
+};
+
+// ---------- mc-test-stale-fallback ----------
+// Cache first; when the fetch fails, any copy the cache would still serve.
+std::atomic<int64_t> g_staleFallbackDeadlineMs{-1};
+
+class TestStaleFallbackStrategy : public mediacache::ICacheStrategy {
+public:
+    explicit TestStaleFallbackStrategy(int64_t deadlineMs) : deadlineMs_(deadlineMs) {}
+    std::string type() const override { return "mc-test-stale-fallback"; }
+
+    mediacache::GetResult handle(mediacache::StrategyHandler& h) override {
+        if (auto hit = h.cacheMatch()) return *hit;
+        mediacache::GetResult fetched = h.fetchAndCachePut(deadlineMs_);
+        if (fetched.error.empty()) return fetched;
+        if (auto copy = h.cacheMatch({/*acceptStale=*/true, /*acceptMustRevalidate=*/true})) return *copy;
+        if (auto stale = h.serveStale()) return *stale;
+        if (deadlineMs_ >= 0) return h.fetchAndCachePut(-1);
+        return fetched;
+    }
+
+private:
+    int64_t deadlineMs_;
 };
 
 std::string configStringOr(const mediacache::ScalarConfig& cfg,
@@ -120,15 +179,25 @@ void mc_test_marker_reset(void) {
     markerUrls().clear();
 }
 
-int mc_test_register_gatekeeper(const char* blockedHost, const char* fallbackKey) {
-    mc_gatekeeper_example_settings_t settings{};
-    settings.blocked_host = blockedHost;
-    settings.fallback_key = fallbackKey;
-    return mc_gatekeeper_example_register(&settings);
+void mc_test_register_gatekeeper(const char* blocked, const char* fallbackKey) {
+    gatekeeperSettings() = {blocked ? blocked : "", fallbackKey ? fallbackKey : ""};
+    mediacache::registerCachePluginFactory(
+        "mc-test-gatekeeper",
+        [](const mediacache::ScalarConfig&) -> std::shared_ptr<mediacache::CachePlugin> {
+            return std::make_shared<TestGatekeeperPlugin>(gatekeeperSettings());
+        });
 }
 
 int mc_test_register_stale_fallback(int64_t deadlineMs) {
-    return mc_stale_fallback_example_register(deadlineMs);
+    g_staleFallbackDeadlineMs.store(deadlineMs);
+    mediacache::unregisterCacheStrategyFactory("mc-test-stale-fallback");
+    const bool registered = mediacache::registerCacheStrategyFactory(
+        "mc-test-stale-fallback",
+        [](const mediacache::ScalarConfig& cfg) -> std::shared_ptr<mediacache::ICacheStrategy> {
+            return std::make_shared<TestStaleFallbackStrategy>(
+                mediacache::configInt(cfg, "deadlineMs", g_staleFallbackDeadlineMs.load()));
+        });
+    return registered ? 0 : -1;
 }
 
 } // extern "C"

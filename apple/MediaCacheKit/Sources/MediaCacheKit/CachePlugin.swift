@@ -1,8 +1,7 @@
 import Foundation
 import CMediaCache
 
-/// Reference to a native `CachePlugin` registered via the factory registry -
-/// a C++ class, or a C vtable registered with `mc_register_cache_plugin`.
+/// Reference to a native C++ `CachePlugin` registered via the factory registry.
 ///
 /// MediaCache's plugin system is **native by design** - to avoid expensive
 /// bridge crossings on every cache read/write, plugin hook logic (size limits,
@@ -88,8 +87,7 @@ public final class NativeCustomCachePlugin: @unchecked Sendable {
     }
 
     /// Returns `true` if `type` names a plugin: a C++ factory registered with
-    /// `mediacache::registerCachePluginFactory(...)`, or a C vtable registered
-    /// with `mc_register_cache_plugin(...)`.
+    /// `mediacache::registerCachePluginFactory(...)`.
     public static func isRegistered(type: String) -> Bool {
         return mc_has_cache_plugin_factory(type) != 0
     }

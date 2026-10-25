@@ -5,8 +5,7 @@ import CMediaCache
 ///
 /// Eviction runs in the core, so the choices are the built-ins
 /// (``LRUEvictionPolicy``, ``LFUEvictionPolicy``, ``DecayEvictionPolicy``) or a
-/// native policy - C++ `IEvictionPolicy` or a C `mc_eviction_policy_vtable_t` -
-/// named by ``NativeCustomEvictionPolicy``. The class is not `open`: a Swift
+/// native C++ `IEvictionPolicy` named by ``NativeCustomEvictionPolicy``. The class is not `open`: a Swift
 /// subclass would never be consulted.
 public class EvictionPolicy: @unchecked Sendable {
     /// The policy's type name - `"lru"`, `"lfu"`, `"decay"`, or a registered
@@ -32,7 +31,6 @@ public class EvictionPolicy: @unchecked Sendable {
 /// }
 /// ```
 ///
-/// or a C vtable with `mc_register_eviction_policy("fifo", &vtable, create, NULL, NULL)`.
 /// Then pass `NativeCustomEvictionPolicy(type: "fifo")` in `CacheConfig`.
 /// For policies that accept parameters, pass a config dictionary:
 ///
@@ -68,9 +66,8 @@ public final class NativeCustomEvictionPolicy: EvictionPolicy {
         return UnsafeMutableRawPointer(handle)
     }
 
-    /// Returns `true` iff `type` names a policy: a built-in, a C++ factory
-    /// registered with `mediacache::registerEvictionPolicyFactory(...)`, or a
-    /// C vtable registered with `mc_register_eviction_policy(...)`. Mirrors
+    /// Returns `true` iff `type` names a policy: a built-in, or a C++ factory
+    /// registered with `mediacache::registerEvictionPolicyFactory(...)`. Mirrors
     /// ``NativeCustomCachePlugin/isRegistered(type:)`` and lets apps (and
     /// end-to-end tests) assert that the static constructor in their
     /// plugin .cpp has actually fired before they try to build a

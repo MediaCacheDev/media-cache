@@ -63,7 +63,6 @@ Rejection validate(const Vtable* source, Vtable& out) {
                                         ", needs at least " + std::to_string(kRequiredSize)};
     }
     if (out.start == nullptr) return {"missing-method", "start is required"};
-    if (out.flags != 0) return {"unknown-flags", {}};
     return {};
 }
 
@@ -170,7 +169,7 @@ private:
         exchange.changed.wait(lock, [&] { return exchange.inCallback == 0; });
         const std::string url = exchange.url;
         lock.unlock();
-        MC_WARN(host_.log(), MC_LOG_EVENT_EXTENSION_CALL_TIMED_OUT,
+        MC_WARN(host_.log, MC_LOG_EVENT_EXTENSION_CALL_TIMED_OUT,
                 log::str(MC_LOG_FIELD_METHOD, "start"),
                 log::i64(MC_LOG_FIELD_DURATION_MS, static_cast<int64_t>(silence.count())),
                 log::str(MC_LOG_FIELD_EXTENSION_KIND, kKind));
@@ -291,7 +290,7 @@ mc_http_transport_t mc_http_transport_wrap(const mc_http_transport_vtable_t* vta
     MC_CAPI_ENTER();
     mc_http_transport_vtable_t vt{};
     if (const ext::Rejection rejection = ext::validate(vtable, vt)) {
-        ext::reportRejection("mc_http_transport_wrap", ext::kKind, nullptr, rejection);
+        ext::reportRejection("mc_http_transport_wrap", ext::kKind, rejection);
         return nullptr;
     }
     return ext::wrapHttp(std::make_shared<ext::CHttpTransport>(vt, self));

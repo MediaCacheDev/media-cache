@@ -306,7 +306,7 @@ struct Callbacks {
 unsafe extern "C" fn sign_trampoline(ctx: *mut c_void, key: sys::mc_str_t, call: *mut sys::mc_call_t) {
     let callbacks = &*(ctx as *const Callbacks);
     ffi::run(call, |c| {
-        let signer = callbacks.sign_url.as_ref().ok_or(ExtError::Unsupported)?;
+        let Some(signer) = callbacks.sign_url.as_ref() else { return Ok(Status::NotFound) };
         match signer(ffi::text(key)?)? {
             Some(signed) => {
                 c.set_bytes(signed.url.as_bytes());

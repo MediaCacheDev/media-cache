@@ -2046,8 +2046,7 @@ Java_dev_mediacache_NativeBridge_isKnownStrategyType(JNIEnv* env, jobject, jstri
 // --- Cache plugin factory registry JNI ---
 // Mirrors the eviction-policy registry above. Users register their
 // plugin factories from their app's native code (linked into the same
-// .so as libmediacache) via mediacache::registerCachePluginFactory(), or
-// mc_register_cache_plugin() for a plugin written in C.
+// .so as libmediacache) via mediacache::registerCachePluginFactory().
 
 JNIEXPORT jlong JNICALL
 Java_dev_mediacache_NativeBridge_createCachePluginFromFactory__Ljava_lang_String_2(

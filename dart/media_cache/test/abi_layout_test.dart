@@ -21,7 +21,7 @@ import 'package:media_cache/src/http_transport_io.dart';
 /// ```
 void main() {
   group('C struct mirrors', () {
-    test('mc_config_t', () => expect(sizeOf<McConfig>(), 536));
+    test('mc_config_t', () => expect(sizeOf<McConfig>(), 520));
     test('mc_get_options_t', () => expect(sizeOf<McGetOptions>(), 280));
     test('mc_entry_t', () => expect(sizeOf<McEntry>(), 176));
     test('mc_video_member_config_t',
@@ -36,7 +36,7 @@ void main() {
   // From `mediacache/mediacache_ext.h`. The vtable is copied by the core up
   // to `struct_size`, so a short mirror silently drops the last methods.
   group('C transport struct mirrors', () {
-    test('mc_http_transport_vtable_t', () => expect(sizeOf<McHttpTransportVtable>(), 56));
+    test('mc_http_transport_vtable_t', () => expect(sizeOf<McHttpTransportVtable>(), 40));
     test('mc_header_t', () => expect(sizeOf<McHeader>(), 32));
     test('mc_http_request_t', () => expect(sizeOf<McHttpRequest>(), 64));
   });

@@ -37,13 +37,12 @@ const char* mc_test_marker_last_url(const char* id);
 /* Clears all marker state. Safe to call between test cases. */
 void mc_test_marker_reset(void);
 
-/* Registers the C "c-gatekeeper" example (tester-plugins/cache_plugin_example.h,
- * symlinked) with only these two settings; either may be NULL. Returns 0 on
- * success. Registering again replaces the previous settings. */
-int mc_test_register_gatekeeper(const char* blockedHost, const char* fallbackKey);
+/* Registers the "mc-test-gatekeeper" plugin: it fails every get whose URL
+ * contains `blocked`, and answers the failure with the stored entry at
+ * `fallbackKey`. Either may be NULL. Registering again replaces both. */
+void mc_test_register_gatekeeper(const char* blocked, const char* fallbackKey);
 
-/* Registers the C "c-stale-fallback" strategy example
- * (tester-plugins/strategy_example.h, symlinked) with this default deadline;
+/* Registers the "mc-test-stale-fallback" strategy with this default deadline;
  * -1 for none. Returns 0 on success. */
 int mc_test_register_stale_fallback(int64_t deadlineMs);
 

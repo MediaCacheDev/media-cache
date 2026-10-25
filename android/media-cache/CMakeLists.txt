@@ -18,12 +18,8 @@ set(LIBMEDIACACHE_SOURCES
     ${LIBMEDIACACHE_DIR}/src/logging.cpp
     ${LIBMEDIACACHE_DIR}/src/boundary.cpp
     ${LIBMEDIACACHE_DIR}/src/extension.cpp
-    ${LIBMEDIACACHE_DIR}/src/ext_storage_adapter.cpp
-    ${LIBMEDIACACHE_DIR}/src/ext_index_adapter.cpp
-    ${LIBMEDIACACHE_DIR}/src/ext_cache_plugin.cpp
-    ${LIBMEDIACACHE_DIR}/src/ext_cache_strategy.cpp
     ${LIBMEDIACACHE_DIR}/src/ext_http_transport.cpp
-    ${LIBMEDIACACHE_DIR}/src/ext_eviction_policy.cpp
+    ${LIBMEDIACACHE_DIR}/src/ext_selection.cpp
     ${LIBMEDIACACHE_DIR}/src/media_cache.cpp
     ${LIBMEDIACACHE_DIR}/src/strategy_engine.cpp
     ${LIBMEDIACACHE_DIR}/src/cache_index.cpp

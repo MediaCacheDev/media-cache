@@ -209,9 +209,9 @@ typedef struct {
     mc_sign_url_fn sign_url;
     void* sign_url_ctx;
 
-    // Cache plugins, run in this order: handles from mc_cache_plugin_create
-    // (a registered type) or mc_cache_plugin_wrap (a C vtable), see
-    // mediacache_ext.h. mc_create takes every handle over, even when it fails.
+    // Cache plugins, run in this order: handles from mc_cache_plugin_create,
+    // see mediacache_ext.h. mc_create takes every handle over, even when it
+    // fails.
     mc_cache_plugin_t* plugins;
     int plugin_count;
 
@@ -295,20 +295,15 @@ typedef struct {
     // fails with BODY_TOO_LARGE, and it bounds a network-only video's buffered
     // window. 0 = default (100 MB).
     int64_t max_in_memory_body_bytes;
-    // One-off adapter instances (mediacache_ext.h), used in place of
-    // storage_adapter_type / index_adapter_type. mc_create takes ownership
-    // whether or not it succeeds. NULL = resolve by type name as above.
-    mc_storage_adapter_t storage_adapter;
-    mc_index_adapter_t index_adapter;
-    // An eviction policy by registered name: "lru", "lfu", "decay", or a C or
-    // C++ registration. Wins over `eviction_policy`; an unknown name fails
+    // An eviction policy by registered name: "lru", "lfu", "decay", or a C++
+    // registration. Wins over `eviction_policy`; an unknown name fails
     // mc_create with CONFIG_ERROR. NULL = use `eviction_policy`.
     const char* eviction_policy_type;
     // JSON object of scalars for that policy's factory. For "decay",
     // decayHalfLifeMs / sizeWeight / ageWeight, defaulting to the fields above.
     const char* eviction_policy_config_json;
-    // A policy instance (mc_eviction_policy_wrap / _create), which wins over
-    // both. mc_create takes ownership whether or not it succeeds.
+    // A policy handle from mc_eviction_policy_create, which wins over both.
+    // mc_create takes ownership whether or not it succeeds.
     mc_eviction_policy_t eviction_policy_instance;
 } mc_config_t;
 
@@ -1359,10 +1354,10 @@ void mc_clear_progress_cadence(mc_cache_t cache, int kind, const char* cache_key
 // its cache key, verify bytes as they are stored or served, veto evictions
 // and answer a failure with another stored entry. Write it in C++
 // (mediacache::CachePlugin, cache_plugin.h, registered with
-// registerCachePluginFactory) or in C (mc_cache_plugin_vtable_t,
-// mediacache_ext.h). Either way hosts select it by type name, and hook calls
+// registerCachePluginFactory). Hosts select it by type name, and hook calls
 // never cross a language bridge: only the name and a scalar config do, once.
-// mc_cache_plugin_create builds a handle for mc_config_t.plugins.
+// mc_cache_plugin_create (mediacache_ext.h) builds a handle for
+// mc_config_t.plugins.
 
 // ───────────────────────── Cache Strategies ──────────────────────────
 //

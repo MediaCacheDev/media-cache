@@ -47,8 +47,6 @@ impl std::error::Error for Error {}
 /// `Ok(None)` is its "absent" answer instead.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtError {
-    /// The core does what it would do with no callback at all.
-    Unsupported,
     /// The operation fails. `code` is one of the [`codes`] constants; `None`
     /// reports `EXTENSION_FAILED`.
     Failed { code: Option<&'static str>, message: String },
@@ -67,7 +65,6 @@ impl ExtError {
 impl fmt::Display for ExtError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ExtError::Unsupported => f.write_str("unsupported"),
             ExtError::Failed { code: Some(code), message } => write!(f, "{code}: {message}"),
             ExtError::Failed { code: None, message } => f.write_str(message),
         }

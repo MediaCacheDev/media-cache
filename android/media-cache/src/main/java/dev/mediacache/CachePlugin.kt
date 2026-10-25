@@ -1,8 +1,7 @@
 package dev.mediacache
 
 /**
- * Reference to a native `CachePlugin` registered via the factory registry -
- * a C++ class, or a C vtable registered with `mc_register_cache_plugin`.
+ * Reference to a native C++ `CachePlugin` registered via the factory registry.
  *
  * MediaCache's plugin system is **native by design** - to avoid expensive
  * JNI crossings on every cache read/write, plugin hook logic (size limits,
@@ -66,7 +65,7 @@ package dev.mediacache
  * via the factory - no stale pointers, no retained Kotlin state.
  */
 class NativeCustomCachePlugin(
-    /** Required. The name registered via `registerCachePluginFactory()` or `mc_register_cache_plugin()`. */
+    /** Required. The name registered via `registerCachePluginFactory()`. */
     val type: String,
     /** Config values may be Long, Double, String, or Boolean. */
     val config: Map<String, Any> = emptyMap()
@@ -86,7 +85,7 @@ class NativeCustomCachePlugin(
     }
 
     companion object {
-        /** Returns true if a C++ factory or a C vtable is registered for [type]. */
+        /** Returns true if a C++ factory is registered for [type]. */
         fun isRegistered(type: String): Boolean =
             NativeBridge.hasCachePluginFactory(type)
     }

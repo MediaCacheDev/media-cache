@@ -120,7 +120,6 @@ pub(crate) unsafe fn run(call: *mut sys::mc_call_t, body: impl FnOnce(&Call) -> 
     match outcome {
         Ok(Ok(Status::Ok)) => sys::mc_call_complete(call, sys::MC_CALL_OK as i32),
         Ok(Ok(Status::NotFound)) => sys::mc_call_complete(call, sys::MC_CALL_NOT_FOUND as i32),
-        Ok(Err(ExtError::Unsupported)) => sys::mc_call_complete(call, sys::MC_CALL_UNSUPPORTED as i32),
         Ok(Err(ExtError::Failed { code, message: text })) => fail(call, code, &text),
         Err(payload) => fail(call, None, &panic_message(payload.as_ref())),
     }

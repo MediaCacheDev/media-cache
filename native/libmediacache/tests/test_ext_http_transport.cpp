@@ -6,6 +6,8 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -318,8 +320,13 @@ TEST(ExtHttpTransportWrap, AVtableWithoutStartIsRejected) {
     EXPECT_STREQ(mc_last_error_code(), MC_ERROR_CONFIG_ERROR);
 
     vt.start = [](void*, const mc_http_request_t*, mc_http_exchange_t*) {};
-    vt.flags = MC_EXT_DEFERS;
-    EXPECT_EQ(mc_http_transport_wrap(&vt, nullptr), nullptr);
+    vt.struct_size = offsetof(mc_http_transport_vtable_t, start);
+    EXPECT_EQ(mc_http_transport_wrap(&vt, nullptr), nullptr) << "start lies past struct_size";
+    EXPECT_STREQ(mc_last_error_code(), MC_ERROR_CONFIG_ERROR);
 
+    vt.struct_size = sizeof(vt);
+    mc_http_transport_t handle = mc_http_transport_wrap(&vt, nullptr);
+    EXPECT_NE(handle, nullptr) << mc_last_error();
+    mc_http_transport_release(handle);
     mc_http_transport_release(nullptr);
 }

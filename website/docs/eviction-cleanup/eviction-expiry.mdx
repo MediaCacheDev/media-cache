@@ -381,84 +381,19 @@ add_library(app_native SHARED my_eviction_policy.cpp)
 target_link_libraries(app_native mediacache_jni)
 ```
 
-### Writing a policy in C
+### Built-ins are names too
 
-A policy can also be written against the C vtable in `mediacache_ext.h`, the
-route for a language with no C++ interop (Rust, Zig, Go via cgo, Dart FFI).
-The core wraps it in an `IEvictionPolicy`, so it is selected by name, called
-and contained exactly like the C++ one above. The
-[`"c-largest-first"` example](https://github.com/MediaCacheDev/media-cache/tree/main/native/tester-plugins/eviction_policy_example.c)
-is a complete reference in plain C99.
+`"lru"`, `"lfu"` and `"decay"` are in the same registry as your factories, so
+`hasEvictionPolicyFactory("lru")` is true. Registering over one replaces it
+wherever a policy is picked by name: `NativeCustomEvictionPolicy`, the JSON
+config, and from C `eviction_policy_type` and `mc_eviction_policy_create`. The
+typed `LRUEvictionPolicy()` and friends, and the hybrid bindings' built-in
+strings, still mean the built-in. Unregistering brings the built-in back.
 
-Only one method is required. It gets the candidates the core would hand a C++
-policy and pushes up to `count` keys, the first to go first:
-
-```c
-#include <mediacache/mediacache.h>
-
-static int oldest_first(const void* a, const void* b) {
-    const mc_policy_entry_t* x = *(const mc_policy_entry_t* const*)a;
-    const mc_policy_entry_t* y = *(const mc_policy_entry_t* const*)b;
-    return (x->created_at > y->created_at) - (x->created_at < y->created_at);
-}
-
-static void fifo_candidates(void* self, const mc_policy_entry_t* const* entries,
-                            size_t entry_count, int count, mc_call_t* call) {
-    const mc_policy_entry_t** sorted = malloc(entry_count * sizeof *sorted);
-    if (sorted == NULL) {
-        mc_call_fail(call, NULL, "out of memory");
-        return;
-    }
-    memcpy(sorted, entries, entry_count * sizeof *sorted);
-    qsort(sorted, entry_count, sizeof *sorted, oldest_first);
-    for (size_t i = 0; i < entry_count && i < (size_t)count; ++i) {
-        mc_call_push_str(call, sorted[i]->key);
-    }
-    free(sorted);
-    mc_call_complete(call, MC_CALL_OK);
-}
-
-static int fifo_create(void* factory_data, const char* config_json, void** out_self) {
-    *out_self = NULL;                      // stateless; config_json holds your params
-    return 0;
-}
-
-static const mc_eviction_policy_vtable_t kFifo = {
-    .struct_size = sizeof(mc_eviction_policy_vtable_t),
-    .eviction_candidates = fifo_candidates,
-};
-
-// Once at startup, before a cache that names it is created:
-mc_register_eviction_policy("fifo", &kFifo, fifo_create, NULL, NULL);
-```
-
-Swift and Kotlin then pass `NativeCustomEvictionPolicy(type: "fifo")`, and the
-hybrid bindings `evictionPolicy: "fifo"`, exactly as for a C++ factory. From C,
-set `config.eviction_policy_type = "fifo"`, or hand one cache its own instance
-with `config.eviction_policy_instance = mc_eviction_policy_wrap(&kFifo, self)`.
-
-Where it differs from C++:
-
-- **Bookkeeping.** `on_access` is optional. Left NULL, hits keep the LRU
-  bookkeeping (`score`, `access_count`, `last_accessed_at`). Set, it runs on
-  every hit with the index locked, so it only adjusts the `mc_policy_access_t`
-  it's given and returns: there is no call to complete, and a vtable that sets
-  `MC_EXT_DEFERS` can't have it.
-- **Pushdown.** The optional `query_descriptor` sets JSON bytes
-  `{"orderBy": ..., "ascending": ..., "params": {...}}` for a query-capable
-  index to rank by (see §"Tier-3 query pushdown"), or completes
-  `MC_CALL_NOT_FOUND` to always rank in memory, as leaving it NULL does.
-- **Failing.** `mc_call_fail` ends the eviction pass the way a throwing C++
-  policy does: `eviction.failed` with `policy-threw`, nothing evicted, and the
-  next pass tries again. So does pushing more than `count` keys, or anything
-  but keys.
-- **Built-ins are names too.** `"lru"`, `"lfu"` and `"decay"` are in the same
-  registry, so `mc_has_eviction_policy_factory("lru")` is 1. Registering over
-  one replaces it wherever a policy is picked by name: `eviction_policy_type`,
-  `mc_eviction_policy_create`, the JSON config and `NativeCustomEvictionPolicy`.
-  The typed `LRUEvictionPolicy()` and friends, and the hybrid bindings'
-  built-in strings, still mean the built-in. Unregistering brings the built-in
-  back.
+From C, set `config.eviction_policy_type = "fifo"`, or build a handle with
+`mc_eviction_policy_create("fifo", config_json)` and set
+`config.eviction_policy_instance`; `mc_create` takes the handle over, even when
+it fails.
 
 ### Cross-Platform Apps (React Native / Flutter / Ionic)
 

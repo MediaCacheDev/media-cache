@@ -124,18 +124,18 @@ final class CachePluginTests: XCTestCase {
         XCTAssertEqual(mc_test_marker_get_request_count("tolerant"), 1)
     }
 
-    // MARK: - A plugin written in C
+    // MARK: - A plugin that answers failures
 
-    func testCPluginAnswersAFailedGetWithItsFallback() async throws {
+    func testPluginAnswersAFailedGetWithItsFallback() async throws {
         let server = try makeServer(body: "placeholder-body")
         defer { server.stop() }
         let placeholder = server.url("/placeholder")
-        XCTAssertEqual(mc_test_register_gatekeeper("/blocked/", placeholder), 0)
-        XCTAssertTrue(NativeCustomCachePlugin.isRegistered(type: "c-gatekeeper"))
+        mc_test_register_gatekeeper("/blocked/", placeholder)
+        XCTAssertTrue(NativeCustomCachePlugin.isRegistered(type: "mc-test-gatekeeper"))
 
         let cache = makeCache(
             basePath: makeTempDir(),
-            plugins: [NativeCustomCachePlugin(type: "c-gatekeeper")]
+            plugins: [NativeCustomCachePlugin(type: "mc-test-gatekeeper")]
         )
         let stored = try await cache.get(placeholder).value
         XCTAssertEqual(stored?.fromFallback, false)
@@ -147,22 +147,22 @@ final class CachePluginTests: XCTestCase {
         XCTAssertEqual(try answered.map { String(decoding: try $0.data(), as: UTF8.self) }, "placeholder-body")
     }
 
-    // MARK: - A strategy written in C
+    // MARK: - A custom strategy
 
-    func testCStrategyIsSelectedByTypeAndServesItsCachedCopy() async throws {
-        let server = try makeServer(body: "c-strategy-body")
-        let url = server.url("/c-strategy.bin")
+    func testCustomStrategyIsSelectedByTypeAndServesItsCachedCopy() async throws {
+        let server = try makeServer(body: "strategy-body")
+        let url = server.url("/strategy.bin")
         XCTAssertEqual(mc_test_register_stale_fallback(-1), 0)
 
         let cache = makeCache(basePath: makeTempDir(), plugins: [])
-        let fetched = try await cache.get(url, strategy: .custom("c-stale-fallback")).value
+        let fetched = try await cache.get(url, strategy: .custom("mc-test-stale-fallback")).value
         XCTAssertEqual(fetched?.fromCache, false)
-        XCTAssertEqual(try fetched.map { String(decoding: try $0.data(), as: UTF8.self) }, "c-strategy-body")
+        XCTAssertEqual(try fetched.map { String(decoding: try $0.data(), as: UTF8.self) }, "strategy-body")
 
         server.stop()
-        let cached = try await cache.get(url, strategy: .custom("c-stale-fallback")).value
+        let cached = try await cache.get(url, strategy: .custom("mc-test-stale-fallback")).value
         XCTAssertEqual(cached?.fromCache, true)
-        XCTAssertEqual(try cached.map { String(decoding: try $0.data(), as: UTF8.self) }, "c-strategy-body")
+        XCTAssertEqual(try cached.map { String(decoding: try $0.data(), as: UTF8.self) }, "strategy-body")
     }
 
     // MARK: - Helpers

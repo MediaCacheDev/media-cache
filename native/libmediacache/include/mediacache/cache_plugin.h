@@ -98,7 +98,8 @@ public:
     virtual void requestWillStart(const PluginContext& /*ctx*/) {}
 
     /** Transforms the cache key. Plugins see the previous plugin's output
-        (chained in registration order). Return `cacheKey` unchanged for no-op. */
+        (chained in registration order). Return `cacheKey` unchanged for no-op;
+        an empty key fails the get as PLUGIN_ERROR. */
     virtual std::string cacheKeyWillResolve(const PluginContext& /*ctx*/,
                                             const std::string& cacheKey) {
         return cacheKey;

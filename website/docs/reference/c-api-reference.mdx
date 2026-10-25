@@ -211,13 +211,13 @@ back into the cache. NULL restores the default. See
 
 ## Extensions (`mediacache_ext.h`)
 
-`mediacache_ext.h` (included by `mediacache.h`) is the model shared by
-extensions written in C, or in any language that can export a C function:
-Rust, Zig, Go via cgo, Dart FFI, Python cffi. Each extension kind - storage
-adapter, index adapter, eviction policy, plugin, strategy, HTTP transport - is a vtable of
-function pointers plus a `self` pointer you own. The core wraps the vtable in
-the C++ interface a C++ implementation would subclass, so nothing downstream
-can tell them apart. From Rust, the `mediacache` crate wraps the HTTP
+`mediacache_ext.h` (included by `mediacache.h`) covers two things. Custom
+storage and index adapters, eviction policies, plugins and strategies are
+written in C++ and registered under a type name, and C selects them by that
+name. The services a cache needs from its surroundings - the HTTP transport
+below, and the URL signer, free-space probe and connectivity handle above - can
+be written in any language that can export a C function: Rust, Zig, Go via cgo,
+Dart FFI, Python cffi. From Rust, the `mediacache` crate wraps the HTTP
 transport, the signer and the free-space probe, and selects the C++ kinds by
 name (see [Custom behaviour from Rust](/getting-started/quick-start#custom-behaviour-from-rust)). From Dart on
 desktop, `media_cache` wraps the HTTP transport as an abstract class (see
@@ -227,444 +227,111 @@ desktop, `media_cache` wraps the HTTP transport as an abstract class (see
 int mc_ext_abi_version(void);       // the MC_EXT_ABI_VERSION the library was built with
 
 typedef struct { const char* ptr; size_t len; } mc_str_t;   // UTF-8, never NUL-terminated
+```
 
-#define MC_EXT_DEFERS 0x1u          // vtable flag: methods may complete later
+**ABI.** `MC_EXT_ABI_VERSION` changes only when the meaning of an existing
+function or field changes. New functions, vtable methods and config fields
+don't bump it. A vtable starts with `struct_size`, and the core never reads
+past the size you compiled against. A host built against a newer header than
+the library it loads can compare `mc_ext_abi_version()` and refuse to start.
 
-typedef struct mc_call mc_call_t;   // passed to every vtable method
+### Selecting C++ implementations
 
-// Results. Every value is copied.
+```c
+int mc_has_eviction_policy_factory(const char* type_name);   // built-ins included
+mc_eviction_policy_t mc_eviction_policy_create(const char* type_name, const char* config_json);
+void mc_eviction_policy_release(mc_eviction_policy_t policy);
+
+int mc_has_cache_plugin_factory(const char* type_name);
+mc_cache_plugin_t mc_cache_plugin_create(const char* type_name, const char* config_json);
+void mc_cache_plugin_release(mc_cache_plugin_t plugin);
+
+int mc_has_cache_strategy_factory(const char* type_name);    // registrations only
+
+// mc_config_t, by name:
+const char* storage_adapter_type;   const char* storage_adapter_config_json;
+const char* index_adapter_type;     const char* index_adapter_config_json;
+const char* eviction_policy_type;   const char* eviction_policy_config_json;
+// ...or by handle, which mc_create takes over whether or not it succeeds:
+mc_eviction_policy_t eviction_policy_instance;   // wins over eviction_policy_type
+mc_cache_plugin_t* plugins;                      // run in this order
+int plugin_count;
+```
+
+A C++ implementation is registered with `mediacache::register*Factory` (see
+[adapters](/storage/metadata-index#writing-a-custom-c-adapter),
+[policies](/eviction-cleanup/eviction-expiry#custom-c-eviction-policies-ios--android),
+[plugins](/advanced/cache-plugins#native-c-plugins) and [strategies](/core-concepts/cache-strategies#custom-c-strategies)), and C
+names it here. `config_json` is a JSON object of scalars, handed to the factory
+as its `ScalarConfig`. An unknown adapter or policy name fails `mc_create` with
+`CONFIG_ERROR`, as does an unknown name passed to `mc_*_create`, and
+`mc_last_error` names it. A strategy is named by `mc_config_t.strategy`, a get's
+`strategy` or `strategies_json`; an unknown one fails the get with
+`UNKNOWN_STRATEGY`. The built-in strategies are always available, so
+`mc_has_cache_strategy_factory` reports only registered ones.
+
+Release a handle with `mc_*_release` only when you end up not passing it to
+`mc_create`.
+
+### Calls
+
+The URL signer answers through an `mc_call_t`:
+
+```c
+typedef struct mc_call mc_call_t;
+
 void mc_call_set_int(mc_call_t* call, int64_t value);
-void mc_call_set_bytes(mc_call_t* call, const void* data, size_t len);
-void mc_call_push_str(mc_call_t* call, mc_str_t value);
-void mc_call_push_pair(mc_call_t* call, mc_str_t first, mc_str_t second);
-void mc_call_push_triple(mc_call_t* call, mc_str_t first, mc_str_t second, mc_str_t third);
+void mc_call_set_bytes(mc_call_t* call, const void* data, size_t len);   // copied
 
 // Finishing the call: exactly one of these, exactly once.
-void mc_call_complete(mc_call_t* call, int status);   // MC_CALL_OK, _NOT_FOUND, _UNSUPPORTED
+void mc_call_complete(mc_call_t* call, int status);   // MC_CALL_OK or MC_CALL_NOT_FOUND
 void mc_call_fail(mc_call_t* call, const char* error_code, const char* message);
 ```
 
-Every vtable method returns `void` and receives an `mc_call_t*`. It reports
-its result through the setters, then finishes the call with `mc_call_complete`
-or `mc_call_fail`. After that the call belongs to the core again: setters on a
-finished call are ignored, and the method must not touch it.
+The callback reports its result through the setters, then finishes the call
+with `mc_call_complete` or `mc_call_fail`. After that the call belongs to the
+core again: setters on a finished call are ignored, and the callback must not
+touch it.
 
 | Status | Meaning |
 |---|---|
 | `MC_CALL_OK` | Success. |
-| `MC_CALL_NOT_FOUND` | The method's "absent" answer: no such key, a read miss. |
+| `MC_CALL_NOT_FOUND` | The "absent" answer: for the signer, fetch the plain URL. |
 | `MC_CALL_FAILED` | Failure. Use `mc_call_fail`, which says why. |
-| `MC_CALL_UNSUPPORTED` | Declined. The core does what it would if the method were missing. |
 
-`mc_call_fail` takes an `MC_ERROR_*` code such as `MC_ERROR_STORAGE_ERROR`, or
-`NULL` for `EXTENSION_FAILED`. The failure becomes an exception at the point
-where a C++ implementation would have thrown. It's handled the same way, under
-the same code: on a background thread it's logged and contained (see
-[When an adapter, policy or plugin throws](/core-concepts/logging-error-handling#when-an-adapter-policy-or-plugin-throws)),
+`mc_call_fail` takes an `MC_ERROR_*` code such as `MC_ERROR_CONFIG_ERROR`, or
+`NULL` for `EXTENSION_FAILED`. The operation that asked fails with that code,
 and at the C API it becomes `mc_last_error_code()`.
 
-**Synchronous by default.** A method completes before it returns, and the core
-carries on with no thread hop and no copy of its inputs. Inputs (keys, data,
-buffers) are valid until the method returns. Returning without completing is a
-bug: the operation fails with `EXTENSION_FAILED`, and
-`extension.call_incomplete` is logged.
+**Answering later.** A call may be completed before the callback returns, or
+later from any thread. That's the only option for a runtime that can't answer
+synchronously on a foreign thread, such as Dart's `NativeCallable.listener`.
+Inputs stay valid until the call is completed. The signer has the request's
+connect timeout to answer; after that the operation fails with
+`EXTENSION_TIMEOUT` and `extension.call_timed_out` is logged. The call stays
+alive until you complete it, so a late completion is safe, and ignored. The
+thread that will complete a call must never be blocked inside a cache call
+that is waiting on it: that deadlock looks exactly like a timeout.
 
-**Deferred completion.** A vtable with `MC_EXT_DEFERS` set may return first and
-complete later, from any thread. That's the only option for a runtime that
-can't answer synchronously on a foreign thread, such as Dart's
-`NativeCallable.listener`. The core copies the inputs into the call, so they
-stay valid until completion. It waits up to the registration's timeout, 30
-seconds by default. On timeout the operation fails with `EXTENSION_TIMEOUT` and
-`extension.call_timed_out` is logged. The call stays alive until you complete
-it, so a late completion is safe, and ignored. The thread that will complete a
-call must never be blocked inside a cache call that is waiting on it: that
-deadlock looks exactly like a timeout.
-
-**Threading.** Methods run on core threads: download workers, the index flush
-thread, eviction and sync passes, and whichever thread called into the cache.
-They must be thread-safe, must not unwind out of the function (a Rust panic, a
-C++ exception), and must not call back into the cache that called them.
-
-**ABI.** `MC_EXT_ABI_VERSION` changes only when the meaning of an existing
-function or field changes. New functions, vtable methods and config fields
-don't bump it. Each vtable starts with `struct_size`, and the core never reads
-past the size you compiled against. A host built against a newer header than
-the library it loads can compare `mc_ext_abi_version()` and refuse to start.
-
-### Vtables
-
-Every vtable starts with the same fields, then the kind's methods:
-
-```c
-size_t struct_size;        // sizeof the vtable as you compiled it
-uint32_t flags;            // MC_EXT_* bits
-int64_t call_timeout_ms;   // MC_EXT_DEFERS only: 0 = 30 s, negative = wait forever
-void (*destroy)(void* self);                             // optional
-void (*attach)(void* self, const mc_ext_host_t* host);   // optional
-```
-
-`attach` runs once, before any other method, and hands over the host services
-below. `destroy` runs once, when the last cache using the instance lets go, on
-whichever thread that happens.
-
-The core copies the vtable when it is registered or wrapped, so yours need not
-outlive the call, and fields past `struct_size` read as NULL. A vtable the core
-can't use is rejected outright rather than failing on first use. The
-registration returns -1 (or the wrap returns NULL), `mc_last_error_code()` is
-`CONFIG_ERROR`, and `extension.registration_rejected` is logged with one of
-these reasons:
-
-| `reason` | Meaning |
-|---|---|
-| `null-vtable` | No vtable was passed. |
-| `struct-too-small` | `struct_size` doesn't cover the required methods. |
-| `unknown-flags` / `unknown-caps` | A bit this library doesn't know. |
-| `missing-method` | A required method is NULL; `message` names it. |
-| `incomplete-cap` | A declared capability tier is missing a method; `message` names it. |
-| `sync-only-method` | `MC_EXT_DEFERS` is set and a method that can't defer isn't NULL; `message` names it. |
-| `sync-only-kind` | `MC_EXT_DEFERS` is set on a strategy, which must answer before `handle` returns. |
-| `unknown-streaming` | A strategy's `streaming` isn't one of the `MC_STREAMING_*` values. |
-| `empty-type-name` / `null-create` | Registration only. |
-| `builtin-type` | A strategy registration claiming a built-in strategy's name. |
+**Threading.** Callbacks run on core threads: download workers and whichever
+thread called into the cache. They must be thread-safe, must not unwind out of
+the function (a Rust panic, a C++ exception), and must not call back into the
+cache that called them.
 
 ### Host services
 
 ```c
-typedef struct mc_ext_host mc_ext_host_t;   // valid from attach until destroy returns
+typedef struct mc_ext_host mc_ext_host_t;   // handed to a transport's attach; valid until destroy returns
 
 int mc_ext_log_enabled(const mc_ext_host_t* host, int level);
-// Emits through the owning cache's logger: the record carries its cacheId and
-// reaches its sink. Prefix event names with your extension's name.
 void mc_ext_log(const mc_ext_host_t* host, int level, const char* event,
                 const mc_log_field_t* fields, int field_count);
-// Storage adapters only: the path the cache's layout gives a physical key.
-// Returns the full length (call again when >= out_size), or -1 for no path.
-int64_t mc_ext_resolve_path(const mc_ext_host_t* host, mc_str_t key, char* out, size_t out_size);
 ```
 
-### Factories and instances
-
-```c
-// Builds one instance per cache, on the thread calling mc_create. config_json
-// is the JSON object from the cache's *_config_json, with basePath added.
-// Return 0 and set *out_self (NULL is allowed), or non-zero to fail mc_create
-// with EXTENSION_FAILED.
-typedef int (*mc_ext_create_fn)(void* factory_data, const char* config_json, void** out_self);
-typedef void (*mc_ext_release_fn)(void* factory_data);
-
-// mc_config_t fields: a wrapped instance wins over the *_type name.
-mc_storage_adapter_t storage_adapter;
-mc_index_adapter_t index_adapter;
-// ...and for eviction, over eviction_policy_type, which wins over the
-// eviction_policy enum.
-mc_eviction_policy_t eviction_policy_instance;
-```
-
-A registration is selected by type name from every binding, exactly like a C++
-factory. Registering a name again replaces it, and unregistering returns 1 if
-something was removed; caches already created keep their instances. `release`
-runs once on `factory_data` after the registration is removed or replaced and
-every instance created from it is destroyed. It never runs at process exit,
-when your runtime may already be gone.
-
-A wrapped instance (`mc_*_wrap(vtable, self)`) is for one cache.
-`mc_create` takes ownership of it whether or not it succeeds, and
-`mc_*_release` disposes of one you end up not passing.
-
-### Storage adapters
-
-```c
-typedef struct {
-    /* common header */
-    // Required.
-    void (*write_at)(void* self, mc_str_t key, int64_t offset, const uint8_t* data, size_t len,
-                     mc_call_t* call);
-    void (*read_at)(void* self, mc_str_t key, int64_t offset, uint8_t* dst, size_t len,
-                    mc_call_t* call);
-    void (*remove)(void* self, mc_str_t key, mc_call_t* call);
-    // Optional.
-    void (*size)(void* self, mc_str_t key, mc_call_t* call);
-    void (*total_bytes)(void* self, mc_call_t* call);
-    void (*file_path)(void* self, mc_str_t key, mc_call_t* call);
-    void (*install_file)(void* self, mc_str_t key, mc_str_t src_path, int move, mc_call_t* call);
-} mc_storage_adapter_vtable_t;
-
-int mc_register_storage_adapter(const char* type_name, const mc_storage_adapter_vtable_t* vtable,
-                                mc_ext_create_fn create, void* factory_data,
-                                mc_ext_release_fn release);
-int mc_unregister_storage_adapter(const char* type_name);
-mc_storage_adapter_t mc_storage_adapter_wrap(const mc_storage_adapter_vtable_t* vtable, void* self);
-void mc_storage_adapter_release(mc_storage_adapter_t adapter);
-```
-
-Keys are physical: `<cacheKey>`, or `<cacheKey>#seg<N>` for segmented video.
-The core keeps all the range logic and treats each key as a random-access
-blob. Every method is called with the cache's store lock held.
-
-| Method | Answers |
-|---|---|
-| `write_at` | Writes at `offset`, growing the object. A gap left by writing past the end reads back as zeros. |
-| `read_at` | `mc_call_set_int` with the count read, at most `len`, and 0 at or past the end. `MC_CALL_NOT_FOUND` for no such object. `MC_CALL_UNSUPPORTED` for bytes that can't be read back, which fails the read with `STORAGE_UNREADABLE`. |
-| `remove` | Absent is not an error. |
-| `size` / `total_bytes` | `mc_call_set_int`; `MC_CALL_NOT_FOUND` from `size` when absent. The core does not call either to size entries. |
-| `file_path` | `mc_call_set_bytes` with a file holding exactly the object's bytes. Present means results can have files (the core may `mmap` it); `MC_CALL_NOT_FOUND` means this object has none. |
-| `install_file` | Adopts `src_path`, moving it when `move` is non-zero: `mc_call_set_int` with its size. Absent or `MC_CALL_UNSUPPORTED` streams the file through `write_at` instead. |
-
-### Index adapters
-
-```c
-#define MC_INDEX_CAP_GRANULAR_CHUNKS 0x1u   // put_chunk, remove_chunk, remove_chunks, iterate_chunks
-#define MC_INDEX_CAP_QUERY           0x2u   // eviction_candidates
-#define MC_INDEX_CAP_ATOMIC          0x4u   // native atomic counters, for shared stats
-
-typedef struct {
-    /* common header */
-    uint32_t caps;   // MC_INDEX_CAP_*
-    // Required.
-    void (*get_entry)(void* self, mc_str_t key, mc_call_t* call);
-    void (*put_entry)(void* self, mc_str_t key, mc_str_t record, mc_call_t* call);
-    void (*remove_entry)(void* self, mc_str_t key, mc_call_t* call);
-    void (*iterate)(void* self, mc_call_t* call);
-    void (*get_meta)(void* self, mc_call_t* call);
-    void (*put_meta)(void* self, mc_str_t json, mc_call_t* call);
-    // Optional.
-    void (*replace_all)(void* self, const mc_str_t* keys, const mc_str_t* records, size_t count,
-                        mc_call_t* call);
-    void (*set_follows_external_writes)(void* self, int follows);
-    // MC_INDEX_CAP_GRANULAR_CHUNKS.
-    void (*put_chunk)(void* self, mc_str_t parent, mc_str_t chunk_id, mc_str_t record,
-                      mc_call_t* call);
-    void (*remove_chunk)(void* self, mc_str_t parent, mc_str_t chunk_id, mc_call_t* call);
-    void (*remove_chunks)(void* self, mc_str_t parent, mc_call_t* call);
-    void (*iterate_chunks)(void* self, mc_call_t* call);
-    // MC_INDEX_CAP_QUERY.
-    void (*eviction_candidates)(void* self, mc_index_query_t query, int count,
-                                mc_index_filters_t filters, mc_call_t* call);
-} mc_index_adapter_vtable_t;
-
-// mc_register_index_adapter, mc_unregister_index_adapter, mc_index_adapter_wrap
-// and mc_index_adapter_release mirror the storage functions.
-```
-
-Records are opaque strings: the core owns serialisation and the adapter never
-parses them. Results that don't fit their method are failures with
-`EXTENSION_FAILED`, never quietly misread.
-
-| Method | Answers |
-|---|---|
-| `get_entry` / `get_meta` | `mc_call_set_bytes` with the record; `MC_CALL_NOT_FOUND` when absent. Completing OK with nothing set is a failure. |
-| `iterate` | `mc_call_push_pair(key, record)` for every record. |
-| `replace_all` | Stores exactly these records, dropping any others. NULL or `MC_CALL_UNSUPPORTED` makes the core put each record and remove the rest itself. |
-| `iterate_chunks` | `mc_call_push_triple(parent, chunk_id, record)` for every chunk. |
-| `eviction_candidates` | Up to `count` keys in eviction order, by `mc_call_push_str`. Pushing none makes the core rank in memory. |
-
-### Eviction policies
-
-```c
-typedef struct {
-    mc_str_t key;
-    mc_str_t url;            // empty for a chunk
-    mc_str_t parent_key;     // non-empty for a chunk
-    const mc_str_t* tags;
-    size_t tag_count;
-    int64_t total_size;      // -1 when unknown
-    int64_t cached_bytes;
-    int64_t created_at;      // epoch ms
-    int64_t last_accessed_at;
-    int64_t expires_at;      // 0 = no expiry
-    int64_t access_count;
-    double score;            // the decay score the bookkeeping maintains
-    int pinned;
-    int complete;
-    int stale;
-} mc_policy_entry_t;
-
-typedef struct {             // the bookkeeping on_access may change
-    double score;
-    int64_t access_count;
-    int64_t last_accessed_at;
-} mc_policy_access_t;
-
-typedef struct {
-    /* common header */
-    // Required.
-    void (*eviction_candidates)(void* self, const mc_policy_entry_t* const* entries,
-                                size_t entry_count, int count, mc_call_t* call);
-    // Optional.
-    void (*on_access)(void* self, const mc_policy_entry_t* entry, mc_policy_access_t* access,
-                      int64_t now_ms);
-    void (*query_descriptor)(void* self, mc_call_t* call);
-} mc_eviction_policy_vtable_t;
-
-int mc_register_eviction_policy(const char* type_name, const mc_eviction_policy_vtable_t* vtable,
-                                mc_ext_create_fn create, void* factory_data,
-                                mc_ext_release_fn release);
-int mc_unregister_eviction_policy(const char* type_name);
-int mc_has_eviction_policy_factory(const char* type_name);   // built-ins count
-mc_eviction_policy_t mc_eviction_policy_wrap(const mc_eviction_policy_vtable_t* vtable, void* self);
-// Any registered name - built-in, C or C++ - with a JSON object of scalars.
-mc_eviction_policy_t mc_eviction_policy_create(const char* type_name, const char* config_json);
-void mc_eviction_policy_release(mc_eviction_policy_t policy);
-
-// mc_config_t: by name, with the factory's params; "decay" also reads
-// decay_half_life_ms, size_weight and age_weight for keys the JSON lacks.
-const char* eviction_policy_type;
-const char* eviction_policy_config_json;
-```
-
-The core keeps the budget, the pass, pins, downloads in flight and plugin
-vetoes. The policy only ranks what it's shown, and optionally keeps the
-bookkeeping its ranking reads. The built-ins `"lru"`, `"lfu"` and `"decay"` are
-registrations like any other, so naming one through `eviction_policy_type` or
-`mc_eviction_policy_create`, or registering over it, works as for a custom
-type. Unregistering an override brings the built-in back. An unknown
-`eviction_policy_type` fails `mc_create` with `CONFIG_ERROR`.
-
-| Method | Answers |
-|---|---|
-| `eviction_candidates` | Up to `count` keys, first to go first, by `mc_call_push_str`. `entries` is an array of pointers, so the struct can grow. Pushing none ends the pass with nothing evicted. More than `count`, or anything but keys, is a failure. |
-| `on_access` | Runs on every hit with the index locked: adjust `access` and return. No call object, and a vtable with `MC_EXT_DEFERS` must leave it NULL (`sync-only-method`). NULL keeps the LRU bookkeeping. |
-| `query_descriptor` | `mc_call_set_bytes` with `{"orderBy": "<column>", "ascending": true, "params": {...}}` - the `mc_index_query_t` a query-capable index ranks by. `MC_CALL_NOT_FOUND`, or NULL, ranks in memory. Malformed JSON is a failure. |
-
-A candidate with a `parent_key` stands for one chunk of a chunk-evicted video,
-under a key the core made up: push it back like any other key. A failing
-method ends the pass the way a throwing C++ policy does, with
-`eviction.failed` and `policy-threw`. Nothing is evicted, and the next pass
-tries again.
-
-### Plugins
-
-```c
-// The request a hook is called for; valid until the hook's call completes.
-typedef struct mc_plugin_ctx mc_plugin_ctx_t;
-mc_str_t mc_plugin_ctx_url(const mc_plugin_ctx_t* ctx);
-mc_str_t mc_plugin_ctx_cache_key(const mc_plugin_ctx_t* ctx);
-int64_t mc_plugin_ctx_size(const mc_plugin_ctx_t* ctx);      // -1 outside read/write
-// Copies [from, to) of the stored body into dst; a range past the end is cut
-// short. -1 outside read/write, or once the call is over.
-int64_t mc_plugin_ctx_read_range(const mc_plugin_ctx_t* ctx, int64_t from, int64_t to,
-                                 uint8_t* dst);
-
-typedef struct {
-    /* common header */
-    // All optional.
-    void (*request_will_start)(void* self, const mc_plugin_ctx_t* ctx, mc_call_t* call);
-    void (*cache_key_will_resolve)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t key,
-                                   mc_call_t* call);
-    void (*cache_will_read)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t file_path,
-                            mc_call_t* call);
-    void (*cache_will_write)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t file_path,
-                             mc_call_t* call);
-    void (*cache_will_evict)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t key,
-                             mc_call_t* call);
-    void (*handler_did_error)(void* self, const mc_plugin_ctx_t* ctx, mc_str_t error,
-                              mc_call_t* call);
-} mc_cache_plugin_vtable_t;
-
-int mc_register_cache_plugin(const char* type_name, const mc_cache_plugin_vtable_t* vtable,
-                             mc_ext_create_fn create, void* factory_data,
-                             mc_ext_release_fn release);
-int mc_unregister_cache_plugin(const char* type_name);
-int mc_has_cache_plugin_factory(const char* type_name);     // C and C++ registrations
-mc_cache_plugin_t mc_cache_plugin_wrap(const mc_cache_plugin_vtable_t* vtable, void* self);
-// Any registered name - C or C++ - with a JSON object of scalars. NULL with
-// CONFIG_ERROR for a name nothing is registered under.
-mc_cache_plugin_t mc_cache_plugin_create(const char* type_name, const char* config_json);
-void mc_cache_plugin_release(mc_cache_plugin_t plugin);
-
-// mc_config_t: consumed by mc_create, even when it fails.
-mc_cache_plugin_t* plugins;
-int plugin_count;
-```
-
-A vtable may stop at the common header: it is a plugin that does nothing. A
-hook's file path is empty when the storage adapter keeps no files, so read the
-body through `mc_plugin_ctx_read_range` instead. The core holds no lock while a
-hook runs, so every hook may defer with `MC_EXT_DEFERS`. A get that a hook
-fails with `mc_call_fail` carries the hook's code in
-`mc_get_result_t.error_code`.
-
-| Hook | Answers |
-|---|---|
-| `request_will_start` | Complete OK to go on; fail to refuse the request. |
-| `cache_key_will_resolve` | `mc_call_set_bytes` with the key to use. Completing without bytes keeps `key`, which is the previous plugin's answer. An empty key is a failure. |
-| `cache_will_read` / `cache_will_write` | Complete OK to accept the body. Failing a read fails the get and leaves the entry cached; failing a write rejects the download. |
-| `cache_will_evict` | `mc_call_set_int(call, 0)` keeps the entry. Anything else lets it go. Failing keeps it too, and is logged as `plugin.hook_failed`. |
-| `handler_did_error` | `mc_call_set_bytes` with the key of a stored entry, which is served marked `from_fallback`. `MC_CALL_NOT_FOUND`, no bytes, or a key with nothing stored under it lets the next plugin try. When none answers, the failure stands. |
-
-`MC_CALL_UNSUPPORTED` from any hook means "as if the hook were NULL". Any other
-status a hook has no use for, such as `MC_CALL_NOT_FOUND` from
-`request_will_start`, is a failure.
-
-### Strategy vtables
-
-```c
-#define MC_FRESHNESS_FRESH 0      // mc_handler_freshness
-#define MC_FRESHNESS_STALE 1      // servable: stale-while-revalidate or must-revalidate
-#define MC_FRESHNESS_EXPIRED 2
-#define MC_FRESHNESS_MISSING 3
-
-#define MC_STREAMING_CACHE_FIRST 0   // what range, streaming and segment requests do
-#define MC_STREAMING_NETWORK_FIRST 1
-#define MC_STREAMING_CACHE_ONLY 2
-#define MC_STREAMING_NETWORK_ONLY 3
-
-// One get's building blocks, and what they produce. Both valid for one
-// handle() call, on its thread.
-typedef struct mc_strategy_handler mc_strategy_handler_t;
-typedef struct mc_strategy_result mc_strategy_result_t;
-
-mc_str_t mc_handler_url(const mc_strategy_handler_t* handler);
-mc_str_t mc_handler_cache_key(const mc_strategy_handler_t* handler);
-int mc_handler_freshness(const mc_strategy_handler_t* handler);   // before the strategy ran
-int mc_handler_entry(const mc_strategy_handler_t* handler, mc_policy_entry_t* out);  // 0: none
-
-const mc_strategy_result_t* mc_handler_cache_match(mc_strategy_handler_t* handler, int accept_stale,
-                                                   int accept_must_revalidate);   // NULL: miss
-const mc_strategy_result_t* mc_handler_fetch_and_cache_put(mc_strategy_handler_t* handler,
-                                                           int64_t deadline_ms);  // -1: none
-const mc_strategy_result_t* mc_handler_fetch(mc_strategy_handler_t* handler);   // not stored
-const mc_strategy_result_t* mc_handler_serve_stale(mc_strategy_handler_t* handler);  // NULL: no
-int mc_handler_revalidate(mc_strategy_handler_t* handler);   // -1: could not start
-const mc_strategy_result_t* mc_handler_miss(mc_strategy_handler_t* handler, const char* message);
-
-int mc_strategy_result_ok(const mc_strategy_result_t* result);
-mc_str_t mc_strategy_result_error(const mc_strategy_result_t* result);   // empty on success
-
-typedef struct {
-    /* common header */             // flags must be 0
-    int streaming;                  // MC_STREAMING_*
-    // Required. Returns a result `handler` produced during this call.
-    const mc_strategy_result_t* (*handle)(void* self, mc_strategy_handler_t* handler);
-} mc_cache_strategy_vtable_t;
-
-// -1 for a built-in type, or a vtable it cannot honour.
-int mc_register_cache_strategy(const char* type_name, const mc_cache_strategy_vtable_t* vtable,
-                               mc_ext_create_fn create, void* factory_data,
-                               mc_ext_release_fn release);
-int mc_unregister_cache_strategy(const char* type_name);
-int mc_has_cache_strategy_factory(const char* type_name);   // C and C++ registrations
-```
-
-A registered type is selected like any other: `mc_config_t.strategy`,
-`mc_get_options_t.strategy` (with `strategy_config_json` for a one-off
-instance), or a `strategies_json` descriptor, whose scalars reach `create` as
-`config_json`. Strategies are registered by type only, with no
-`mc_cache_strategy_wrap`, because entries persist the type that stored them.
-
-| Block | Answers |
-|---|---|
-| `mc_handler_cache_match` | A hit: fresh entries always, stale-but-servable ones with `accept_stale`, unexpired must-revalidate ones with `accept_must_revalidate`. NULL on a miss. |
-| `mc_handler_fetch_and_cache_put` | The fetched and stored entry, or a failed result. Past `deadline_ms` the failure is `DEADLINE_EXCEEDED` while the download goes on; calling it again waits for that same download. |
-| `mc_handler_fetch` | The body without storing it, in memory as for a network-only get. |
-| `mc_handler_serve_stale` | The stale-if-error copy after a failed fetch, or NULL when the rules say no. |
-| `mc_handler_revalidate` | Starts a background conditional request; 0 once started. A failure to start is logged as `revalidate.failed` and returns -1. |
-| `mc_handler_miss` | A failed result with `message` as its error - how a strategy refuses a request. |
-
-`mc_handler_entry` fills an `mc_policy_entry_t`, the view eviction policies
-get, whose strings are valid for the call. A block that throws inside the core
-returns a failed result carrying the error; handing that result back fails the
-get with the original error and code, as it would under a built-in strategy.
+`mc_ext_log` emits to the process-wide sink (`mc_set_log_callback`). A
+transport is shared by handle across caches, so its records carry no
+`cacheId` and reach no single cache's sink. Prefix event names with your
+transport's name.
 
 ### HTTP transports
 
@@ -682,9 +349,11 @@ int  mc_http_body(mc_http_exchange_t* ex, const uint8_t* data, size_t len);  // 
 void mc_http_complete(mc_http_exchange_t* ex, const char* error);           // exactly once
 
 typedef struct {
-    /* common header; flags must be 0, call_timeout_ms is unused */
+    size_t struct_size;                                      // sizeof the vtable as you compiled it
+    void (*destroy)(void* self);                             // optional
+    void (*attach)(void* self, const mc_ext_host_t* host);   // optional
     void (*start)(void* self, const mc_http_request_t* request, mc_http_exchange_t* ex);  // required
-    void (*cancel)(void* self, mc_str_t url);                                            // optional
+    void (*cancel)(void* self, mc_str_t url);                // optional
 } mc_http_transport_vtable_t;
 
 mc_http_transport_t mc_http_transport_wrap(const mc_http_transport_vtable_t* vtable, void* self);
@@ -720,9 +389,17 @@ request's timeouts itself. As a backstop, one that sends nothing for the
 connect plus stall timeout is abandoned: the fetch fails, `cancel` is called,
 `extension.call_timed_out` is logged, and the late calls are ignored.
 
-Unlike adapters and plugins, a transport is shared rather than consumed: each
-cache created with the handle keeps its own reference, and `destroy` runs
-when the last one goes.
+`attach` runs once, before any other method, and hands over the host services
+above. The core copies the vtable when it is wrapped, so yours need not
+outlive the call, and fields past `struct_size` read as NULL. A vtable the
+core can't use is refused outright: the wrap returns NULL, `self` is still
+yours, `mc_last_error_code()` is `CONFIG_ERROR`, and
+`extension.registration_rejected` is logged with `reason` `null-vtable`,
+`struct-too-small` or `missing-method`.
+
+Unlike policy and plugin handles, a transport is shared rather than consumed:
+each cache created with the handle keeps its own reference, and `destroy` runs
+once, when the last one goes, on whichever thread that happens.
 
 
 </PlatformSection>

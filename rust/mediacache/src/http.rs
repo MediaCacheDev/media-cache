@@ -138,8 +138,6 @@ unsafe extern "C" fn cancel<T: HttpTransport>(p: *mut c_void, url: sys::mc_str_t
 fn vtable<T: HttpTransport>() -> sys::mc_http_transport_vtable_t {
     sys::mc_http_transport_vtable_t {
         struct_size: std::mem::size_of::<sys::mc_http_transport_vtable_t>(),
-        flags: 0,
-        call_timeout_ms: 0,
         destroy: Some(ffi::destroy::<T>),
         attach: Some(attach::<T>),
         start: Some(start::<T>),

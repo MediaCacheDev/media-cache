@@ -57,12 +57,8 @@ set(MC_SOURCES
     src/logging.cpp
     src/boundary.cpp
     src/extension.cpp
-    src/ext_storage_adapter.cpp
-    src/ext_index_adapter.cpp
-    src/ext_cache_plugin.cpp
-    src/ext_cache_strategy.cpp
     src/ext_http_transport.cpp
-    src/ext_eviction_policy.cpp
+    src/ext_selection.cpp
     src/range_map.cpp
     src/range_store.cpp
     src/storage_adapter.cpp
@@ -290,32 +286,25 @@ if(MC_BUILD_TESTS)
         tests/test_xor_fs_adapter.cpp
         tests/test_background_failures.cpp
         tests/test_extension.cpp
-        tests/test_ext_adapters.cpp
-        tests/test_ext_eviction_policy.cpp
-        tests/test_ext_cache_plugin.cpp
+        tests/test_adapter_conformance.cpp
+        tests/test_plugin_recovery.cpp
+        tests/test_selection_capi.cpp
         tests/test_capi_platform.cpp
         tests/test_ext_http_transport.cpp
-        tests/test_ext_cache_strategy.cpp
+        tests/c_headers.c
     )
 
-    # The tester-plugins "xor-fs" encrypting storage example needs only the
-    # public headers, so its test always builds. So do the "c-memory",
-    # "c-largest-first", "c-gatekeeper" and "c-stale-fallback" examples, which
-    # are plain C - compiled as C, to prove the ABI from C.
-    set(MC_TESTER_PLUGINS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../tester-plugins)
+    # The C headers are compiled as C too, so a C++-ism in them fails here.
     enable_language(C)
-    set(MC_TESTER_PLUGINS_C_SOURCES
-        ${MC_TESTER_PLUGINS_DIR}/memory_adapters_example.c
-        ${MC_TESTER_PLUGINS_DIR}/eviction_policy_example.c
-        ${MC_TESTER_PLUGINS_DIR}/cache_plugin_example.c
-        ${MC_TESTER_PLUGINS_DIR}/strategy_example.c)
-    list(APPEND MC_TEST_SOURCES
-        ${MC_TESTER_PLUGINS_DIR}/xor_fs_adapter_example.cpp
-        ${MC_TESTER_PLUGINS_C_SOURCES})
     if(NOT MSVC)
-        set_source_files_properties(${MC_TESTER_PLUGINS_C_SOURCES} PROPERTIES
+        set_source_files_properties(tests/c_headers.c PROPERTIES
             COMPILE_OPTIONS "-std=c99;-Wall;-Wextra;-pedantic")
     endif()
+
+    # The tester-plugins "xor-fs" encrypting storage example needs only the
+    # public headers, so its test always builds.
+    set(MC_TESTER_PLUGINS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../tester-plugins)
+    list(APPEND MC_TEST_SOURCES ${MC_TESTER_PLUGINS_DIR}/xor_fs_adapter_example.cpp)
 
     # Optionally compile the tester-plugins SQLite example + the fetched
     # amalgamation into the test binary so the end-to-end "sqlite" adapter path

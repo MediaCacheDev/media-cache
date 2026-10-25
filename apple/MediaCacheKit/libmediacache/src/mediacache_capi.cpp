@@ -327,8 +327,7 @@ static SignedUrlResolver urlSignerFromC(mc_sign_url_fn sign, void* ctx,
                                         const TransportTimeouts& timeouts) {
     const int64_t timeoutMs = timeouts.connectMs.value_or(kDefaultConnectTimeoutMs);
     return [sign, ctx, timeoutMs](const std::string& cacheKey) -> SignedUrlResult {
-        ext::Call call(ext::CallPolicy{/*defers=*/true, timeoutMs, {}},
-                       ext::Site{"url-signer", "", "sign_url"});
+        ext::Call call(timeoutMs, ext::Site{"url-signer", "", "sign_url"});
         sign(ctx, call.input(cacheKey), call.get());
         const ext::Result& result = call.wait();
         if (result.status == MC_CALL_NOT_FOUND) return {};
@@ -345,8 +344,6 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
 
     // Handles mc_create consumes, taken before anything below can throw, so
     // they are released rather than leaked whether or not the cache comes up.
-    cfg.storageAdapter = ext::takeStorageAdapter(c->storage_adapter);
-    cfg.indexAdapter = ext::takeIndexAdapter(c->index_adapter);
     cfg.evictionPolicy = ext::takeEvictionPolicy(c->eviction_policy_instance);
     if (c->plugin_count > 0 && c->plugins) {
         for (int i = 0; i < c->plugin_count; ++i) {

@@ -63,7 +63,6 @@ pub const MC_LOG_EVENT_PLUGIN_FALLBACK_SERVED: &[u8; 23] = b"plugin.fallback_ser
 pub const MC_LOG_EVENT_LISTENER_THREW: &[u8; 15] = b"listener.threw\0";
 pub const MC_LOG_EVENT_EXTENSION_BUILTIN_OVERRIDDEN: &[u8; 29] = b"extension.builtin_overridden\0";
 pub const MC_LOG_EVENT_EXTENSION_CALL_TIMED_OUT: &[u8; 25] = b"extension.call_timed_out\0";
-pub const MC_LOG_EVENT_EXTENSION_CALL_INCOMPLETE: &[u8; 26] = b"extension.call_incomplete\0";
 pub const MC_LOG_EVENT_EXTENSION_REGISTRATION_REJECTED: &[u8; 32] =
     b"extension.registration_rejected\0";
 pub const MC_LOG_EVENT_VIDEO_SESSION_OPENED: &[u8; 21] = b"video.session_opened\0";
@@ -167,22 +166,9 @@ pub const MC_ERROR_EXTENSION_FAILED: &[u8; 17] = b"EXTENSION_FAILED\0";
 pub const MC_ERROR_EXTENSION_TIMEOUT: &[u8; 18] = b"EXTENSION_TIMEOUT\0";
 pub const MC_ERROR_STORAGE_UNREADABLE: &[u8; 19] = b"STORAGE_UNREADABLE\0";
 pub const MC_EXT_ABI_VERSION: u32 = 1;
-pub const MC_EXT_DEFERS: u32 = 1;
 pub const MC_CALL_OK: u32 = 0;
 pub const MC_CALL_NOT_FOUND: u32 = 1;
 pub const MC_CALL_FAILED: u32 = 2;
-pub const MC_CALL_UNSUPPORTED: u32 = 3;
-pub const MC_INDEX_CAP_GRANULAR_CHUNKS: u32 = 1;
-pub const MC_INDEX_CAP_QUERY: u32 = 2;
-pub const MC_INDEX_CAP_ATOMIC: u32 = 4;
-pub const MC_FRESHNESS_FRESH: u32 = 0;
-pub const MC_FRESHNESS_STALE: u32 = 1;
-pub const MC_FRESHNESS_EXPIRED: u32 = 2;
-pub const MC_FRESHNESS_MISSING: u32 = 3;
-pub const MC_STREAMING_CACHE_FIRST: u32 = 0;
-pub const MC_STREAMING_NETWORK_FIRST: u32 = 1;
-pub const MC_STREAMING_CACHE_ONLY: u32 = 2;
-pub const MC_STREAMING_NETWORK_ONLY: u32 = 3;
 pub const MC_EVICTION_LRU: u32 = 0;
 pub const MC_EVICTION_LFU: u32 = 1;
 pub const MC_EVICTION_DECAY: u32 = 2;
@@ -271,20 +257,6 @@ unsafe extern "C" {
     pub fn mc_call_set_bytes(call: *mut mc_call_t, data: *const ::std::os::raw::c_void, len: usize);
 }
 unsafe extern "C" {
-    pub fn mc_call_push_str(call: *mut mc_call_t, value: mc_str_t);
-}
-unsafe extern "C" {
-    pub fn mc_call_push_pair(call: *mut mc_call_t, first: mc_str_t, second: mc_str_t);
-}
-unsafe extern "C" {
-    pub fn mc_call_push_triple(
-        call: *mut mc_call_t,
-        first: mc_str_t,
-        second: mc_str_t,
-        third: mc_str_t,
-    );
-}
-unsafe extern "C" {
     pub fn mc_call_complete(call: *mut mc_call_t, status: ::std::os::raw::c_int);
 }
 unsafe extern "C" {
@@ -316,342 +288,6 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn mc_ext_resolve_path(
-        host: *const mc_ext_host_t,
-        key: mc_str_t,
-        out: *mut ::std::os::raw::c_char,
-        out_size: usize,
-    ) -> i64;
-}
-pub type mc_ext_create_fn = ::std::option::Option<
-    unsafe extern "C" fn(
-        factory_data: *mut ::std::os::raw::c_void,
-        config_json: *const ::std::os::raw::c_char,
-        out_self: *mut *mut ::std::os::raw::c_void,
-    ) -> ::std::os::raw::c_int,
->;
-pub type mc_ext_release_fn =
-    ::std::option::Option<unsafe extern "C" fn(factory_data: *mut ::std::os::raw::c_void)>;
-#[repr(C)]
-#[derive(Debug, Default, Copy, Clone)]
-pub struct mc_storage_adapter_vtable_t {
-    pub struct_size: usize,
-    pub flags: u32,
-    pub call_timeout_ms: i64,
-    pub destroy: ::std::option::Option<unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void)>,
-    pub attach: ::std::option::Option<
-        unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void, host: *const mc_ext_host_t),
-    >,
-    pub write_at: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            key: mc_str_t,
-            offset: i64,
-            data: *const u8,
-            len: usize,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub read_at: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            key: mc_str_t,
-            offset: i64,
-            dst: *mut u8,
-            len: usize,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub remove: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            key: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub size: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            key: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub total_bytes: ::std::option::Option<
-        unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void, call: *mut mc_call_t),
-    >,
-    pub file_path: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            key: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub install_file: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            key: mc_str_t,
-            src_path: mc_str_t,
-            move_: ::std::os::raw::c_int,
-            call: *mut mc_call_t,
-        ),
-    >,
-}
-unsafe extern "C" {
-    pub fn mc_register_storage_adapter(
-        type_name: *const ::std::os::raw::c_char,
-        vtable: *const mc_storage_adapter_vtable_t,
-        create: mc_ext_create_fn,
-        factory_data: *mut ::std::os::raw::c_void,
-        release: mc_ext_release_fn,
-    ) -> ::std::os::raw::c_int;
-}
-unsafe extern "C" {
-    pub fn mc_unregister_storage_adapter(
-        type_name: *const ::std::os::raw::c_char,
-    ) -> ::std::os::raw::c_int;
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct mc_storage_adapter {
-    _unused: [u8; 0],
-}
-pub type mc_storage_adapter_t = *mut mc_storage_adapter;
-unsafe extern "C" {
-    pub fn mc_storage_adapter_wrap(
-        vtable: *const mc_storage_adapter_vtable_t,
-        self_: *mut ::std::os::raw::c_void,
-    ) -> mc_storage_adapter_t;
-}
-unsafe extern "C" {
-    pub fn mc_storage_adapter_release(adapter: mc_storage_adapter_t);
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct mc_index_query_t {
-    pub order_by: mc_str_t,
-    pub ascending: ::std::os::raw::c_int,
-    pub params_json: mc_str_t,
-}
-impl Default for mc_index_query_t {
-    fn default() -> Self {
-        let mut s = ::std::mem::MaybeUninit::<Self>::uninit();
-        unsafe {
-            ::std::ptr::write_bytes(s.as_mut_ptr(), 0, 1);
-            s.assume_init()
-        }
-    }
-}
-#[repr(C)]
-#[derive(Debug, Default, Copy, Clone)]
-pub struct mc_index_filters_t {
-    pub exclude_pinned: ::std::os::raw::c_int,
-    pub not_expired: ::std::os::raw::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Default, Copy, Clone)]
-pub struct mc_index_adapter_vtable_t {
-    pub struct_size: usize,
-    pub flags: u32,
-    pub call_timeout_ms: i64,
-    pub destroy: ::std::option::Option<unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void)>,
-    pub attach: ::std::option::Option<
-        unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void, host: *const mc_ext_host_t),
-    >,
-    pub caps: u32,
-    pub get_entry: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            key: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub put_entry: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            key: mc_str_t,
-            record: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub remove_entry: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            key: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub iterate: ::std::option::Option<
-        unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void, call: *mut mc_call_t),
-    >,
-    pub get_meta: ::std::option::Option<
-        unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void, call: *mut mc_call_t),
-    >,
-    pub put_meta: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            json: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub replace_all: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            keys: *const mc_str_t,
-            records: *const mc_str_t,
-            count: usize,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub set_follows_external_writes: ::std::option::Option<
-        unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void, follows: ::std::os::raw::c_int),
-    >,
-    pub put_chunk: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            parent: mc_str_t,
-            chunk_id: mc_str_t,
-            record: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub remove_chunk: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            parent: mc_str_t,
-            chunk_id: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub remove_chunks: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            parent: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub iterate_chunks: ::std::option::Option<
-        unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void, call: *mut mc_call_t),
-    >,
-    pub eviction_candidates: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            query: mc_index_query_t,
-            count: ::std::os::raw::c_int,
-            filters: mc_index_filters_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-}
-unsafe extern "C" {
-    pub fn mc_register_index_adapter(
-        type_name: *const ::std::os::raw::c_char,
-        vtable: *const mc_index_adapter_vtable_t,
-        create: mc_ext_create_fn,
-        factory_data: *mut ::std::os::raw::c_void,
-        release: mc_ext_release_fn,
-    ) -> ::std::os::raw::c_int;
-}
-unsafe extern "C" {
-    pub fn mc_unregister_index_adapter(
-        type_name: *const ::std::os::raw::c_char,
-    ) -> ::std::os::raw::c_int;
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct mc_index_adapter {
-    _unused: [u8; 0],
-}
-pub type mc_index_adapter_t = *mut mc_index_adapter;
-unsafe extern "C" {
-    pub fn mc_index_adapter_wrap(
-        vtable: *const mc_index_adapter_vtable_t,
-        self_: *mut ::std::os::raw::c_void,
-    ) -> mc_index_adapter_t;
-}
-unsafe extern "C" {
-    pub fn mc_index_adapter_release(adapter: mc_index_adapter_t);
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct mc_policy_entry_t {
-    pub key: mc_str_t,
-    pub url: mc_str_t,
-    pub parent_key: mc_str_t,
-    pub tags: *const mc_str_t,
-    pub tag_count: usize,
-    pub total_size: i64,
-    pub cached_bytes: i64,
-    pub created_at: i64,
-    pub last_accessed_at: i64,
-    pub expires_at: i64,
-    pub access_count: i64,
-    pub score: f64,
-    pub pinned: ::std::os::raw::c_int,
-    pub complete: ::std::os::raw::c_int,
-    pub stale: ::std::os::raw::c_int,
-}
-impl Default for mc_policy_entry_t {
-    fn default() -> Self {
-        let mut s = ::std::mem::MaybeUninit::<Self>::uninit();
-        unsafe {
-            ::std::ptr::write_bytes(s.as_mut_ptr(), 0, 1);
-            s.assume_init()
-        }
-    }
-}
-#[repr(C)]
-#[derive(Debug, Default, Copy, Clone)]
-pub struct mc_policy_access_t {
-    pub score: f64,
-    pub access_count: i64,
-    pub last_accessed_at: i64,
-}
-#[repr(C)]
-#[derive(Debug, Default, Copy, Clone)]
-pub struct mc_eviction_policy_vtable_t {
-    pub struct_size: usize,
-    pub flags: u32,
-    pub call_timeout_ms: i64,
-    pub destroy: ::std::option::Option<unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void)>,
-    pub attach: ::std::option::Option<
-        unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void, host: *const mc_ext_host_t),
-    >,
-    pub eviction_candidates: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            entries: *const *const mc_policy_entry_t,
-            entry_count: usize,
-            count: ::std::os::raw::c_int,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub on_access: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            entry: *const mc_policy_entry_t,
-            access: *mut mc_policy_access_t,
-            now_ms: i64,
-        ),
-    >,
-    pub query_descriptor: ::std::option::Option<
-        unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void, call: *mut mc_call_t),
-    >,
-}
-unsafe extern "C" {
-    pub fn mc_register_eviction_policy(
-        type_name: *const ::std::os::raw::c_char,
-        vtable: *const mc_eviction_policy_vtable_t,
-        create: mc_ext_create_fn,
-        factory_data: *mut ::std::os::raw::c_void,
-        release: mc_ext_release_fn,
-    ) -> ::std::os::raw::c_int;
-}
-unsafe extern "C" {
-    pub fn mc_unregister_eviction_policy(
-        type_name: *const ::std::os::raw::c_char,
-    ) -> ::std::os::raw::c_int;
-}
-unsafe extern "C" {
     pub fn mc_has_eviction_policy_factory(
         type_name: *const ::std::os::raw::c_char,
     ) -> ::std::os::raw::c_int;
@@ -663,12 +299,6 @@ pub struct mc_eviction_policy {
 }
 pub type mc_eviction_policy_t = *mut mc_eviction_policy;
 unsafe extern "C" {
-    pub fn mc_eviction_policy_wrap(
-        vtable: *const mc_eviction_policy_vtable_t,
-        self_: *mut ::std::os::raw::c_void,
-    ) -> mc_eviction_policy_t;
-}
-unsafe extern "C" {
     pub fn mc_eviction_policy_create(
         type_name: *const ::std::os::raw::c_char,
         config_json: *const ::std::os::raw::c_char,
@@ -676,101 +306,6 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn mc_eviction_policy_release(policy: mc_eviction_policy_t);
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct mc_plugin_ctx {
-    _unused: [u8; 0],
-}
-pub type mc_plugin_ctx_t = mc_plugin_ctx;
-unsafe extern "C" {
-    pub fn mc_plugin_ctx_url(ctx: *const mc_plugin_ctx_t) -> mc_str_t;
-}
-unsafe extern "C" {
-    pub fn mc_plugin_ctx_cache_key(ctx: *const mc_plugin_ctx_t) -> mc_str_t;
-}
-unsafe extern "C" {
-    pub fn mc_plugin_ctx_size(ctx: *const mc_plugin_ctx_t) -> i64;
-}
-unsafe extern "C" {
-    pub fn mc_plugin_ctx_read_range(
-        ctx: *const mc_plugin_ctx_t,
-        from: i64,
-        to: i64,
-        dst: *mut u8,
-    ) -> i64;
-}
-#[repr(C)]
-#[derive(Debug, Default, Copy, Clone)]
-pub struct mc_cache_plugin_vtable_t {
-    pub struct_size: usize,
-    pub flags: u32,
-    pub call_timeout_ms: i64,
-    pub destroy: ::std::option::Option<unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void)>,
-    pub attach: ::std::option::Option<
-        unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void, host: *const mc_ext_host_t),
-    >,
-    pub request_will_start: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            ctx: *const mc_plugin_ctx_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub cache_key_will_resolve: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            ctx: *const mc_plugin_ctx_t,
-            key: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub cache_will_read: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            ctx: *const mc_plugin_ctx_t,
-            file_path: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub cache_will_write: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            ctx: *const mc_plugin_ctx_t,
-            file_path: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub cache_will_evict: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            ctx: *const mc_plugin_ctx_t,
-            key: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-    pub handler_did_error: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            ctx: *const mc_plugin_ctx_t,
-            error: mc_str_t,
-            call: *mut mc_call_t,
-        ),
-    >,
-}
-unsafe extern "C" {
-    pub fn mc_register_cache_plugin(
-        type_name: *const ::std::os::raw::c_char,
-        vtable: *const mc_cache_plugin_vtable_t,
-        create: mc_ext_create_fn,
-        factory_data: *mut ::std::os::raw::c_void,
-        release: mc_ext_release_fn,
-    ) -> ::std::os::raw::c_int;
-}
-unsafe extern "C" {
-    pub fn mc_unregister_cache_plugin(
-        type_name: *const ::std::os::raw::c_char,
-    ) -> ::std::os::raw::c_int;
 }
 unsafe extern "C" {
     pub fn mc_has_cache_plugin_factory(
@@ -784,12 +319,6 @@ pub struct mc_cache_plugin {
 }
 pub type mc_cache_plugin_t = *mut mc_cache_plugin;
 unsafe extern "C" {
-    pub fn mc_cache_plugin_wrap(
-        vtable: *const mc_cache_plugin_vtable_t,
-        self_: *mut ::std::os::raw::c_void,
-    ) -> mc_cache_plugin_t;
-}
-unsafe extern "C" {
     pub fn mc_cache_plugin_create(
         type_name: *const ::std::os::raw::c_char,
         config_json: *const ::std::os::raw::c_char,
@@ -797,101 +326,6 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn mc_cache_plugin_release(plugin: mc_cache_plugin_t);
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct mc_strategy_handler {
-    _unused: [u8; 0],
-}
-pub type mc_strategy_handler_t = mc_strategy_handler;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct mc_strategy_result {
-    _unused: [u8; 0],
-}
-pub type mc_strategy_result_t = mc_strategy_result;
-unsafe extern "C" {
-    pub fn mc_handler_url(handler: *const mc_strategy_handler_t) -> mc_str_t;
-}
-unsafe extern "C" {
-    pub fn mc_handler_cache_key(handler: *const mc_strategy_handler_t) -> mc_str_t;
-}
-unsafe extern "C" {
-    pub fn mc_handler_freshness(handler: *const mc_strategy_handler_t) -> ::std::os::raw::c_int;
-}
-unsafe extern "C" {
-    pub fn mc_handler_entry(
-        handler: *const mc_strategy_handler_t,
-        out: *mut mc_policy_entry_t,
-    ) -> ::std::os::raw::c_int;
-}
-unsafe extern "C" {
-    pub fn mc_handler_cache_match(
-        handler: *mut mc_strategy_handler_t,
-        accept_stale: ::std::os::raw::c_int,
-        accept_must_revalidate: ::std::os::raw::c_int,
-    ) -> *const mc_strategy_result_t;
-}
-unsafe extern "C" {
-    pub fn mc_handler_fetch_and_cache_put(
-        handler: *mut mc_strategy_handler_t,
-        deadline_ms: i64,
-    ) -> *const mc_strategy_result_t;
-}
-unsafe extern "C" {
-    pub fn mc_handler_fetch(handler: *mut mc_strategy_handler_t) -> *const mc_strategy_result_t;
-}
-unsafe extern "C" {
-    pub fn mc_handler_serve_stale(
-        handler: *mut mc_strategy_handler_t,
-    ) -> *const mc_strategy_result_t;
-}
-unsafe extern "C" {
-    pub fn mc_handler_revalidate(handler: *mut mc_strategy_handler_t) -> ::std::os::raw::c_int;
-}
-unsafe extern "C" {
-    pub fn mc_handler_miss(
-        handler: *mut mc_strategy_handler_t,
-        message: *const ::std::os::raw::c_char,
-    ) -> *const mc_strategy_result_t;
-}
-unsafe extern "C" {
-    pub fn mc_strategy_result_ok(result: *const mc_strategy_result_t) -> ::std::os::raw::c_int;
-}
-unsafe extern "C" {
-    pub fn mc_strategy_result_error(result: *const mc_strategy_result_t) -> mc_str_t;
-}
-#[repr(C)]
-#[derive(Debug, Default, Copy, Clone)]
-pub struct mc_cache_strategy_vtable_t {
-    pub struct_size: usize,
-    pub flags: u32,
-    pub call_timeout_ms: i64,
-    pub destroy: ::std::option::Option<unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void)>,
-    pub attach: ::std::option::Option<
-        unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void, host: *const mc_ext_host_t),
-    >,
-    pub streaming: ::std::os::raw::c_int,
-    pub handle: ::std::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ::std::os::raw::c_void,
-            handler: *mut mc_strategy_handler_t,
-        ) -> *const mc_strategy_result_t,
-    >,
-}
-unsafe extern "C" {
-    pub fn mc_register_cache_strategy(
-        type_name: *const ::std::os::raw::c_char,
-        vtable: *const mc_cache_strategy_vtable_t,
-        create: mc_ext_create_fn,
-        factory_data: *mut ::std::os::raw::c_void,
-        release: mc_ext_release_fn,
-    ) -> ::std::os::raw::c_int;
-}
-unsafe extern "C" {
-    pub fn mc_unregister_cache_strategy(
-        type_name: *const ::std::os::raw::c_char,
-    ) -> ::std::os::raw::c_int;
 }
 unsafe extern "C" {
     pub fn mc_has_cache_strategy_factory(
@@ -963,8 +397,6 @@ unsafe extern "C" {
 #[derive(Debug, Default, Copy, Clone)]
 pub struct mc_http_transport_vtable_t {
     pub struct_size: usize,
-    pub flags: u32,
-    pub call_timeout_ms: i64,
     pub destroy: ::std::option::Option<unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void)>,
     pub attach: ::std::option::Option<
         unsafe extern "C" fn(self_: *mut ::std::os::raw::c_void, host: *const mc_ext_host_t),
@@ -1084,8 +516,6 @@ pub struct mc_config_t {
     pub connect_timeout_ms: i64,
     pub stall_timeout_ms: i64,
     pub max_in_memory_body_bytes: i64,
-    pub storage_adapter: mc_storage_adapter_t,
-    pub index_adapter: mc_index_adapter_t,
     pub eviction_policy_type: *const ::std::os::raw::c_char,
     pub eviction_policy_config_json: *const ::std::os::raw::c_char,
     pub eviction_policy_instance: mc_eviction_policy_t,

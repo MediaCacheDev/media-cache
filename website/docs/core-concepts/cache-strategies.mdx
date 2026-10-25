@@ -130,8 +130,7 @@ one of each under the same type, as with [cache plugins](/advanced/cache-plugins
 
 On the native engines - iOS, Android, Flutter, and `NativeMediaCache` in React
 Native and Capacitor - a request is resolved in the C++ core, so a custom
-strategy is written in C++ (or in C, see
-[Writing a strategy in C](#writing-a-strategy-in-c)), registered by type, and
+strategy is written in C++, registered by type, and
 selected by that type from every binding. It answers a request with the same building blocks as the
 built-ins, so plugins, events, coalescing, retry and negative caching come with
 it.
@@ -281,74 +280,7 @@ The rules:
 - **Native options are host-language scalars** - `Int`/`Long`, `Double`,
   `String` and `Bool` - read in C++ with `configInt()`, `configDouble()`,
   `configString()` and `configBool()`. Swift and Kotlin strategies are not
-  supported yet; the strategy has to be C++ or C.
-
-### Writing a strategy in C
-
-A strategy can also be written against the C vtable in `mediacache_ext.h`, for a
-language with no C++ interop (Rust, Zig, Go via cgo, Dart FFI). The core wraps it
-in an `ICacheStrategy`, so it is registered by type, selected and persisted
-exactly like the C++ one above, and the rules above apply unchanged. The
-[`"c-stale-fallback"` example](https://github.com/MediaCacheDev/media-cache/tree/main/native/tester-plugins/strategy_example.c) is a
-complete reference in plain C99: a fetch with a deadline that falls back to
-whatever copy the cache still has.
-
-`handle` gets an `mc_strategy_handler_t*` with the same building blocks as
-`StrategyHandler`. Each returns an `mc_strategy_result_t*` owned by the handler;
-return one of them:
-
-```c
-#include <mediacache/mediacache.h>
-#include <stdlib.h>
-#include <string.h>
-
-/* The C twin of StaleFirst above, with its options in `self`. */
-typedef struct { int refresh; } stale_first_t;
-
-static const mc_strategy_result_t* handle(void* self, mc_strategy_handler_t* h) {
-    const stale_first_t* s = (const stale_first_t*)self;
-    const mc_strategy_result_t* hit = mc_handler_cache_match(h, /*accept_stale=*/1, 0);
-    if (hit != NULL) {
-        if (s->refresh && mc_handler_freshness(h) != MC_FRESHNESS_FRESH) mc_handler_revalidate(h);
-        return hit;
-    }
-    return mc_handler_fetch_and_cache_put(h, /*deadline_ms=*/-1);
-}
-
-static int create(void* factory_data, const char* config_json, void** out_self) {
-    stale_first_t* s = calloc(1, sizeof *s);
-    if (s == NULL) return 1;
-    s->refresh = config_json == NULL || strstr(config_json, "\"refresh\":false") == NULL;
-    *out_self = s;
-    return 0;
-}
-
-static const mc_cache_strategy_vtable_t kStaleFirst = {
-    .struct_size = sizeof(mc_cache_strategy_vtable_t),
-    .destroy = free,
-    .streaming = MC_STREAMING_CACHE_FIRST,
-    .handle = handle,
-};
-
-/* Once, before the first cache that uses it is created. -1 for a built-in type. */
-int register_stale_first(void) {
-    return mc_register_cache_strategy("stale-first", &kStaleFirst, create, NULL, NULL);
-}
-```
-
-What differs from C++:
-
-- **`handle` must answer before it returns.** A strategy is the one extension
-  kind with no deferred calls, so a vtable with `MC_EXT_DEFERS` is refused.
-- **The handler and its results last for one `handle` call**, on that call's
-  thread. Returning NULL, or a pointer from an earlier call, fails the get with
-  `STRATEGY_RESULT_INVALID`.
-- **A failed block hands back a failed result** rather than throwing: test it
-  with `mc_strategy_result_ok` and read `mc_strategy_result_error`. Returning
-  it fails the get exactly as a built-in strategy's failure would.
-- **One instance per type serves every request of a cache**, so `handle` runs on
-  several threads at once. `config_json` carries the descriptor's scalars, and a
-  request with options of its own gets its own instance, as in C++.
+  supported yet; the strategy has to be C++.
 
 
 </PlatformSection>

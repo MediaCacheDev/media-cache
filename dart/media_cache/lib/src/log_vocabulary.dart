@@ -153,11 +153,9 @@ class LogEvents {
   static const String listenerThrew = 'listener.threw';
   /// A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise.
   static const String extensionBuiltinOverridden = 'extension.builtin_overridden';
-  /// A host-supplied extension that completes its calls later (`MC_EXT_DEFERS`) did not complete one within its timeout, so the operation failed with `EXTENSION_TIMEOUT`. A completion that arrives afterwards is ignored. A host that is blocked inside a cache call on the thread meant to complete this one would look exactly like this.
+  /// A host-implemented service did not answer in time: a URL signer that left its `mc_call_t` uncompleted past the connect timeout, failing the operation with `EXTENSION_TIMEOUT`, or an HTTP transport that sent nothing on an exchange for the connect plus stall timeout, failing the fetch as a timeout. A late answer is ignored. A host that is blocked inside a cache call on the thread meant to answer would look exactly like this.
   static const String extensionCallTimedOut = 'extension.call_timed_out';
-  /// A host-supplied extension method returned without completing its call, although its vtable does not set `MC_EXT_DEFERS`. The operation failed with `EXTENSION_FAILED`. This is a bug in the extension: either complete before returning, or set `MC_EXT_DEFERS`.
-  static const String extensionCallIncomplete = 'extension.call_incomplete';
-  /// A C vtable was refused by `mc_register_*` or `mc_*_wrap`, which returned failure and left `mc_last_error` saying why: `null-vtable`, `struct-too-small`, `unknown-flags`, `unknown-caps`, `missing-method`, `incomplete-cap` or `sync-only-method` (with `message` naming the method), `sync-only-kind` (a strategy asked to defer), `unknown-streaming`, `empty-type-name`, `null-create` or `builtin-type` (a strategy claiming a built-in's name). Nothing was registered.
+  /// An HTTP transport vtable was refused by `mc_http_transport_wrap`, which returned NULL and left `mc_last_error` saying why: `null-vtable`, `struct-too-small` (with `message` giving the sizes) or `missing-method` (with `message` naming the method). Nothing was wrapped.
   static const String extensionRegistrationRejected = 'extension.registration_rejected';
   /// A video streaming session was created.
   static const String videoSessionOpened = 'video.session_opened';

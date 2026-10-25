@@ -29,15 +29,6 @@ media-cache stack.
   storage and index adapters (needs `scripts/fetch_sqlite.sh`).
 - [`xor_fs_adapter_example.cpp`](./xor_fs_adapter_example.cpp) - an
   encrypting storage adapter over the default filesystem layout.
-- [`memory_adapters_example.c`](./memory_adapters_example.c) - in-memory
-  storage and index adapters in plain C99, through the `mediacache_ext.h`
-  vtables.
-- [`eviction_policy_example.c`](./eviction_policy_example.c) - an eviction
-  policy in plain C99.
-- [`cache_plugin_example.c`](./cache_plugin_example.c) - a cache plugin in
-  plain C99, with every hook.
-- [`strategy_example.c`](./strategy_example.c) - a cache strategy in plain
-  C99, sequencing the handler's building blocks.
 
 ## Plugins
 
@@ -61,7 +52,6 @@ media-cache stack.
 | Type name             | Semantics                                                  | Config                               |
 |-----------------------|------------------------------------------------------------|--------------------------------------|
 | `counted-cache-first` | cache-first; on a miss fetches, or refuses when not allowed | `allowNetwork: bool` (default `true`) |
-| `c-stale-fallback`    | a fresh copy if there is one; otherwise fetches, and when that fails or outlasts the deadline serves whatever copy the cache still has (with none, waits the download out). Written in C | `deadlineMs: int` (default: the registration's) |
 
 `counted-cache-first`'s counters are per type: `created` counts factory calls (a configured
 instance at construction, or a one-off built from per-request options) and
@@ -76,46 +66,11 @@ Ionic web stand-ins carry a JS twin (`CountedCacheFirstWeb` in
 |-----------|-----------------|--------------------------------------------------------|--------|
 | `sqlite`  | storage + index | bytes in a BLOB column; one row per index entry        | `path: string` |
 | `xor-fs`  | storage         | files under `<basePath>/data`, XOR-sealed at their byte offset; no `mmap` or `installFile`, so results have no file and reads decrypt | `key: string` |
-| `c-memory` | storage + index | heap buffers and records, one instance per cache; nothing persists. Written in C; the index implements the granular-chunks tier | _(none)_ |
 
 `xor-fs` is how encryption at rest is meant to be done natively: in a storage
 adapter, since plugin byte hooks only observe or reject. The XOR stands in for
 a real cipher. Besides the tester apps, it is compiled into the core
 `mediacache_tests` suite and the `MediaCacheKit` tests.
-
-`c-memory` is the reference for adapters written in C, or in any language
-that exports C functions. It registers when `mc_memory_example_register()` is
-called rather than at load, the way a host runtime would. The core
-`mediacache_tests` suite compiles it as C and runs it, both directly and
-behind a deferring vtable, through the same conformance tests as the built-in
-filesystem adapters (`tests/test_ext_adapters.cpp`). The tester apps don't
-build it.
-
-## Eviction policies
-
-| Type name         | Semantics                                                                  | Config |
-|-------------------|----------------------------------------------------------------------------|--------|
-| `c-largest-first` | evicts the most cached bytes first, the least recently used on a tie; describes itself to a query-capable index as `cachedBytes` descending | _(none)_ |
-
-`c-largest-first` is the reference for eviction policies written in C. Like
-`c-memory` it registers when `mc_largest_first_example_register()` is called,
-and only the core `mediacache_tests` suite builds it: it runs wrapped, behind a
-deferring vtable and by name through the same eviction passes
-(`tests/test_ext_eviction_policy.cpp`).
-
-## Cache plugins written in C
-
-| Type name      | Hooks | Settings |
-|----------------|-------|----------|
-| `c-gatekeeper` | all six: refuses URLs containing `blocked_host`, prepends `key_prefix` to keys, requires stored bodies to start with `magic` (read through `mc_plugin_ctx_read_range`, so any storage adapter works), keeps keys starting with `keep_prefix` from eviction, and answers a failed get with the entry stored under `fallback_key` | `mc_gatekeeper_example_settings_t`, each field optional |
-
-`c-gatekeeper` is the reference for cache plugins written in C. An unset
-setting leaves its hook doing nothing, so each hook can be shown on its own.
-It registers when `mc_gatekeeper_example_register(&settings)` is called. The
-core `mediacache_tests` suite runs it through real gets wrapped, behind a
-deferring vtable and by name (`tests/test_ext_cache_plugin.cpp`), and the
-`MediaCacheKit` tests run its fallback end to end from Swift. The tester apps
-don't build it.
 
 ## How each tester app picks these up
 

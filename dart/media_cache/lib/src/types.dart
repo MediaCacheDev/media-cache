@@ -688,8 +688,7 @@ class EvictionPolicyWithConfig {
 /// CachePluginConfig('my-encrypt', {'key': 42, 'mode': 'xor'})
 /// ```
 class CachePluginConfig {
-  /// Required. The name registered via `registerCachePluginFactory()` (C++)
-  /// or `mc_register_cache_plugin()` (C).
+  /// Required. The name registered via `registerCachePluginFactory()` (C++).
   final String type;
   /// Scalar config values: `int`, `double`, `String`, or `bool`.
   final Map<String, Object> config;
@@ -1115,8 +1114,7 @@ class CacheConfig {
   final SignedUrlResolver? resolveSignedUrl;
 
   /// Native cache plugins registered in your app's native code - a C++ class
-  /// via `registerCachePluginFactory()`, or a C vtable via
-  /// `mc_register_cache_plugin()`. Each entry can be:
+  /// via `registerCachePluginFactory()`. Each entry can be:
   ///
   /// * A `String` - factory name with default (empty) config.
   /// * A [CachePluginConfig] - factory name + scalar config map.

@@ -5,8 +5,7 @@ package dev.mediacache
  *
  * Eviction runs in the core, so the choices are the built-ins
  * ([LRUEvictionPolicy], [LFUEvictionPolicy], [DecayEvictionPolicy]) or a
- * native policy - C++ `IEvictionPolicy` or a C `mc_eviction_policy_vtable_t` -
- * named by [NativeCustomEvictionPolicy]. Sealed because a Kotlin
+ * native C++ `IEvictionPolicy` named by [NativeCustomEvictionPolicy]. Sealed because a Kotlin
  * implementation would never be consulted.
  */
 sealed interface EvictionPolicy {
@@ -27,7 +26,6 @@ sealed interface EvictionPolicy {
  * }
  * ```
  *
- * or a C vtable with `mc_register_eviction_policy("fifo", &vtable, create, NULL, NULL)`.
  * Then pass `NativeCustomEvictionPolicy("fifo")` in `CacheConfig`.
  * The built-in names resolve here too. Registering over one (say `"lru"`)
  * replaces it here, while [LRUEvictionPolicy] and the other typed built-ins
@@ -50,9 +48,8 @@ class NativeCustomEvictionPolicy(
 
     companion object {
         /**
-         * Returns `true` iff [type] names a policy: a built-in, a C++ factory
-         * registered with `mediacache::registerEvictionPolicyFactory(...)`, or
-         * a C vtable registered with `mc_register_eviction_policy(...)`. Mirrors
+         * Returns `true` iff [type] names a policy: a built-in, or a C++ factory
+         * registered with `mediacache::registerEvictionPolicyFactory(...)`. Mirrors
          * [NativeCustomCachePlugin.isRegistered] and lets apps (and e2e
          * tests) assert that the static constructor in their plugin .cpp
          * has actually fired before building a [CacheConfig] that depends

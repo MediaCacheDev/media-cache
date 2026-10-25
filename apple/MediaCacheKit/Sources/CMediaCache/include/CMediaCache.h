@@ -9,10 +9,10 @@
 #import "MCPaths.h"
 #endif
 
-/* The extension surface - C storage/index adapters, eviction policies and
-   cache plugins, and the registries every policy and plugin name resolves
-   through (mc_eviction_policy_create, mc_cache_plugin_create). It is the
-   portable header itself, so its layouts are the ones the core reads. */
+/* Selecting C++ eviction policies and cache plugins by name
+   (mc_eviction_policy_create, mc_cache_plugin_create) and the host-implemented
+   platform services. It is the portable header itself, so its layouts are the
+   ones the core reads. */
 #include "mediacache/mediacache_ext.h"
 
 /*

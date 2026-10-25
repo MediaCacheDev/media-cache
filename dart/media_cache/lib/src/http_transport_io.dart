@@ -51,10 +51,6 @@ typedef _Fn<T extends Function> = Pointer<NativeFunction<T>>;
 final class McHttpTransportVtable extends Struct {
   @Size()
   external int structSize;
-  @Uint32()
-  external int flags;
-  @Int64()
-  external int callTimeoutMs;
   external _Fn<_DestroyFn> destroy;
   external _Fn<_AttachFn> attach;
   external _Fn<_StartFn> start;
@@ -323,8 +319,6 @@ final class WrappedTransport {
     try {
       v.ref
         ..structSize = sizeOf<McHttpTransportVtable>()
-        ..flags = 0
-        ..callTimeoutMs = 0
         ..destroy = c.destroy.nativeFunction
         ..attach = c.attach.nativeFunction
         ..start = c.start.nativeFunction

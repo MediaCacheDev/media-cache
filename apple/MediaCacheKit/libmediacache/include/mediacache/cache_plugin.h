@@ -61,8 +61,9 @@ struct PluginContext {
  *
  * All hooks run synchronously on the calling thread. Throwing from a hook
  * aborts the in-flight `get()` - the exception is caught by the engine, the
- * cache reports the error via `GetResult::error`, and (if implemented)
- * `handlerDidError` is given a chance to recover.
+ * cache reports the error via `GetResult::error` with `errorCode`
+ * `PLUGIN_ERROR` (or the code of a thrown `ExtensionError`), and (if
+ * implemented) `handlerDidError` is given a chance to recover.
  *
  * Default implementations are no-ops / identity transforms so subclasses
  * only need to override the hooks they care about.
@@ -97,7 +98,8 @@ public:
     virtual void requestWillStart(const PluginContext& /*ctx*/) {}
 
     /** Transforms the cache key. Plugins see the previous plugin's output
-        (chained in registration order). Return `cacheKey` unchanged for no-op. */
+        (chained in registration order). Return `cacheKey` unchanged for no-op;
+        an empty key fails the get as PLUGIN_ERROR. */
     virtual std::string cacheKeyWillResolve(const PluginContext& /*ctx*/,
                                             const std::string& cacheKey) {
         return cacheKey;

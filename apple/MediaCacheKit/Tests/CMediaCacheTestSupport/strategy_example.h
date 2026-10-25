@@ -1,1 +1,0 @@
-../../../../native/tester-plugins/strategy_example.h

@@ -1,6 +1,7 @@
 #include <mediacache/cache_plugin.h>
 #include <mediacache/factory_registry.h>
 #include <mutex>
+#include <stdexcept>
 #include <unordered_map>
 
 namespace mediacache {
@@ -50,7 +51,11 @@ std::string CachePluginRegistry::runCacheKeyWillResolve(const PluginContext& ctx
                                                        const std::string& cacheKey) {
     std::string resolved = cacheKey;
     for (auto& p : plugins_) {
-        if (p) resolved = p->cacheKeyWillResolve(ctx, resolved);
+        if (!p) continue;
+        resolved = p->cacheKeyWillResolve(ctx, resolved);
+        if (resolved.empty()) {
+            throw std::runtime_error("cache plugin \"" + p->name() + "\" resolved an empty cache key");
+        }
     }
     return resolved;
 }
