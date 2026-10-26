@@ -5,20 +5,16 @@ options:
     iOS: "16.0"
   xcodeVersion: "16.0"
 
-# The transparent-video players, for the Alpha tab, and range-source, which the cache
-# registers with (`registerRangeDataSource`). The 1.0.0 players bring it only through a package
-# trait, which Xcode before 26.4 doesn't apply, so the app depends on it itself. From 1.0.1,
-# alpha-video's AlphaVideoSource product and alpha-video-gpu's AlphaVideoGPU product bring it.
+# The transparent-video players, for the Alpha tab. They bring range-source, which the cache
+# registers with (`registerRangeDataSource`): alpha-video's AlphaVideoSource product and
+# alpha-video-gpu's AlphaVideoGPU product.
 packages:
-  RangeSource:
-    url: https://github.com/MediaCacheDev/range-source.git
-    from: 1.0.0
   AlphaVideo:
     url: https://github.com/MediaCacheDev/alpha-video
-    from: 1.0.0
+    from: 1.0.1
   AlphaVideoGPU:
     url: https://github.com/MediaCacheDev/alpha-video-gpu
-    from: 1.0.0
+    from: 1.0.1
 
 # Binary distribution - consume the xcframeworks produced by
 # `make build-xcframework`. xcodegen adds their Headers/ to the
@@ -34,10 +30,10 @@ targets:
         embed: false
       - framework: ../../dist/MediaCacheKit.xcframework
         embed: false
-      - package: RangeSource
-        product: RangeSource
       - package: AlphaVideo
         product: AlphaVideoVPX
+      - package: AlphaVideo
+        product: AlphaVideoSource
       - package: AlphaVideoGPU
         product: AlphaVideoGPU
     scheme:
