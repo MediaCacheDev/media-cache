@@ -949,6 +949,41 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // The new-arch zero-copy fast path is the JSI host fns; JS prefers those
     // and only falls through to these when the host fns aren't installed.
 
+    // --- range-source data source (alpha-video, alpha-video-gpu) ---
+
+    @ReactMethod
+    override fun registerRangeDataSource(
+        instanceId: Double,
+        name: String,
+        downloadMode: String,
+        optionsJson: String,
+        promise: Promise,
+    ) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("RANGE_DATA_SOURCE_ERROR", "Invalid instance")
+                    return@execute
+                }
+                val options = (dev.mediacache.StreamingSessionOptions.fromJsonString(optionsJson)
+                    ?: dev.mediacache.StreamingSessionOptions())
+                    .copy(downloadMode = if (downloadMode == "full") VideoDownloadMode.FULL else VideoDownloadMode.PROGRESSIVE)
+                promise.resolve(cache.registerRangeDataSource(name, options))
+            } catch (e: Exception) {
+                promise.reject("RANGE_DATA_SOURCE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun unregisterRangeDataSource(instanceId: Double, name: String, promise: Promise) {
+        executor.execute {
+            instances[instanceId.toInt()]?.unregisterRangeDataSource(name)
+            promise.resolve(null)
+        }
+    }
+
     @ReactMethod
     override fun readRange(instanceId: Double, cacheKey: String, start: Double, end: Double, promise: Promise) {
         executor.execute {

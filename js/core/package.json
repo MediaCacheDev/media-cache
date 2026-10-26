@@ -77,6 +77,11 @@
       "import": "./dist/shaka.js",
       "require": "./dist/shaka.cjs"
     },
+    "./range-source": {
+      "types": "./dist/range-source.d.ts",
+      "import": "./dist/range-source.js",
+      "require": "./dist/range-source.cjs"
+    },
     "./testing": {
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js",
@@ -144,6 +149,7 @@
     "hls",
     "dash",
     "shaka",
+    "range-source",
     "testing",
     "vue",
     "svelte",

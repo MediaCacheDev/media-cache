@@ -7,6 +7,7 @@
 #ifdef __OBJC__
 #import "MCNativeCache.h"
 #import "MCPaths.h"
+#import "MCRangeSourceBridge.h"
 #endif
 
 /* Selecting C++ eviction policies and cache plugins by name

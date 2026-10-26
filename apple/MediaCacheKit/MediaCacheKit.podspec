@@ -40,6 +40,7 @@ Pod::Spec.new do |s|
     'Sources/CMediaCache/include/CMediaCache.h',
     'Sources/CMediaCache/include/MCNativeCache.h',
     'Sources/CMediaCache/include/MCPaths.h',
+    'Sources/CMediaCache/include/MCRangeSourceBridge.h',
   ]
 
   s.preserve_paths = [

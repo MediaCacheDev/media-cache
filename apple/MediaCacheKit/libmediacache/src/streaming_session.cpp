@@ -24,6 +24,22 @@ StreamingSession::StreamingSession(const std::string& cacheKey, const std::strin
     : cacheKey_(cacheKey), url_(url), store_(store), downloads_(downloads),
       events_(events), config_(config) {}
 
+StreamingSession::~StreamingSession() {
+    if (reading_) downloads_.removeStreamReader(cacheKey_);
+}
+
+void StreamingSession::startReadingLocked() {
+    if (reading_) return;
+    reading_ = true;
+    downloads_.addStreamReader(cacheKey_);
+}
+
+bool StreamingSession::stopReadingLocked() {
+    if (!reading_) return downloads_.streamReaders(cacheKey_) == 0;
+    reading_ = false;
+    return downloads_.removeStreamReader(cacheKey_) == 0;
+}
+
 void StreamingSession::seedTotalSize(int64_t totalSize) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (totalSize > 0 && totalSize_ <= 0) totalSize_ = totalSize;
@@ -182,6 +198,7 @@ void StreamingSession::requestRange(int64_t fromBytes, int64_t toBytes) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (aborted_) return;
+        startReadingLocked();
         // Once per seek or window extension - a handful per minute of playback
         // in the normal case, far more while someone scrubs, so trace.
         MC_TRACE(log_, MC_LOG_EVENT_VIDEO_WINDOW_EXTENDED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey_),
@@ -193,8 +210,9 @@ void StreamingSession::requestRange(int64_t fromBytes, int64_t toBytes) {
     announceRequest();
     if (!networkAllowed()) return;
     // No cancel state to clear: a request queued now is stamped with the key's
-    // current cancel epoch, so an earlier session's cancel cannot reach it and
-    // this one's cannot be undone by the next window extension.
+    // current cancel epoch, so a cancel that came before it cannot reach it and
+    // this one's cannot be undone by the next window extension. A cancel after
+    // it can, which is why a session only cancels as the key's last reader.
     if (buffer_) {
         // Open-ended or not, the buffer fetches only its window ahead of the
         // read position.
@@ -224,6 +242,7 @@ void StreamingSession::requestForTime(double timeMs, double prefetchMs) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (aborted_) return;
     if (!networkAllowed()) return;
+    startReadingLocked();
 
     // prefetchMs (explicit per-call) > config_.prefetchWindowMs (resolved by
     // makeStreamingSession to the per-session or cache-level value) > 10s floor
@@ -294,6 +313,7 @@ void StreamingSession::startPrefetch(int64_t prefetchBytes, int64_t prefetchSeco
         if (aborted_) return;
         // CacheOnly = offline; never reach out to warm.
         if (!networkAllowed()) return;
+        if (prefetchBytes > 0 || prefetchSeconds > 0) startReadingLocked();
     }
     // Explicit bytes win over seconds (mirrors the web `prefetchHead()` +
     // `VideoPrefetchDefaults` precedence). Bytes need no metadata, so warm now.
@@ -449,7 +469,7 @@ bool StreamingSession::isComplete() const {
 void StreamingSession::abort() {
     std::lock_guard<std::mutex> lock(mutex_);
     aborted_ = true;
-    downloads_.cancel(cacheKey_);
+    if (stopReadingLocked()) downloads_.cancel(cacheKey_);
     MC_DEBUG(log_, MC_LOG_EVENT_VIDEO_SESSION_CLOSED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey_),
              log::reason("aborted"));
 }
@@ -459,7 +479,8 @@ void StreamingSession::playerIdle() {
     // A network-only session keeps nothing it fetches, so there is no
     // background download to finish in full mode: it idles like progressive.
     if (buffer_) buffer_->pause();
-    if (buffer_ || config_.downloadMode == DownloadMode::Progressive) {
+    const bool lastReader = stopReadingLocked();
+    if (lastReader && (buffer_ || config_.downloadMode == DownloadMode::Progressive)) {
         downloads_.cancel(cacheKey_);
     }
 }

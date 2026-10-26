@@ -120,6 +120,7 @@ const JS_PACKAGES = [
       hls: "media-cache/hls",
       dash: "media-cache/dash",
       shaka: "media-cache/shaka",
+      "range-source": "media-cache/range-source",
       testing: "media-cache/testing",
       vue: "media-cache/vue",
       svelte: "media-cache/svelte",

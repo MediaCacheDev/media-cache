@@ -16,6 +16,11 @@ Initial release: the C++ engine of [MediaCache](https://mediacache.dev) for Reac
   and friends) come from `media-cache/react-native`.
 - Caching strategies, TTL, eviction, pinning, tag invalidation, negative
   caching, retry, events and metrics.
+- Transparent video through the cache: `cache.registerRangeDataSource()`
+  registers it as the range-source data source `mediacache`, so
+  `<AlphaVideoView source={{ uri, dataSource: 'mediacache' }} />` from
+  react-native-alpha-video and react-native-alpha-video-gpu streams through it
+  on Android, iOS and React Native Web.
 - The same imports resolve to the JavaScript engine on React Native Web.
 
 [1.0.0]: https://github.com/MediaCacheDev/media-cache/releases/tag/v1.0.0

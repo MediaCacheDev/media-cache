@@ -26,6 +26,7 @@ import {
   type JsMediaCacheConfig,
   type MediaCachePlayerElement,
   type NativeMediaCacheConfig,
+  type NativeStreamHandle,
   type VideoCacheProgressEvent,
   type VideoPlaybackEvent,
 } from 'media-cache-capacitor';
@@ -4085,6 +4086,52 @@ const TestRunnerPage: React.FC = () => {
           return { ok, data: { cached, target: TARGET, firstStart, fileBytes, settled } };
         } finally {
           await cfgCache.destroy();
+        }
+      },
+    },
+    {
+      // Two players streaming one file share its downloads. When one stops, the
+      // other must keep getting its bytes: only the last reader of a file may
+      // cancel them. Mirrors RN video-shared-reader-stop.
+      id: 'video-shared-reader-stop',
+      label: 'video: one reader stopping keeps the other',
+      fn: async (): Promise<Result> => {
+        if (!cache.stream) return { ok: false, error: 'this engine has no stream()' };
+        await cache.clear();
+        await ctlReset();
+        const cacheKey = 'shared-reader';
+        // 250 KB/s, so the downloads are still running when the first reader stops.
+        const url = mediaUrl(MEDIA.long.file, 2000);
+        const HEAD = { from: 0, to: 1024 * 1024 };
+        const LATER = { from: 2 * 1024 * 1024, to: 2 * 1024 * 1024 + 256 * 1024 };
+        const first = await cache.stream(url, { cacheKey, prefetchBytes: HEAD.to });
+        const second = await cache.stream(url, { cacheKey, prefetchBytes: HEAD.to });
+        // Only the native handle takes ranges; the web one warms the head alone.
+        const native = second as Partial<NativeStreamHandle>;
+        await native.requestRange?.(LATER.from, LATER.to);
+        await sleep(500);
+        await (first as Partial<NativeStreamHandle>).playerIdle?.();
+        await first.destroy();
+        try {
+          const covered = async (want: { from: number; to: number }) =>
+            (await second.getBufferedRanges()).some(
+              (r) => r.fromBytes <= want.from && r.toBytes >= want.to - 1,
+            );
+          let headArrived = false;
+          let laterArrived: boolean | null = native.requestRange ? false : null;
+          const deadline = Date.now() + 30000;
+          while (Date.now() < deadline) {
+            headArrived = await covered(HEAD);
+            if (laterArrived === false) laterArrived = await covered(LATER);
+            if (headArrived && laterArrived !== false) break;
+            await sleep(200);
+          }
+          return {
+            ok: headArrived && laterArrived !== false,
+            data: { headArrived, laterArrived, ranges: await second.getBufferedRanges() },
+          };
+        } finally {
+          await second.destroy();
         }
       },
     },

@@ -1698,6 +1698,7 @@ class MediaCache private constructor(nativePtr: Long) {
         if (!destroyed) {
             destroyed = true
             unregisterStoragePressureReceiver()
+            unregisterRangeDataSources()
             // Drain in-flight background work before freeing the native cache.
             // `destroyed = true` already blocks new get()/prefetch() calls
             // (checkNotDestroyed); cancelAndJoin() aborts work that hasn't
@@ -2148,6 +2149,56 @@ class MediaCache private constructor(nativePtr: Long) {
             nativePtr, downloadMode, strategy,
             options, cacheKey
         ).also { it.log = log }
+    }
+
+    // range-source data sources (alpha-video, alpha-video-gpu)
+    private val rangeSourceRegistrations = mutableMapOf<String, Any>()
+
+    /**
+     * Registers this cache with range-source under [name], for the players that read through
+     * it: alpha-video and alpha-video-gpu. Give a player the name (`setDataSource(name)`, or
+     * `source={{ uri, dataSource: name }}` in React Native) and its files stream through the
+     * cache. See [MediaCacheRangeDataSource].
+     *
+     * @param options the streamed entries' options; `downloadMode` is `PROGRESSIVE` by default
+     * @param keyFor the cache key for a URL, for signed URLs whose query changes
+     * @return false if the app doesn't have range-source, which those players bring
+     */
+    @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+    @JvmOverloads
+    fun registerRangeDataSource(
+        name: String = RANGE_DATA_SOURCE_NAME,
+        options: StreamingSessionOptions = StreamingSessionOptions(),
+        keyFor: ((android.net.Uri) -> String)? = null,
+    ): Boolean {
+        checkNotDestroyed()
+        if (!RangeSourceBridge.available) return false
+        synchronized(rangeSourceRegistrations) {
+            rangeSourceRegistrations.remove(name)?.let { RangeSourceBridge.unregister(name, it) }
+            rangeSourceRegistrations[name] = RangeSourceBridge.register(this, name, options, keyFor)
+        }
+        return true
+    }
+
+    /** Undoes [registerRangeDataSource]. [destroy] does this for every name. */
+    @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+    fun unregisterRangeDataSource(name: String = RANGE_DATA_SOURCE_NAME) {
+        synchronized(rangeSourceRegistrations) {
+            rangeSourceRegistrations.remove(name)?.let { RangeSourceBridge.unregister(name, it) }
+        }
+    }
+
+    @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+    private fun unregisterRangeDataSources() {
+        synchronized(rangeSourceRegistrations) {
+            rangeSourceRegistrations.forEach { (name, registration) -> RangeSourceBridge.unregister(name, registration) }
+            rangeSourceRegistrations.clear()
+        }
+    }
+
+    internal fun nativeHandle(): Long {
+        checkNotDestroyed()
+        return nativePtr
     }
 
     /**
@@ -3285,6 +3336,9 @@ class MediaCache private constructor(nativePtr: Long) {
         if (destroyed) null else readRange(cacheKey, offset, offset + length)
 
     companion object {
+        /** The name [registerRangeDataSource] registers under unless given another. */
+        const val RANGE_DATA_SOURCE_NAME = "mediacache"
+
         /**
          * Build a cache from [config], resolving
          * [CacheConfig.location]/[CacheConfig.name] against [context] when

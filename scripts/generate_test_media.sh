@@ -151,6 +151,20 @@ $FF $(src 10 480x270) \
   -media_seg_name 'seg_$RepresentationID$_$Number%03d$.m4s' \
   dash/manifest.mpd
 
+echo "── transparent video (alpha-video, alpha-video-gpu) ──"
+# The examples' "Alpha" tabs. Not synthetic: an alpha WebM and an ASTC KTX2
+# need the players' own encoders, so these are the players' demo clips, from
+# the public alpha-video-test release. The one step that needs the network,
+# and only once; without it the rest still builds and those tabs report the
+# missing file. Served from here rather than GitHub because GitHub's downloads
+# send no CORS headers, so a browser can't read them.
+mkdir -p alpha
+for clip in manta_1080p_yuva.webm test_stream.ktx2; do
+  curl -fsSL --retry 2 -o "alpha/$clip" \
+    "https://github.com/MediaCacheDev/alpha-video-test/releases/download/media-v1/$clip" \
+    || { rm -f "alpha/$clip"; echo "  could not download $clip (offline?) - skipped"; }
+done
+
 echo "── manifest.json ──"
 # Ground truth for test assertions: byte size + container duration per asset.
 node - <<'EOF'

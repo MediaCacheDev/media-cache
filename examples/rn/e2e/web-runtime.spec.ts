@@ -441,6 +441,7 @@ const PORTABLE_OPS: ReadonlyArray<{
       'video-prefetch-bytes',
       'video-prefetch-seconds',
       'video-prefetch-config-default',
+      'video-shared-reader-stop',
       'video-prefetch-then-play',
     ],
   },

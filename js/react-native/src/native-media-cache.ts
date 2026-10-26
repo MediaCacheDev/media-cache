@@ -1437,6 +1437,30 @@ export class NativeMediaCache implements MediaCache {
   }
 
   /**
+   * Registers this cache with range-source under `name`, for alpha-video and
+   * alpha-video-gpu: `<AlphaVideoView source={{ uri, dataSource: name }} />`
+   * then streams through the cache. Resolves false when the app has no
+   * range-source (the players bring it) or the native module predates this.
+   * {@link destroy} unregisters every name.
+   *
+   * @param options the streamed entries' options; `downloadMode` defaults to `'progressive'`
+   */
+  async registerRangeDataSource(name: string = 'mediacache', options: StreamingSessionOptions = {}): Promise<boolean> {
+    this.ensureAlive();
+    if (!this._nm.registerRangeDataSource) return false;
+    const { downloadMode, ...rest } = options;
+    const bundle = JSON.parse(serializeStreamOptions(rest, 'cache-first').streamOptionsJson!);
+    if (rest.strategy === undefined) delete bundle.strategy;
+    return this._nm.registerRangeDataSource(this._instanceId, name, downloadMode ?? 'progressive', JSON.stringify(bundle));
+  }
+
+  /** Undoes {@link registerRangeDataSource}. */
+  async unregisterRangeDataSource(name: string = 'mediacache'): Promise<void> {
+    if (this._destroyed) return;
+    await this._nm.unregisterRangeDataSource?.(this._instanceId, name);
+  }
+
+  /**
    * Open a fluent handle for the members of one composite entry ("one cache
    * entry per video"). Mirrors the web `cache.composite(parentCacheKey)` low-level
    * primitive and the Swift/Kotlin `composite(parentCacheKey:)` facades - segments,

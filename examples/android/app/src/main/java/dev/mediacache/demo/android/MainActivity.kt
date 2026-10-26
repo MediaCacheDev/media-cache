@@ -34,6 +34,7 @@ import androidx.navigation.compose.rememberNavController
 import dev.mediacache.CacheConfig
 import dev.mediacache.LogLevel
 import dev.mediacache.MediaCache
+import dev.mediacache.demo.android.screens.AlphaVideoScreen
 import dev.mediacache.demo.android.screens.BasicCacheScreen
 import dev.mediacache.demo.android.screens.DownloadsScreen
 import dev.mediacache.demo.android.screens.EventsScreen
@@ -104,6 +105,7 @@ fun DemoApp(cache: MediaCache) {
             Tab("downloads", Icons.Default.Download, "Downloads"),
             Tab("events", Icons.Default.Notifications, "Events"),
             Tab("video", Icons.Default.PlayCircle, "Video"),
+            Tab("alpha", Icons.Default.PlayCircle, "Alpha"),
         )
     }
 
@@ -135,6 +137,7 @@ fun DemoApp(cache: MediaCache) {
             composable("downloads") { DownloadsScreen(cache) }
             composable("events") { EventsScreen(cache) }
             composable("video") { VideoStreamingScreen(cache) }
+            composable("alpha") { AlphaVideoScreen(cache) }
         }
     }
 }

@@ -17,6 +17,7 @@ import type {
 import { logOf, type Log } from "../logging/index.js";
 import { createAbortError } from "../errors.js";
 import { MediaCache as CoreMediaCache } from "../media-cache.js";
+import { registerRangeDataSource } from "../range-source/byte-source.js";
 import { toFacadeEntry } from "../facade-entry.js";
 import { toFacadeRevalidateResult, toFacadeStats, toFacadeSyncResult } from "../facade-types.js";
 import { VideoMemberStore as CoreVideoMemberStore } from "../video/video-member-store.js";
@@ -297,6 +298,8 @@ export class JsMediaCache implements MediaCache {
   private _cache: CoreMediaCache;
   /** The `blob:` srcs results were handed, by key, for {@link release}. */
   private _blobSrcs = new Map<string, Set<string>>();
+  /** Unregister functions, by range-source name. */
+  private _rangeSources = new Map<string, () => void>();
 
   /**
    * Open a stream - only where there is a player for it: the web, whose
@@ -807,7 +810,22 @@ export class JsMediaCache implements MediaCache {
     };
   }
 
+  async registerRangeDataSource(name = "mediacache", options?: BackendStreamOptions): Promise<boolean> {
+    // range-source-web's players need a page; a device on this engine has native players
+    if (typeof document === "undefined") return false;
+    this._rangeSources.get(name)?.();
+    this._rangeSources.set(name, registerRangeDataSource(this._cache, name, toCoreStreamOptions(this._toCoreOptions(options), options)));
+    return true;
+  }
+
+  async unregisterRangeDataSource(name = "mediacache"): Promise<void> {
+    this._rangeSources.get(name)?.();
+    this._rangeSources.delete(name);
+  }
+
   async destroy(): Promise<void> {
+    for (const unregister of this._rangeSources.values()) unregister();
+    this._rangeSources.clear();
     for (const urls of this._blobSrcs.values()) urls.forEach(revokeBlobUrl);
     this._blobSrcs.clear();
     // Awaited, so this promise means what a caller assumes: the final index

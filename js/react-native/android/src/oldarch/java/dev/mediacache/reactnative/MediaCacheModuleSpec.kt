@@ -92,6 +92,8 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun warmVideoSection(instanceId: Double, storeId: Double, manifestUrl: String, fromSeconds: Double, toSeconds: Double, variantPreference: Double, maxBitrate: Double, promise: Promise)
     abstract fun resolveSignedUrlReply(instanceId: Double, requestId: Double, url: String, expiresAtMs: Double)
     abstract fun resolveSignedUrlReplyError(instanceId: Double, requestId: Double, message: String)
+    abstract fun registerRangeDataSource(instanceId: Double, name: String, downloadMode: String, optionsJson: String, promise: Promise)
+    abstract fun unregisterRangeDataSource(instanceId: Double, name: String, promise: Promise)
     abstract fun addListener(eventName: String)
     abstract fun removeListeners(count: Double)
 }

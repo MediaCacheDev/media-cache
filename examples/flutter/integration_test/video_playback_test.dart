@@ -636,6 +636,43 @@ void main() {
       }
     });
 
+    // Two players streaming one file share its downloads. When one stops, the
+    // other must keep getting its bytes: only the last reader of a file may
+    // cancel them. Mirrors RN and Ionic video-shared-reader-stop.
+    testWidgets('one reader stopping leaves another reader of the file its bytes',
+        (tester) async {
+      await cache.clear();
+      await _ctlReset();
+      const cacheKey = 'shared-reader';
+      // 250 KB/s, so the downloads are still running when the first reader stops.
+      final url = _mediaUrl(_long, 2000);
+      const head = ByteRange(fromBytes: 0, toBytes: 1024 * 1024);
+      const later = ByteRange(fromBytes: 2 * 1024 * 1024, toBytes: 2 * 1024 * 1024 + 256 * 1024);
+      const warm = StreamingSessionOptions(prefetchBytes: 1024 * 1024);
+      final first = await cache.stream(cacheKey, url, options: warm);
+      final second = await cache.stream(cacheKey, url, options: warm);
+      await second.requestRange(later.fromBytes, later.toBytes);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await first.playerIdle();
+      await first.destroy();
+      try {
+        bool covers(List<ByteRange> ranges, ByteRange want) =>
+            ranges.any((r) => r.fromBytes <= want.fromBytes && r.toBytes >= want.toBytes - 1);
+        var ranges = <ByteRange>[];
+        final deadline = DateTime.now().add(const Duration(seconds: 30));
+        while (DateTime.now().isBefore(deadline)) {
+          ranges = await second.bufferedRanges();
+          if (covers(ranges, head) && covers(ranges, later)) break;
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+        final seen = ranges.map((r) => '[${r.fromBytes}, ${r.toBytes})').join(' ');
+        expect(covers(ranges, head), isTrue, reason: 'the head stopped arriving: $seen');
+        expect(covers(ranges, later), isTrue, reason: 'the later range stopped arriving: $seen');
+      } finally {
+        await second.destroy();
+      }
+    });
+
     // V5.6 - prefetch-then-play: warm a bounded head, then play, and assert no
     // request during playback re-fetches the already-warmed head (every new
     // Range starts at/after head − one chunk of alignment slack).

@@ -200,6 +200,7 @@ QUIET := scripts/quiet-build.sh
         coverage-js coverage-cpp coverage-swift coverage \
         e2e-all e2e-android e2e-ios e2e-web \
         e2e-native-android e2e-native-ios e2e-android-playback e2e-ios-playback \
+        e2e-android-alpha e2e-ios-alpha \
         e2e-rn-android e2e-rn-ios e2e-rn-web \
         e2e-flutter-android e2e-flutter-ios \
         e2e-ionic-android e2e-ionic-ios e2e-ionic-web \
@@ -1669,6 +1670,20 @@ e2e-android-playback: build-aar verify-tester-plugins ensure-android-emulator st
 		bash -c "cd examples/android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:connectedDebugAndroidTest \
 			-Pandroid.testInstrumentationRunnerArguments.class=dev.mediacache.demo.android.VideoPlaybackE2ETest,dev.mediacache.demo.android.SqliteVideoE2ETest"
 	$(call android-test-summary,examples/android/app/build/outputs/androidTest-results/connected/debug)
+
+# alpha-video and alpha-video-gpu playing through the cache's range data source, on screen.
+e2e-android-alpha: build-aar fixtures ensure-android-emulator start-test-server
+	@$(QUIET) android-alpha-gradle -- \
+		bash -c "cd examples/android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:connectedDebugAndroidTest \
+			-Pandroid.testInstrumentationRunnerArguments.class=dev.mediacache.demo.android.AlphaVideoE2ETest"
+	$(call android-test-summary,examples/android/app/build/outputs/androidTest-results/connected/debug)
+
+# The same on iOS: the demo app's Alpha tab, driven by an XCUITest.
+e2e-ios-alpha: build-xcframework fixtures ensure-ios-simulator start-test-server
+	cd examples/ios && xcodegen generate --quiet && LANG=en_US.UTF-8 xcodebuild test \
+		-project MediaCacheDemo.xcodeproj -scheme MediaCacheDemo \
+		-destination 'platform=iOS Simulator,name=$(IOS_SIMULATOR)' -derivedDataPath build \
+		-only-testing:MediaCacheDemoUITests/AlphaVideoUITests
 
 # ── Native AVPlayer video playback E2E (MediaCacheKit) ───────
 # Real-decode playback suite (video-e2e-test-plan.md V1/V3/V5) against the

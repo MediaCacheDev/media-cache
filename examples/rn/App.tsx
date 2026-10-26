@@ -10,6 +10,7 @@ import { StrategiesScreen } from './src/screens/StrategiesScreen';
 import { DownloadsScreen } from './src/screens/DownloadsScreen';
 import { EventsScreen } from './src/screens/EventsScreen';
 import { VideoStreamingScreen } from './src/screens/VideoStreamingScreen';
+import { AlphaVideoScreen } from './src/screens/AlphaVideoScreen';
 import { TestRunnerScreen } from './src/screens/TestRunnerScreen';
 import { testRegistry } from './src/testRegistry';
 
@@ -31,6 +32,7 @@ const TAB_ICONS: Record<string, string> = {
   Downloads: '\u{2B07}\u{FE0F}',
   Events: '\u{1F4CB}',
   Video: '\u{25B6}\u{FE0F}',
+  Alpha: '\u{2728}',
   Test: '\u{1F9EA}',
 };
 
@@ -149,6 +151,7 @@ export default function App() {
           <Tab.Screen name="Downloads" component={DownloadsScreen} />
           <Tab.Screen name="Events" component={EventsScreen} />
           <Tab.Screen name="Video" component={VideoStreamingScreen} />
+          <Tab.Screen name="Alpha" component={AlphaVideoScreen} />
         </Tab.Navigator>
       </NavigationContainer>
     </CacheProvider>

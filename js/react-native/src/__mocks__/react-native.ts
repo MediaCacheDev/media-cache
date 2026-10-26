@@ -63,6 +63,8 @@ const mockNm: Record<string, any> = {
   // Byte-range read + composite members - base64 bridge fallbacks. Default
   // to "present" base64 payloads; per-test code overrides as needed.
   readRange: vi.fn().mockResolvedValue(Buffer.from([0xaa, 0xbb]).toString("base64")),
+  registerRangeDataSource: vi.fn().mockResolvedValue(true),
+  unregisterRangeDataSource: vi.fn().mockResolvedValue(undefined),
   compositeWriteMember: vi.fn().mockResolvedValue(undefined),
   compositeReadMember: vi.fn().mockResolvedValue(Buffer.from([0xcc, 0xdd]).toString("base64")),
   compositeHasMember: vi.fn().mockResolvedValue(true),

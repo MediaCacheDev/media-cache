@@ -275,6 +275,12 @@ export interface Spec extends TurboModule {
   resolveSignedUrlReply(instanceId: number, requestId: number, url: string, expiresAtMs: number): void;
   resolveSignedUrlReplyError(instanceId: number, requestId: number, message: string): void;
 
+  // ── range-source data source (alpha-video, alpha-video-gpu) ─────────
+  // `downloadMode` is 'progressive' or 'full'; `optionsJson` is the
+  // `serializeStreamOptions` bundle. Resolves false when the app has no range-source.
+  registerRangeDataSource(instanceId: number, name: string, downloadMode: string, optionsJson: string): Promise<boolean>;
+  unregisterRangeDataSource(instanceId: number, name: string): Promise<void>;
+
   // RN event emitter support
   addListener(eventName: string): void;
   removeListeners(count: number): void;

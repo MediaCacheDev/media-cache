@@ -1939,4 +1939,8 @@ export interface MediaCacheNativeModule {
   // Signed-URL resolver round-trip replies (native waits on these).
   resolveSignedUrlReply?(instanceId: number, requestId: number, url: string, expiresAtMs: number): void;
   resolveSignedUrlReplyError?(instanceId: number, requestId: number, message: string): void;
+
+  /** Registers the cache with range-source under `name`; false when the app has no range-source. */
+  registerRangeDataSource?(instanceId: number, name: string, downloadMode: string, optionsJson: string): Promise<boolean>;
+  unregisterRangeDataSource?(instanceId: number, name: string): Promise<void>;
 }

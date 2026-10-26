@@ -73,6 +73,7 @@ targets:
       # ObjC++ bridge (MCNativeCache.mm + the URLSession platform glue)
       - path: ../apple/MediaCacheKit/Sources/CMediaCache/MCNativeCache.mm
       - path: ../apple/MediaCacheKit/Sources/CMediaCache/MCPaths.mm
+      - path: ../apple/MediaCacheKit/Sources/CMediaCache/MCRangeSourceBridge.mm
       - path: ../apple/MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm
       # URLSessionPlatformHttp.h is kept at project-visibility so it does
       # NOT land in the auto-generated Clang module map (its body
@@ -91,6 +92,8 @@ targets:
       - path: ../apple/MediaCacheKit/Sources/CMediaCache/include/MCNativeCache.h
         headerVisibility: public
       - path: ../apple/MediaCacheKit/Sources/CMediaCache/include/MCPaths.h
+        headerVisibility: public
+      - path: ../apple/MediaCacheKit/Sources/CMediaCache/include/MCRangeSourceBridge.h
         headerVisibility: public
       # NOTE: The C++ plugin-author headers (libmediacache/include/mediacache/*.h)
       # are injected into the built .framework by
@@ -121,6 +124,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.mediacache.MediaCacheKit
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"
+        # CMediaCache.h includes mediacache/mediacache_ext.h, and the built
+        # CMediaCache.framework only gets its mediacache/ headers after archiving.
+        HEADER_SEARCH_PATHS:
+          - $(PROJECT_DIR)/../../cpp/libmediacache/include
     sources:
       - path: ../apple/MediaCacheKit/Sources/MediaCacheKit
         type: group

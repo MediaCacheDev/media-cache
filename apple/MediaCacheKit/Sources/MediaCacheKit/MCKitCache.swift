@@ -128,6 +128,34 @@ public final class MCKitCache: NSObject {
         cache.releaseHlsProxy()
     }
 
+    /// Registers the cache with range-source under `name`, for alpha-video and
+    /// alpha-video-gpu (``MediaCache/registerRangeDataSource(name:options:keyFor:)``).
+    /// `optionsJSON` is the bundle ``makePlayerItem(forURL:cacheKey:isHLS:strategy:downloadMode:videoEvictionMode:optionsJSON:)``
+    /// takes, and its `strategy` (a type, or a descriptor with one) picks the strategy.
+    /// Returns false if the app doesn't have range-source.
+    @objc public func registerRangeDataSource(name: String, downloadMode: String?, optionsJSON: String?) -> Bool {
+        let parsed = optionsJSON?.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let type = parsed?["strategy"] as? String ?? (parsed?["strategy"] as? [String: Any])?["type"] as? String
+        let strategy = type.flatMap { $0.isEmpty ? nil : CacheStrategy(type: $0) } ?? cache.strategy
+        let options = MCKitCache.parseOptions(optionsJSON,
+                                              strategy: strategy,
+                                              downloadMode: downloadMode,
+                                              videoEvictionMode: nil,
+                                              log: cache.log)
+        return cache.registerRangeDataSource(name: name, options: options)
+    }
+
+    /// Undoes ``registerRangeDataSource(name:downloadMode:optionsJSON:)``.
+    @objc public func unregisterRangeDataSource(name: String) {
+        cache.unregisterRangeDataSource(name: name)
+    }
+
+    /// Undoes every registration. A bridge that frees the cache by dropping this facade calls
+    /// it first: range-source's registry holds the registrations, and they hold the native cache.
+    @objc public func unregisterRangeDataSources() {
+        cache.unregisterRangeDataSources()
+    }
+
     /// Parse the JS-serialized streaming-options bundle into a
     /// ``StreamingSessionOptions``. The per-call `strategy` always wins; a `nil`
     /// `resolveSignedUrl` here inherits the cache-level resolver downstream.

@@ -18,6 +18,8 @@ struct MediaCacheDemoApp: App {
                     .tabItem { Label("Events", systemImage: "bell") }
                 VideoStreamingView(cache: cacheManager.cache)
                     .tabItem { Label("Video", systemImage: "play.circle") }
+                AlphaVideoScreen(cache: cacheManager.cache)
+                    .tabItem { Label("Alpha", systemImage: "sparkles") }
             }
         }
     }
@@ -33,5 +35,6 @@ final class CacheManager: ObservableObject {
             strategy: .cacheFirst,
             logLevel: .debug
         ))
+        cache.registerRangeDataSource()
     }
 }

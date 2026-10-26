@@ -36,6 +36,7 @@ android {
         targetSdk 34
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        consumerProguardFiles 'consumer-rules.pro'
 
         externalNativeBuild {
             cmake {
@@ -251,6 +252,9 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
     implementation 'androidx.work:work-runtime-ktx:2.9.0'
+    // MediaCacheRangeDataSource: players that read through range-source
+    // (alpha-video, alpha-video-gpu) bring it; without it the adapter stays unloaded.
+    compileOnly 'dev.mediacache:range-source:1.0.0'
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'io.mockk:mockk:1.13.8'
@@ -266,4 +270,5 @@ dependencies {
     androidTestImplementation 'androidx.test:core:1.5.0'
     androidTestImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
     androidTestImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3'
+    androidTestImplementation 'dev.mediacache:range-source:1.0.0'
 }

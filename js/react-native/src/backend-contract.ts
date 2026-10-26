@@ -716,6 +716,21 @@ export interface MediaCache {
    */
   readRange(cacheKey: string, start: number, end: number): Promise<ArrayBuffer | null>;
 
+  /**
+   * Registers this cache with range-source under `name` (`"mediacache"` unless
+   * given), for react-native-alpha-video and react-native-alpha-video-gpu:
+   * `<AlphaVideoView source={{ uri, dataSource: name }} />` then streams through
+   * the cache on Android, iOS and react-native-web. Resolves false where no
+   * player can read through it: an app without range-source, or the JS engine on
+   * a device. `destroy()` unregisters every name.
+   *
+   * @param options the streamed entries' options; `downloadMode` defaults to `"progressive"`
+   */
+  registerRangeDataSource(name?: string, options?: BackendStreamOptions): Promise<boolean>;
+
+  /** Undoes {@link registerRangeDataSource}. */
+  unregisterRangeDataSource(name?: string): Promise<void>;
+
   /** Open a composite entry handle (members under one parent key). */
   composite(parentCacheKey: string): BackendCompositeEntry;
 

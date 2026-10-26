@@ -1,0 +1,14 @@
+# Two streams share one file's downloads; the first stopping must leave the
+# second its bytes (only the last reader of a file cancels them).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-shared-reader-stop"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 90000
+- assertVisible: "RESULT OK"

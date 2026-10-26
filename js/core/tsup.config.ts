@@ -1,7 +1,7 @@
 import { defineConfig } from "tsup";
 
 // The `build` script raises Node's heap to 4 GB. The first config below rolls
-// declarations up across 19 entry points in a worker thread, which needs
+// declarations up across 20 entry points in a worker thread, which needs
 // somewhere between 2 and 3 GB - more than the default heap on a 7 GB
 // two-core CI runner, where it dies with ERR_WORKER_OUT_OF_MEMORY. A dev
 // machine has enough RAM to hide this, so the failure only ever shows up in
@@ -16,6 +16,7 @@ export default defineConfig([
       hls: "src/hls/index.ts",
       dash: "src/dash/index.ts",
       shaka: "src/shaka/index.ts",
+      "range-source": "src/range-source/index.ts",
       web: "src/web/index.ts",
       react: "src/react/index.ts",
       node: "src/node/index.ts",

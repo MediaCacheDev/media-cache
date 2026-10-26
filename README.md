@@ -97,6 +97,7 @@ Two parallel engines power every platform: a **JavaScript core** for web framewo
   - [Three tiers: pick your level of control](#three-tiers-pick-your-level-of-control)
   - [`bitrate` - one knob for warm + playback](#bitrate-one-knob-for-warm--playback)
 - [Third-Party Video Players](#third-party-video-players)
+- [Transparent Video: alpha-video and alpha-video-gpu](#transparent-video-alpha-video-and-alpha-video-gpu)
 - [Video Prefetch Strategies](#video-prefetch-strategies)
 - [Inline Video Player (Capacitor / Ionic)](#inline-video-player-capacitor--ionic)
 - [Chunk-Level Video Eviction](#chunk-level-video-eviction)
@@ -12401,6 +12402,111 @@ see [Native Video Playback](#native-video-playback-datasource--resource-loader):
 | **Progressive MP4 / WebM** | MSE / SW | MSE / SW | ExoPlayer + `MediaCacheDataSource` | AVPlayer + resource loader |
 | **HLS** | hls.js + `CacheLoader` | Native, or hls.js + `CacheLoader` | ExoPlayer + `MediaCacheDataSource` | AVPlayer + [local proxy](#ios-hls-caching-local-proxy) |
 | **DASH** | dash.js interceptor or Shaka filter | dash.js interceptor or Shaka filter | ExoPlayer + `MediaCacheDataSource` | Not supported by AVPlayer |
+
+---
+
+## Transparent Video: alpha-video and alpha-video-gpu
+
+Two players for transparent (alpha) video read their files through MediaCache:
+
+- **[alpha-video](https://github.com/MediaCacheDev/alpha-video)** plays transparent WebM (VP8, VP9 or AV1 with alpha, single- or dual-stream) on Android, iOS, React Native and the web, including browsers that can't show WebM's alpha themselves.
+- **[alpha-video-gpu](https://github.com/MediaCacheDev/alpha-video-gpu)** plays transparent videos stored as ASTC texture arrays in KTX2 files. The frames go to the GPU without being decoded, so CPU and battery use stay low.
+
+Both read files by byte range through [range-source](https://github.com/MediaCacheDev/range-source), which takes data sources registered by name. MediaCache registers as one, `mediacache` by default. A player given that name streams the file through the cache as it plays: each byte is fetched once, shared with every other player of the file, and kept under the cache's eviction, TTL, signed URLs and offline replay. The players store no copy of their own.
+
+**The app needs range-source, though MediaCache does the caching.** MediaCache fetches and stores the bytes, and range-source passes the player's reads to it. On Android, iOS and React Native the players include range-source by default, so it's only missing if the app left it out (the notes per platform below say how it's included). On the web, the players always have range-source-web.
+
+<!-- docs:platforms android -->
+
+### Android
+
+```kotlin
+cache.registerRangeDataSource()              // "mediacache"; false if the app has no range-source
+
+val view = AlphaVideoView(context)           // or AlphaVideoGpuView
+view.setDataSource("mediacache")
+view.setSource("https://cdn.example.com/intro.webm")
+```
+
+range-source comes with the players: `dev.mediacache:alpha-video` and `dev.mediacache:alpha-video-gpu` depend on it, and media-cache doesn't. An app that excluded it from a player adds `dev.mediacache:range-source` back. `registerRangeDataSource(name, options, keyFor)` takes the streamed entries' options (`StreamingSessionOptions`) and, for signed URLs whose query changes, a function from the URL to its cache key. The download mode is `PROGRESSIVE` by default, fetching around what the player reads; `FULL` downloads the whole file from the first read, which suits short clips played again and again. `unregisterRangeDataSource(name)` undoes it, and `destroy()` unregisters every name.
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ios -->
+
+### iOS
+
+```swift
+cache.registerRangeDataSource()              // "mediacache"; false if the app has no range-source
+
+let view = AlphaVideoView(frame: bounds)     // or AlphaVideoGpuView
+view.dataSource = "mediacache"
+view.source = "https://cdn.example.com/intro.webm"
+```
+
+`registerRangeDataSource(name:options:keyFor:)` takes the same options as on Android. MediaCacheKit finds range-source at runtime, so it has no dependency on it. The players bring it:
+- **CocoaPods:** their default `Source` subspec.
+- **Swift Package Manager:** alpha-video's `AlphaVideoSource` product, added beside its codec products, and alpha-video-gpu's `AlphaVideoGPU` product (not `AlphaVideoGPUCore`). With 1.0.0 players, add range-source's `RangeSource` product (`https://github.com/MediaCacheDev/range-source`) instead.
+
+Without range-source, `registerRangeDataSource` returns false.
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms react-native -->
+
+### React Native
+
+```tsx
+import { AlphaVideoView } from 'react-native-alpha-video';
+import { AlphaVideoGpuView } from 'react-native-alpha-video-gpu';
+import { useCacheBackend } from 'media-cache/react-native';
+
+function Intro() {
+  const cache = useCacheBackend();
+  useEffect(() => {
+    cache.registerRangeDataSource();         // "mediacache"
+    return () => void cache.unregisterRangeDataSource();
+  }, [cache]);
+
+  return (
+    <>
+      <AlphaVideoView source={{ uri: 'https://cdn.example.com/intro.webm', dataSource: 'mediacache' }} />
+      <AlphaVideoGpuView source={{ uri: 'https://cdn.example.com/intro.ktx2', dataSource: 'mediacache' }} />
+    </>
+  );
+}
+```
+
+The same code plays on Android, iOS and react-native-web:
+
+- **Android and iOS:** the native engine (`media-cache-react-native`) registers the cache as above. Install `react-native-range-source` with the players, as their install instructions say.
+- **react-native-web:** the JS engine registers it with range-source-web, which the players' web views ask for the name (`react-native-alpha-video` and `react-native-alpha-video-gpu` 1.0.1 or later).
+- `registerRangeDataSource` resolves false where no player can read through the cache: in an app without range-source, or on a device running the JS engine.
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms web -->
+
+### Web
+
+```ts
+import { mediaCacheByteSource } from 'media-cache/range-source';
+import { createAlphaVideo } from 'alpha-video-web';
+import { createAlphaVideoGpuPlayer } from 'alpha-video-gpu-web';
+
+createAlphaVideo(element, { src: mediaCacheByteSource(cache, 'https://cdn.example.com/intro.webm'), autoPlay: true });
+
+const gpu = createAlphaVideoGpuPlayer(canvas, { autoPlay: true });
+gpu.setSource(mediaCacheByteSource(cache, 'https://cdn.example.com/intro.ktx2'));
+```
+
+`mediaCacheByteSource(cache, url, options)` takes `cache.stream()`'s options (cache key, headers, TTL, tags), and reads through a streaming session: each read asks the cache for its range, which is fetched if it isn't stored yet. A read aborted by a seek stops waiting, but its fetch carries on into the cache. `registerRangeDataSource(cache, name, options)`, from the same subpath, registers the cache by name instead, for players that take a name (the react-native-web views).
+
+alpha-video-web plays a byte source on its canvas engines, WebCodecs or WebAssembly, rather than the browser's `<video>`. A WebM without alpha, which only `<video>` plays, needs range-source's Service Worker to play from a byte source, and reports `NEEDS_SERVICE_WORKER` without it.
+
+<!-- docs:/platforms -->
+
+**Flutter and Ionic** aren't covered yet: neither player has a Flutter or Capacitor package.
 
 ---
 

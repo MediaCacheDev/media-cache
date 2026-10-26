@@ -60,6 +60,8 @@ export function unmockedMediaCache(): MediaCache {
     getTotalSize: unmocked("getTotalSize"),
     setVideoEvictionMode: unmocked("setVideoEvictionMode"),
     readRange: unmocked("readRange"),
+    registerRangeDataSource: unmocked("registerRangeDataSource"),
+    unregisterRangeDataSource: unmocked("unregisterRangeDataSource"),
     composite: unmocked("composite"),
     createVideoMemberStore: unmocked("createVideoMemberStore"),
     prefetchStream: unmocked("prefetchStream"),

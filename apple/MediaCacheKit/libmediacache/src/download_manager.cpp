@@ -943,6 +943,26 @@ void DownloadManager::cancel(const std::string& cacheKey) {
     }
 }
 
+void DownloadManager::addStreamReader(const std::string& cacheKey) {
+    std::lock_guard<std::mutex> lock(readersMutex_);
+    ++streamReaders_[cacheKey];
+}
+
+int DownloadManager::removeStreamReader(const std::string& cacheKey) {
+    std::lock_guard<std::mutex> lock(readersMutex_);
+    auto it = streamReaders_.find(cacheKey);
+    if (it == streamReaders_.end()) return 0;
+    if (--it->second > 0) return it->second;
+    streamReaders_.erase(it);
+    return 0;
+}
+
+int DownloadManager::streamReaders(const std::string& cacheKey) const {
+    std::lock_guard<std::mutex> lock(readersMutex_);
+    auto it = streamReaders_.find(cacheKey);
+    return it == streamReaders_.end() ? 0 : it->second;
+}
+
 void DownloadManager::cancelAll() {
     std::vector<QueueEntry> drained;
     std::unordered_map<std::string, std::string> urlsToCancel;

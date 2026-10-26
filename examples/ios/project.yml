@@ -5,6 +5,21 @@ options:
     iOS: "16.0"
   xcodeVersion: "16.0"
 
+# The transparent-video players, for the Alpha tab, and range-source, which the cache
+# registers with (`registerRangeDataSource`). The 1.0.0 players bring it only through a package
+# trait, which Xcode before 26.4 doesn't apply, so the app depends on it itself. From 1.0.1,
+# alpha-video's AlphaVideoSource product and alpha-video-gpu's AlphaVideoGPU product bring it.
+packages:
+  RangeSource:
+    url: https://github.com/MediaCacheDev/range-source.git
+    from: 1.0.0
+  AlphaVideo:
+    url: https://github.com/MediaCacheDev/alpha-video
+    from: 1.0.0
+  AlphaVideoGPU:
+    url: https://github.com/MediaCacheDev/alpha-video-gpu
+    from: 1.0.0
+
 # Binary distribution - consume the xcframeworks produced by
 # `make build-xcframework`. xcodegen adds their Headers/ to the
 # framework search path automatically via the frameworks:sources: list.
@@ -15,10 +30,19 @@ targets:
     sources:
       - path: Sources
     dependencies:
-      - framework: ../dist/CMediaCache.xcframework
+      - framework: ../../dist/CMediaCache.xcframework
         embed: false
-      - framework: ../dist/MediaCacheKit.xcframework
+      - framework: ../../dist/MediaCacheKit.xcframework
         embed: false
+      - package: RangeSource
+        product: RangeSource
+      - package: AlphaVideo
+        product: AlphaVideoVPX
+      - package: AlphaVideoGPU
+        product: AlphaVideoGPU
+    scheme:
+      testTargets:
+        - MediaCacheDemoUITests
     settings:
       base:
         SWIFT_VERSION: "5.9"
@@ -31,3 +55,19 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_EMIT_LOC_STRINGS: YES
         CLANG_CXX_LANGUAGE_STANDARD: c++17
+
+  # Drives the app from outside, as Detox and Maestro do for the hybrid apps: run against the
+  # test server (`make fixtures start-test-server`) with `make e2e-ios-alpha`.
+  MediaCacheDemoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: MediaCacheDemo
+    settings:
+      base:
+        SWIFT_VERSION: "5.9"
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.mediacache.demo.ios.uitests
+        TEST_TARGET_NAME: MediaCacheDemo

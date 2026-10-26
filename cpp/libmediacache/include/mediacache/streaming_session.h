@@ -91,6 +91,7 @@ public:
     StreamingSession(const std::string& cacheKey, const std::string& url,
                      RangeStore& store, DownloadManager& downloads,
                      EventEmitter& events, StreamingConfig config = {});
+    ~StreamingSession();
 
     /**
      * Stream through `buffer` instead of the cache - a network-only session,
@@ -135,7 +136,8 @@ public:
     void abort();
 
     /// Signal from the platform player that it has enough buffered data.
-    /// In progressive mode this cancels active downloads to save bandwidth.
+    /// In progressive mode this cancels active downloads to save bandwidth,
+    /// unless another session is still reading the file.
     /// In full mode this is a no-op so the background download continues.
     void playerIdle();
 
@@ -223,6 +225,13 @@ private:
     bool probed_ = false;
     bool aborted_ = false;
     std::atomic<bool> announced_{false};
+
+    /** Counted among the key's readers in the download manager: from its first window request until idle. */
+    bool reading_ = false;
+    /** Caller holds `mutex_`. */
+    void startReadingLocked();
+    /** Stops counting as a reader; true when no other session reads the key. Caller holds `mutex_`. */
+    bool stopReadingLocked();
 
     /** False for a cache-only behaviour. Caller holds `mutex_`. */
     bool networkAllowed() const;

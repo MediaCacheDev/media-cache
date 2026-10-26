@@ -154,6 +154,17 @@ public:
     void cancel(const std::string& cacheKey);
     void cancelAll();
 
+    /**
+     * Counts the streaming sessions reading `cacheKey`. `cancel` reaches every
+     * download for the key, whichever session asked for it, so a session that
+     * stops reading cancels only when it was the last reader: the others are
+     * still waiting for those bytes.
+     */
+    void addStreamReader(const std::string& cacheKey);
+    /** One reader of `cacheKey` stopped. Returns how many are left. */
+    int removeStreamReader(const std::string& cacheKey);
+    int streamReaders(const std::string& cacheKey) const;
+
     void setPriority(const std::string& cacheKey, DownloadPriority priority);
 
     PlatformHttp& http() { return *http_; }
@@ -298,6 +309,9 @@ private:
     std::unordered_map<std::string, DownloadPriority> priorityOverrides_;
     std::unordered_map<std::string, std::string> activeUrls_;
     int activeCount_ = 0;
+    // Its own lock, so counting a reader never waits behind the queue's.
+    mutable std::mutex readersMutex_;
+    std::unordered_map<std::string, int> streamReaders_;
 
     struct InFlightEntry {
         int subscribers = 1;

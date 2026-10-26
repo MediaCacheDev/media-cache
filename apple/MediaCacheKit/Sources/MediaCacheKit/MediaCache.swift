@@ -1715,6 +1715,8 @@ public final class MediaCache: @unchecked Sendable {
     private var destroyed = false
     /// `storage.src_unavailable` is logged once per cache. Under `lock`.
     private var warnedSrcUnavailable = false
+    /// What ``registerRangeDataSource(name:options:keyFor:)`` registered, by name. Under `lock`.
+    private var rangeSourceRegistrations: [String: MediaCacheRangeDataSource] = [:]
     /// The cache-level strategy as the core resolved it - an unknown configured
     /// type reads back as `.cacheFirst`. Only the type: its options stay in the
     /// core, which applies them whenever a request names this type bare.
@@ -2020,11 +2022,17 @@ public final class MediaCache: @unchecked Sendable {
         destroyed = true
         let pending = activeCancellables
         activeCancellables.removeAll()
+        let rangeSources = rangeSourceRegistrations
+        rangeSourceRegistrations.removeAll()
         lock.unlock()
 
         // Outside the lock: a cancellation callback can re-enter the cache.
         for (_, cancel) in pending {
             cancel()
+        }
+        for (name, source) in rangeSources {
+            MCRangeSourceBridge.unregisterDataSource(source, name: name)
+            source.release()
         }
 
         if let observer = storagePressureObserver {
@@ -3222,6 +3230,23 @@ public final class MediaCache: @unchecked Sendable {
     /// per-request bundle plus the streaming-only knobs that live on
     /// ``StreamingSessionOptions``. A session has no entry to inherit a
     /// strategy from, so an unset one resolves to the cache default here.
+    /// Puts `source` under `name`, or removes the name if nil, and returns the source it replaces.
+    /// Once destroyed, nothing is put and `source` itself comes back, for the caller to undo.
+    internal func swapRangeSourceRegistration(name: String, source: MediaCacheRangeDataSource?) -> MediaCacheRangeDataSource? {
+        lock.lock()
+        defer { lock.unlock() }
+        if destroyed { return source }
+        let previous = rangeSourceRegistrations[name]
+        rangeSourceRegistrations[name] = source
+        return previous
+    }
+
+    internal func rangeSourceRegistrationNames() -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return Array(rangeSourceRegistrations.keys)
+    }
+
     internal func makeMCStreamingOptions(_ options: StreamingSessionOptions) -> MCGetOptions {
         let mcOpts = makeMCGetOptions(options.request)
         if options.request.strategy == nil { mcOpts.strategy = self.strategy.type }

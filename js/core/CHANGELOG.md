@@ -12,6 +12,10 @@ Initial release: the JavaScript engine of [MediaCache](https://mediacache.dev).
 - Stream-while-caching for `<video>` through MSE or a Service Worker, with
   byte-range and seconds-based partial caching, prefetching, and HLS/DASH via
   hls.js, dash.js or Shaka.
+- Transparent video through the cache: `media-cache/range-source` turns a URL
+  into a range-source byte source for alpha-video-web and alpha-video-gpu-web,
+  and `registerRangeDataSource` registers the cache by name for their React
+  Native Web views.
 - Images, audio, API responses and any other file through the same cache:
   caching strategies, TTL and cache-header handling, eviction policies,
   pinning, tag invalidation, negative caching, signed-URL resolution, retry,

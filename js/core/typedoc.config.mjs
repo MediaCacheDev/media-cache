@@ -21,6 +21,7 @@ export default {
     "src/hls/index.ts",
     "src/dash/index.ts",
     "src/shaka/index.ts",
+    "src/range-source/index.ts",
     "src/web/index.ts",
     "src/react/index.ts",
     "src/node/index.ts",

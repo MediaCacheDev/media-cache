@@ -1876,6 +1876,14 @@ describe("MediaCache Video Playback", () => {
     assert.strictEqual(d?.settled, true, "prefetch download settled");
   }, VIDEO_TIMEOUT + 10000);
 
+  it("one reader stopping leaves another reader of the file its bytes", async () => {
+    const r = await tapAndWaitForResult("video-shared-reader-stop", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.strictEqual(d?.headArrived, true, `the head still arrived: ${JSON.stringify(d)}`);
+    assert.notStrictEqual(d?.laterArrived, false, "the later range still arrived");
+  }, VIDEO_TIMEOUT + 10000);
+
   it("V5.6 prefetch-then-play consumes the warmed head with 0 re-fetch", async () => {
     const r = await tapAndWaitForResult("video-prefetch-then-play", VIDEO_TIMEOUT);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
@@ -1978,4 +1986,49 @@ describe("MediaCache Video Playback", () => {
     assert.ok(d?.lowSegs >= 3, `rep-1 (seg_1_) segments cached: ${JSON.stringify(d)}`);
     assert.ok(d?.highSegs <= 1, `rep-0 (seg_0_) must not be sustained: ${JSON.stringify(d)}`);
   }, VIDEO_TIMEOUT + 10000);
+});
+
+// alpha-video and alpha-video-gpu on the Alpha tab, reading through the cache's
+// range-source data source. Playback keeps the app busy, so no Detox sync here.
+describe("Alpha tab", () => {
+  const ALPHA_TIMEOUT = 60000;
+
+  // The status names the load it's from, so a reload can't pass on the last one's.
+  async function waitForLoad(id: string, load: number): Promise<void> {
+    const start = Date.now();
+    let last = "";
+    while (Date.now() - start < ALPHA_TIMEOUT) {
+      try {
+        last = ((await element(by.id(id)).getAttributes()) as any).text ?? "";
+        if (last.startsWith(`Load ${load}:`) && last.includes("frames")) return;
+        if (last.startsWith("Error")) break;
+      } catch {
+        // Not on screen yet.
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error(`${id}: expected load ${load} to play, got "${last}"`);
+  }
+
+  async function bothLoad(load: number): Promise<void> {
+    await waitForLoad("alpha-webm-status", load);
+    await waitForLoad("alpha-ktx2-status", load);
+  }
+
+  beforeAll(async () => {
+    await device.launchApp({ newInstance: false });
+    await device.disableSynchronization();
+  });
+  afterAll(async () => {
+    await device.enableSynchronization();
+  });
+
+  it("both players play through the cache, then again after clear and reload", async () => {
+    await element(by.text("Alpha")).tap();
+    await bothLoad(1);
+    await element(by.id("alpha-clear-reload")).tap();
+    await bothLoad(2);
+    await element(by.id("alpha-reload")).tap();
+    await bothLoad(3);
+  }, 3 * ALPHA_TIMEOUT + 10000);
 });

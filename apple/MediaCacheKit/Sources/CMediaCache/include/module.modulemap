@@ -14,5 +14,6 @@ module CMediaCache {
     header "CMediaCache.h"
     header "MCNativeCache.h"
     header "MCPaths.h"
+    header "MCRangeSourceBridge.h"
     export *
 }

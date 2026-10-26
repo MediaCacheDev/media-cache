@@ -815,6 +815,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
         // is mutex-guarded; once unregisterCache returns, no new JSI
         // call can resolve this id.
         mediacache::rn::InstanceRegistry::unregisterCache(instanceId);
+        [kit unregisterRangeDataSources];
         // Dropping the last facade reference frees the native cache (SDK-owns:
         // MCKitCache → MediaCache → MCNativeCache deletes the C++ handle).
         [_instances removeObjectForKey:@(instanceId)];
@@ -1511,6 +1512,35 @@ RCT_EXPORT_METHOD(readBytes:(double)instanceId
 }
 
 // ── Byte-range read + composite members (base64 bridge fallback) ─────
+// --- range-source data source (alpha-video, alpha-video-gpu) ---
+
+RCT_EXPORT_METHOD(registerRangeDataSource:(double)instanceId
+                  name:(NSString *)name
+                  downloadMode:(NSString *)downloadMode
+                  optionsJson:(NSString *)optionsJson
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        MCKitCache *kit = self->_instances[@((int)instanceId)];
+        if (!kit) {
+            reject(@"RANGE_DATA_SOURCE_ERROR", @"Invalid instance", nil);
+            return;
+        }
+        BOOL registered = [kit registerRangeDataSourceWithName:name downloadMode:downloadMode optionsJSON:optionsJson];
+        resolve(@(registered));
+    });
+}
+
+RCT_EXPORT_METHOD(unregisterRangeDataSource:(double)instanceId
+                  name:(NSString *)name
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        [self->_instances[@((int)instanceId)] unregisterRangeDataSourceWithName:name];
+        resolve(nil);
+    });
+}
+
 // These back the old-arch path of `cache.readRange` / `cache.composite(...)`.
 // The new-arch zero-copy fast path is the JSI host fns installed by
 // JSIReadBytesInstaller / the composite installers; JS prefers those and only

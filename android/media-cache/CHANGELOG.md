@@ -13,6 +13,8 @@ published as `dev.mediacache:media-cache`.
 - A Kotlin API over the C++ core, for Android API 24 and later.
 - Stream-while-caching through ExoPlayer (Media3), partial and byte-range
   caching, prefetching and HLS/DASH.
+- Transparent video through the cache: `registerRangeDataSource()` makes the
+  cache a range-source data source for alpha-video and alpha-video-gpu.
 - Images, API responses and any other file through the same cache, with
   offline support, caching strategies, TTL, eviction, pinning, tag
   invalidation, negative caching, events and metrics.

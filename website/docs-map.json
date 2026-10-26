@@ -85,6 +85,7 @@
         { "h2": "Composite Entries & Byte-Range Caching", "slug": "composite-entries-byte-ranges" },
         { "h2": "HLS & DASH Streaming", "slug": "hls-dash-streaming" },
         { "h2": "Third-Party Video Players", "slug": "third-party-video-players" },
+        { "h2": "Transparent Video: alpha-video and alpha-video-gpu", "slug": "transparent-video", "title": "Transparent Video", "gate": { "platforms": ["web", "react-native", "ios", "android"] } },
         { "h2": "Video Prefetch Strategies", "slug": "video-prefetch-strategies" },
         { "h2": "Inline Video Player (Capacitor / Ionic)", "slug": "inline-video-player", "title": "Inline Video Player", "gate": { "platforms": ["ionic"] } },
         { "h2": "Chunk-Level Video Eviction", "slug": "chunk-level-video-eviction" },

@@ -13,6 +13,8 @@ Initial release: the Apple SDK of [MediaCache](https://mediacache.dev).
   prebuilt xcframeworks through Swift Package Manager and CocoaPods.
 - Stream-while-caching through AVPlayer, partial and byte-range caching,
   prefetching and HLS.
+- Transparent video through the cache: `registerRangeDataSource()` makes the
+  cache a range-source data source for alpha-video and alpha-video-gpu.
 - Images, API responses and any other file through the same cache, with
   offline support, caching strategies, TTL, eviction, pinning, tag
   invalidation, negative caching, events and metrics.

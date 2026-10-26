@@ -6,6 +6,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import java.io.InterruptedIOException
 import kotlin.math.max
 import kotlin.math.min
 
@@ -192,6 +193,8 @@ class MediaCacheDataSource(
     /** Set by ProgressiveBufferController to pause window extension. */
     @Volatile var downloadsPaused = false
 
+    @Volatile private var cancelled = false
+
     val readOffset: Long get() = currentOffset
     val activeSessionPtr: Long get() = sessionPtr
     val activeCacheKey: String get() = currentCacheKey
@@ -238,6 +241,7 @@ class MediaCacheDataSource(
         currentCacheKey = explicitCacheKey?.takeIf { it.isNotEmpty() } ?: currentUrl
         currentOffset = dataSpec.position
         readCount = 0
+        cancelled = false
 
         val strategyInt = when (downloadMode) {
             VideoDownloadMode.FULL -> 1
@@ -326,7 +330,17 @@ class MediaCacheDataSource(
         return remainingBytes
     }
 
+    /**
+     * Makes the open read fail with an [InterruptedIOException], from any thread. A read
+     * already waiting for bytes fails once that wait ends: when they arrive, or after the
+     * native wait's ten seconds.
+     */
+    fun cancel() {
+        cancelled = true
+    }
+
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (cancelled) throw InterruptedIOException("Read cancelled")
         if (remainingBytes == 0L) return C.RESULT_END_OF_INPUT
         if (!opened) return C.RESULT_END_OF_INPUT
 
@@ -353,6 +367,7 @@ class MediaCacheDataSource(
                     nativeCachePtr, sessionPtr, currentOffset, buffer, offset, toRead
                 )
                 if (result > 0 || !opened) break
+                if (cancelled) throw InterruptedIOException("Read cancelled")
                 // One of these is a hiccup; a run of them is a visible stall,
                 // which is why the reason distinguishes "waiting for bytes"
                 // from "we stopped asking for them".
@@ -387,6 +402,7 @@ class MediaCacheDataSource(
             bytesRead = result
         }
 
+        if (bytesRead <= 0 && cancelled) throw InterruptedIOException("Read cancelled")
         if (bytesRead <= 0) {
             // Ending with bytes still owed is a truncated stream, not an end -
             // the player will simply stop, so the distinction is the whole
