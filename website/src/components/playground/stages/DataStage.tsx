@@ -65,7 +65,7 @@ export function DataStage({
 
   const { entry, loading, error, refresh } = useCachedMedia(JSON_URL, {
     strategy: request.strategy,
-    ...(request.ttlSeconds !== null ? { ttl: request.ttlSeconds * 1000 } : {}),
+    ...(request.ttlSeconds !== null ? { ttl: request.ttlSeconds } : {}),
   });
 
   // Read the body whenever a new entry lands. Under stale-while-revalidate

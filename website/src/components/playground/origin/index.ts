@@ -66,9 +66,9 @@ export interface OriginKnobs {
   throttleKbps: number;
   /** Fail this many upcoming requests, then recover. Drives the retry demo. */
   failNext: number;
-  /** Sent as Cache-Control on synthetic responses - the entry's TTL. */
+  /** Sent as Cache-Control on image and synthetic responses - the entry's TTL. */
   cacheControl: string;
-  /** Whether JSON responses carry an ETag, which is what enables 304s. */
+  /** Whether JSON and image responses carry an ETag, which is what enables 304s. */
   etag: boolean;
   /**
    * The status `BROKEN_URL` answers with. 200 means the asset has recovered,
@@ -192,9 +192,17 @@ export function createPlaygroundOrigin(): PlaygroundOrigin {
       response = serveBlob(videoBlob, range, "video/mp4");
     } else if (parsed.pathname.startsWith(IMAGE_PREFIX)) {
       const index = Number(parsed.pathname.slice(IMAGE_PREFIX.length)) || 0;
-      response = serveBlob(await demoImage(index), range, "image/jpeg", {
+      // Each image is drawn once and memoised, so its bytes never change and
+      // the index alone is a valid validator.
+      const etag = knobs.etag ? `"img-${index}"` : null;
+      const validators: Record<string, string> = {
         "Cache-Control": knobs.cacheControl,
-      });
+        ...(etag ? { ETag: etag } : {}),
+      };
+      response =
+        etag && headers.get("if-none-match") === etag
+          ? new Response(null, { status: 304, headers: validators })
+          : serveBlob(await demoImage(index), range, "image/jpeg", validators);
     } else if (parsed.pathname === BROKEN_PATH) {
       response = serveBroken(knobs.brokenStatus);
     } else {

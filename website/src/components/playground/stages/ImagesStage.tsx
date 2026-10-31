@@ -32,7 +32,7 @@ export function ImagesStage({ request, pass, onReload }: Props) {
 
   const cacheOptions = {
     strategy: request.strategy,
-    ...(request.ttlSeconds !== null ? { ttl: request.ttlSeconds * 1000 } : {}),
+    ...(request.ttlSeconds !== null ? { ttl: request.ttlSeconds } : {}),
   };
 
   return (
@@ -64,6 +64,15 @@ export function ImagesStage({ request, pass, onReload }: Props) {
         The first pass fetches six images. Reload and the tiles come back
         instantly with an empty log - then switch the strategy to{" "}
         <code>network-only</code> and reload again to see the difference.
+        {request.strategy === "stale-while-revalidate" && (
+          <>
+            {" "}
+            Under <code>stale-while-revalidate</code>, a reload after the
+            Cache-Control <code>max-age</code> has passed still shows the
+            tiles instantly, and checks each one with the origin behind
+            them: six 304s while the ETag is on.
+          </>
+        )}
       </p>
     </div>
   );

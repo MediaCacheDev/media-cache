@@ -255,6 +255,7 @@ export default function Workbench({
       setStage: onStage,
       setRequest: (next) => setRequest((prev) => ({ ...prev, ...next })),
       setKnobs: origin.setKnobs,
+      knobs: origin.getKnobs,
       setDraft: updateDraft,
       applyConfig,
       clearData,

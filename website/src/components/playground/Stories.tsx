@@ -219,30 +219,38 @@ const STORIES: Story[] = [
     async run(actions, say) {
       actions.setStage("data");
       actions.setRequest({ strategy: "stale-while-revalidate" });
-      // A short freshness window is the whole setup. Left at the default hour,
-      // the entry never goes stale, so there is correctly nothing to
+      // A short freshness window is the whole setup. Left at the default
+      // minute, the entry would not go stale within the story, so there is correctly nothing to
       // revalidate and the story would prove the opposite of its point.
+      // It goes back afterwards: left at two seconds, every reload on every
+      // other stage revalidates, and a gallery that keeps hitting the origin
+      // looks broken.
+      const { cacheControl } = actions.knobs();
       actions.setKnobs({
         offline: false,
         throttleKbps: 0,
         cacheControl: CACHED_BRIEFLY,
       });
-      await settle();
+      try {
+        await settle();
 
-      say("Fetching once, to put a copy in the cache…");
-      actions.fetchJson();
-      await wait(1400);
+        say("Fetching once, to put a copy in the cache…");
+        actions.fetchJson();
+        await wait(1400);
 
-      say("Changing the payload at the origin. The URL does not change.");
-      actions.bumpJsonVersion();
-      actions.clearLog();
+        say("Changing the payload at the origin. The URL does not change.");
+        actions.bumpJsonVersion();
+        actions.clearLog();
 
-      say("Waiting for the two-second freshness window to lapse…");
-      await wait(2400);
+        say("Waiting for the two-second freshness window to lapse…");
+        await wait(2400);
 
-      say("Fetching again - watch the version number.");
-      actions.fetchJson();
-      await wait(2500);
+        say("Fetching again - watch the version number.");
+        actions.fetchJson();
+        await wait(2500);
+      } finally {
+        actions.setKnobs({ cacheControl });
+      }
     },
   },
   {

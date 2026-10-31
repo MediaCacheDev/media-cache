@@ -57,6 +57,7 @@ export interface PlaygroundActions {
   setStage(stage: StageId): void;
   setRequest(next: Partial<RequestConfig>): void;
   setKnobs(next: Partial<OriginKnobs>): void;
+  knobs(): OriginKnobs;
   setDraft(next: Partial<BuildConfig>): void;
   applyConfig(): void;
   clearData(): Promise<void>;
