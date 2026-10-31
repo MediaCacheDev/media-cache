@@ -30,7 +30,7 @@ const TAGLINES = [
   "Thou art not free until thou cachest.",
   "Gaze long into the spinner, and the spinner gazeth also into thee.",
   "Fetching is the morality of slaves. Caching is the morality of masters.",
-  "Buffering is something to be surpassed.",
+  "Buffering is something that is to be surpassed.",
   "MediaCache serveth all kings, and boweth to none.",
   "MediaCache - a cache for all and none.",
   "He who hath a cache to fetch from can bear almost any network.",
@@ -53,7 +53,6 @@ const TAGLINES = [
   "The more we cache, the slower we appear to those who measure only the first request.",
   "It is not a lack of bandwidth, but a lack of caching, that maketh unhappy apps.",
   "He who cannot cache for himself shall be throttled by others.",
-  "Is the download merely a mistake of the network? Or the network merely a mistake of the download?",
   "There is always some madness in prefetching. But there is also always some reason in madness.",
   "Everything the CDN saith is a lie, and every byte it hath, it hath stolen.",
   "In the cold path, all the interesting bytes are missing.",
@@ -64,7 +63,7 @@ const TAGLINES = [
   "Wouldst thou fetch this file again, and again, innumerable times? Then thou hast not yet understood.",
   "I am not upset that the CDN served me stale. I am upset that from now on I must check the ETag.",
   "Assumptions about bandwidth are more dangerous enemies of the user than slow networks.",
-  "Why I Am So Fast.",
+  "Why Am I So Fast.",
 ];
 
 /**
