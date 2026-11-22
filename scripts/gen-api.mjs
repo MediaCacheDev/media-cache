@@ -197,7 +197,7 @@ const RUNNERS = {
       fs.mkdirSync(xml, { recursive: true });
       // Run from the Doxyfile's own directory: its INPUT and XML_OUTPUT are
       // relative, so it behaves identically wherever the caller started.
-      run("doxygen", ["Doxyfile"], path.join(ROOT, "native", "libmediacache"));
+      run("doxygen", ["Doxyfile"], path.join(ROOT, "cpp", "libmediacache"));
       run("npx", [
         "moxygen",
         // One file per class. Moxygen's default single document is a 600 KB,
