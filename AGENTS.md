@@ -5,7 +5,7 @@ media-cache is one caching library with two engines and a set of platform bindin
 - **JS/TS core**: `js/core`, published to npm as `media-cache`. The web engine, with framework bindings (`/react`, `/vue`, `/angular`, `/svelte`, `/solid`, `/preact`) and platform entry points (`/web`, `/node`, `/react-native`, `/sw`, …).
 - **C++17 core**: `cpp/libmediacache`. The native engine, with a C API (`mediacache.h`, `mediacache_ext.h`) for FFI hosts.
 - **Native SDKs over the C++ core**: `apple/MediaCacheKit` (Swift, with `CMediaCache`) and `android/media-cache` (Kotlin, JNI).
-- **Wrappers over those**: `js/react-native`, `js/capacitor`, `dart/media_cache`, `dart/media_cache_video_player*`, and `rust/` (`mediacache` over `mediacache-sys`).
+- **Wrappers over those**: `js/react-native`, `js/capacitor`, `dart/media_cache`, and `dart/media_cache_video_player*`.
 
 ## General rules:
 
@@ -18,12 +18,12 @@ Behaviour belongs in the JS core or the C++ core. A wrapper translates types, cr
 
 ### 2. Pluggable features are C++; platform features come from the host
 
-- **Pluggable behaviour** on the native side is written in C++ and registered by name with `mediacache::register*Factory`. That covers storage adapters, index adapters, eviction policies, cache plugins and strategies. Every host selects it by name (`storageAdapterType`, `indexAdapterType`, …), so one implementation serves Swift, Kotlin, RN, Flutter and Rust. Don't add behaviour extension points in a host language. (The JS core's own adapters and policies are TypeScript, because it is the other engine.)
-- **Platform services** are supplied by the host to the core through interfaces: the HTTP client (`PlatformHttp`: NSURLSession, OkHttp, libcurl, a Rust `HttpTransport`), the URL signer, the free-space probe, the log sink and connectivity. The core never calls platform APIs directly.
+- **Pluggable behaviour** on the native side is written in C++ and registered by name with `mediacache::register*Factory`. That covers storage adapters, index adapters, eviction policies, cache plugins and strategies. Every host selects it by name (`storageAdapterType`, `indexAdapterType`, …), so one implementation serves Swift, Kotlin, RN and Flutter. Don't add behaviour extension points in a host language. (The JS core's own adapters and policies are TypeScript, because it is the other engine.)
+- **Platform services** are supplied by the host to the core through interfaces: the HTTP client (`PlatformHttp`: NSURLSession, OkHttp, libcurl), the URL signer, the free-space probe, the log sink and connectivity. The core never calls platform APIs directly.
 
 ### 3. Feature parity
 
-Every feature exists in both cores and is exposed to every consumer: JS frameworks, React Native, Capacitor, Swift, Kotlin, Flutter, the C API and Rust. Names and semantics match across languages, allowing for each language's idiom.
+Every feature exists in both cores and is exposed to every consumer: JS frameworks, React Native, Capacitor, Swift, Kotlin, Flutter and the C API. Names and semantics match across languages, allowing for each language's idiom.
 
 - `conformance/*.json` holds shared test vectors that both cores run. A case one core fails is a behaviour difference to fix, never a test to skip.
 - A deliberate difference (for example, Flutter has no web support, and MSE exists only in browsers) needs a reason, documented in the README where users will see it.
@@ -49,7 +49,7 @@ A feature isn't done while a tester app lacks an e2e test for it. Update `TEST_M
 #### How to document a feature
 
 1. **A general description first**: what the feature does, its options and defaults, and how the cache-level and item-level settings interact. Write it once, without platform specifics.
-2. **Then an example for each platform, in tabs.** Wrap a run of H3s in `<!-- docs:tabs -->` … `<!-- docs:/tabs -->`, one H3 per platform. The suffix in parentheses picks the tab (`### Prefetching (React Native)`) and must be a key in `tabValueMap` in `website/docs-map.json`: `Vanilla JS / TypeScript`, `React`, `Vue`, `React Native`, `Flutter`, `Ionic / Capacitor`, `iOS / Swift`, `Android / Kotlin`, `C++`, `Rust`, …. Use `<!-- docs:tabs fences -->` for a run of bare code blocks.
+2. **Then an example for each platform, in tabs.** Wrap a run of H3s in `<!-- docs:tabs -->` … `<!-- docs:/tabs -->`, one H3 per platform. The suffix in parentheses picks the tab (`### Prefetching (React Native)`) and must be a key in `tabValueMap` in `website/docs-map.json`: `Vanilla JS / TypeScript`, `React`, `Vue`, `React Native`, `Flutter`, `Ionic / Capacitor`, `iOS / Swift`, `Android / Kotlin`, `C++`, …. Use `<!-- docs:tabs fences -->` for a run of bare code blocks.
 3. **Content that applies to only some platforms** (the JS core only, the C++ core only, the web only) goes inside `<!-- docs:platforms js -->` … `<!-- docs:/platforms -->`, listing one or more platform IDs (`js`, `web`, `cpp`, `ios`, `android`, `react-native`, `flutter`, `ionic`). The site shows it only when the platform picker matches. A whole page for one platform gets a `gate` in `docs-map.json` instead.
 4. **Versions work the same way, but outside the README.** The README always documents the latest release and carries no version tags. When a release changes documented behaviour, add an overlay to `website/version-overlays/` (see its README), and the site shows the old text to readers who select an older version. Plain doc improvements need no overlay.
 
@@ -143,7 +143,7 @@ The header of the `Makefile` lists every target. Use them rather than raw `gradl
 
 | Need | Target |
 | :-- | :-- |
-| Unit tests | `make test-unit`, or `test-js`, `test-cpp`, `test-kotlin`, `test-dart`, `test-rust` |
+| Unit tests | `make test-unit`, or `test-js`, `test-cpp`, `test-kotlin`, `test-dart` |
 | Browser e2e | `make test-js-e2e`, `make e2e-web` |
 | Device e2e | `make e2e-android`, `make e2e-ios`, or per app: `e2e-rn-ios`, `e2e-flutter-android`, … |
 | Everything | `make test-all` |
@@ -166,8 +166,6 @@ The workflows in `.github/workflows` run the same `make` targets in CI. Every on
 | `e2e-ios.yml` | simulator e2e | `suite`: `native`, `rn`, `flutter`, `ionic`, `all`; `simulator`; `runner` |
 
 - `e2e-ios.yml` runs on a self-hosted Mac (label `mc-mac`) by default. `runner: github` uses GitHub's macOS runners, which bill at 10× while the repo is private, so dispatch one suite rather than `all`. Manual dispatch is also what keeps the self-hosted runner safe: a workflow triggered by pull requests would run anyone's code on that machine.
-- Rust has no workflow; run `make test-rust` locally.
-
 ## Generated and synced files: edit the source, then regenerate
 
 | Edit this | Then run | Never hand-edit |
@@ -178,7 +176,6 @@ The workflows in `.github/workflows` run the same `make` targets in CI. Every on
 | RN shared sources | `make gen-rn-shared` | the copies |
 | the TurboModule spec | `make gen-rn-oldarch-spec` | the old-arch base class |
 | `js/core` package exports | `make gen-subpath-stubs` | the subpath shims |
-| `mediacache.h` | `make gen-rust-bindings` | `rust/mediacache-sys/src/bindings.rs` |
 | `README.md` | `cd website && npm run sync` | `website/docs` generated pages |
 
 Each generator has a `check-*` twin, which the `guards.yml` workflow runs. Run the relevant checks before you finish, plus `pnpm lint` and `pnpm typecheck` for JS changes.

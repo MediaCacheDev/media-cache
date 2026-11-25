@@ -178,7 +178,6 @@
     "desktop": "desktop",
     "c api": "desktop",
     "c": "desktop",
-    "rust": "desktop",
     "electron": "electron"
   }
 }

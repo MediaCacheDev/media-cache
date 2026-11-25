@@ -112,6 +112,5 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
 | **Flutter** (Android / iOS) | `media_cache` + `media_cache_video_player` | - | C++ via MethodChannel (delegates to `media-cache-android` / `MediaCacheKit`) |
 | **Flutter** (macOS / Linux / Windows) | `media_cache` | - | C++ via `dart:ffi` → `libmediacache` |
 | **Desktop** | `libmediacache` (C++17) | Custom | Custom `PlatformHttp` |
-| **Rust** | `mediacache` (over `mediacache-sys`) | Custom | Custom `HttpTransport`, or libcurl (`curl` feature) |
 
 > **Flutter Web is not supported.** If you need media caching in a web build, target the `media-cache` npm package directly from your web entry point.

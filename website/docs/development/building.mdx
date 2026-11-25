@@ -21,26 +21,6 @@ make build-desktop-example    # the reference C++ consumer + cURL backend
 make verify-cpp-consumer      # install + build an out-of-tree consumer
 ```
 
-### Rust
-
-```bash
-cd rust
-cargo test --workspace        # builds the core with CMake, then the crates' tests
-cargo test -p mediacache --features curl   # with the bundled libcurl transport
-
-# Or, from the repo root (both into rust/target):
-make build-rust               # the workspace, tests and examples included
-make test-rust                # both test runs above
-make gen-rust-bindings        # after changing mediacache.h or mediacache_ext.h
-make check-rust-bindings      # fails while the committed bindings are stale
-```
-
-The bindgen output in `mediacache-sys/src/bindings.rs` is committed, so
-building needs no libclang; only the two binding targets do. The CMake build
-fetches nlohmann/json: set `FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON` to a local
-checkout to build offline, or `MEDIACACHE_LIB_DIR` to link a prebuilt
-`libmediacache.a` and skip CMake altogether.
-
 </TabItem>
 <TabItem value="ios" label="Swift Package">
 
