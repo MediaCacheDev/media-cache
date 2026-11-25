@@ -221,6 +221,7 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
 | **Flutter** (Android / iOS) | `media_cache` + `media_cache_video_player` | - | C++ via MethodChannel (delegates to `media-cache-android` / `MediaCacheKit`) |
 | **Flutter** (macOS / Linux / Windows) | `media_cache` | - | C++ via `dart:ffi` → `libmediacache` |
 | **Desktop** | `libmediacache` (C++17) | Custom | Custom `PlatformHttp` |
+| **Rust** | `mediacache` (over `mediacache-sys`) | Custom | Custom `HttpTransport`, or libcurl (`curl` feature) |
 
 > **Flutter Web is not supported.** If you need media caching in a web build, target the `media-cache` npm package directly from your web entry point.
 
@@ -2007,6 +2008,155 @@ auto stats = cache.stats();
 std::cout << "Entries: " << stats.entryCount
           << " Usage: " << stats.usagePercent << "%" << std::endl;
 ```
+
+### Rust
+
+Two crates in `rust/`: `mediacache-sys`, the raw bindings to the [C
+API](#c-api-reference), and `mediacache`, the safe layer over them. Like the
+C++ core, they're consumed from the tagged repo:
+
+```toml
+[dependencies]
+mediacache = { git = "https://github.com/MediaCacheDev/media-cache", tag = "v1.0.0", features = ["curl"] }
+```
+
+`mediacache-sys` builds `cpp/libmediacache` with CMake (3.20 or newer and
+a C++17 compiler) and links it statically. Set `MEDIACACHE_LIB_DIR` to link a
+`libmediacache.a` you built yourself instead. The `curl` feature adds the
+bundled libcurl transport, `Transport::curl()`. Without it, bring your own
+`HttpTransport`.
+
+```rust
+use mediacache::{Cache, Config, GetOptions, Invalidation, Transport};
+
+let transport = Transport::curl()?;
+let cache = Cache::new(
+    Config::new("/tmp/mediacache")
+        .name("thumbs")
+        .max_size_bytes(100 * 1024 * 1024)
+        .http(&transport),
+)?;
+
+// `path` is the stored file; play it, open it, or hand it to your renderer.
+let result = cache.get("https://cdn.example.com/image.jpg")?;
+println!("{:?} from cache: {}", result.path, result.from_cache);
+
+// Bytes you already have, under a key of your own.
+let key = cache.put(None, b"{\"theme\":\"dark\"}", &GetOptions::new().cache_key("settings").tag("prefs"))?;
+cache.invalidate_by_tag("prefs", Invalidation::Soft)?;
+assert!(cache.has(&key));
+```
+
+`Cache` is `Send + Sync`: share it behind an `Arc`. Anything the safe crate
+doesn't wrap yet, such as streaming sessions and composite entries, is one
+`unsafe` call away through `cache.as_raw()` and `mediacache::sys`.
+
+#### Custom behaviour from Rust
+
+Storage and index adapters, eviction policies, plugins and strategies are
+written in C++ ([adapters](#writing-a-custom-c-adapter),
+[policies](#custom-c-eviction-policies-ios--android),
+[plugins](#native-c-plugins), [strategies](#custom-c-strategies)), and Rust
+selects them by name. The built-in ones are already registered; your own
+are compiled into the same binary and registered under names of your choosing.
+`rust/examples/cpp-providers` is a working crate that does this.
+
+```cpp
+// native/providers.cpp
+#include <mediacache/cache_plugin.h>
+
+class RefuseHost final : public mediacache::CachePlugin { /* ... */ };
+
+extern "C" void my_app_register_providers() {
+    mediacache::registerCachePluginFactory(
+        "refuse-host",
+        [](const mediacache::ScalarConfig& config) -> std::shared_ptr<mediacache::CachePlugin> {
+            return std::make_shared<RefuseHost>(mediacache::configString(config, "host", ""));
+        });
+}
+```
+
+```rust
+// build.rs - with `cc` in [build-dependencies]
+fn main() {
+    cc::Build::new()
+        .cpp(true)
+        .std("c++17")
+        .include(std::env::var("DEP_MEDIACACHE_INCLUDE").unwrap())
+        .file("native/providers.cpp")
+        .compile("providers");
+}
+```
+
+```rust
+use mediacache::{has_cache_plugin, Cache, Config};
+
+extern "C" {
+    fn my_app_register_providers();
+}
+
+unsafe { my_app_register_providers() };
+assert!(has_cache_plugin("refuse-host"));
+
+let cache = Cache::new(
+    Config::new("/tmp/mediacache")
+        .storage_adapter_type("sqlite", None)
+        .index_adapter_type("sqlite", None)
+        .eviction_policy_type("lru", None)
+        .plugin("refuse-host", Some(r#"{"host":"ads.example.com"}"#.into())),
+)?;
+```
+
+- **Headers.** `mediacache-sys` hands its include directory to the build
+  script of every crate that depends on it directly, as
+  `DEP_MEDIACACHE_INCLUDE`. So list `mediacache-sys` next to `mediacache` in
+  your `[dependencies]`.
+- **One core.** Registrations live in the copy of the core that registered
+  them. Your C++ links against the core `mediacache-sys` builds, which is what
+  happens when both end up in one binary. An SDK that compiles its own core,
+  as MediaCacheKit does, has a registry of its own.
+- **Register explicitly.** Call an exported function, as above, before the
+  first cache that names your types. A static constructor
+  (`__attribute__((constructor))`) also registers, but only if the linker
+  keeps its object file, and it drops one that nothing references from a
+  static library.
+- **Selecting.** `storage_adapter_type`, `index_adapter_type`,
+  `eviction_policy_type` and `plugin` take the registered name and an
+  optional JSON object of scalars, which the factory receives as its
+  `ScalarConfig`; `Cache::new` fails with `CONFIG_ERROR` when a name has
+  nothing registered under it. `strategy` takes a name, with
+  `strategy_config_json` for its config, and a get under an unknown one fails
+  with `UNKNOWN_STRATEGY`. `has_eviction_policy`, `has_cache_plugin` and
+  `has_cache_strategy` check first.
+- **Failures.** A plugin hook that throws fails the get with `PLUGIN_ERROR`;
+  see [When an adapter, policy or plugin throws](#when-an-adapter-policy-or-plugin-throws)
+  for the rest.
+
+#### Platform services in Rust
+
+What the cache needs from its surroundings is a different matter: it can be
+written in Rust.
+
+| Service | API |
+|---|---|
+| HTTP client | `HttpTransport`, wrapped once with `Transport::new` and shared by handle |
+| URL signing | `Config::sign_url` |
+| Free-space probe | `Config::device_free_bytes` |
+| Logs | `Config::log`, or `set_log_callback` for the whole process |
+
+- **Threads.** Each runs on the cache's threads, so it must be
+  `Send + Sync`, and must never call back into the cache that called it.
+- **Panics** stop at the boundary. A panicking signer or transport fails the
+  fetch with `EXTENSION_FAILED` and the panic message, and the process
+  carries on.
+- **Transports** get an owned `HttpRequest` and an `Exchange` they can move to
+  any thread. Dropping an exchange without finishing it completes it with an
+  error, so a request can't be left hanging. `HttpTransport::CANCELS` says
+  whether `cancel` is implemented.
+- **Transport logging.** `attach(&mut self, host: Host)` runs once, when the
+  transport is created. A transport is shared by handle across caches, so
+  `host.log(...)` goes to the process-wide sink (`set_log_callback`) with no
+  `cacheId`, not to any one cache's `Config::log`.
 
 ### Electron
 
@@ -14668,7 +14818,9 @@ written in C++ and registered under a type name, and C selects them by that
 name. The services a cache needs from its surroundings - the HTTP transport
 below, and the URL signer, free-space probe and connectivity handle above - can
 be written in any language that can export a C function: Rust, Zig, Go via cgo,
-Dart FFI, Python cffi. From Dart on
+Dart FFI, Python cffi. From Rust, the `mediacache` crate wraps the HTTP
+transport, the signer and the free-space probe, and selects the C++ kinds by
+name (see [Custom behaviour from Rust](#custom-behaviour-from-rust)). From Dart on
 desktop, `media_cache` wraps the HTTP transport as an abstract class (see
 [HTTP transport in Dart](#http-transport-in-dart)).
 
@@ -14872,6 +15024,26 @@ make build-desktop-example    # the reference C++ consumer + cURL backend
 make verify-cpp-consumer      # install + build an out-of-tree consumer
 ```
 
+### Rust
+
+```bash
+cd rust
+cargo test --workspace        # builds the core with CMake, then the crates' tests
+cargo test -p mediacache --features curl   # with the bundled libcurl transport
+
+# Or, from the repo root (both into rust/target):
+make build-rust               # the workspace, tests and examples included
+make test-rust                # both test runs above
+make gen-rust-bindings        # after changing mediacache.h or mediacache_ext.h
+make check-rust-bindings      # fails while the committed bindings are stale
+```
+
+The bindgen output in `mediacache-sys/src/bindings.rs` is committed, so
+building needs no libclang; only the two binding targets do. The CMake build
+fetches nlohmann/json: set `FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON` to a local
+checkout to build offline, or `MEDIACACHE_LIB_DIR` to link a prebuilt
+`libmediacache.a` and skip CMake altogether.
+
 ### iOS (Swift Package)
 
 ```bash
@@ -15056,7 +15228,8 @@ manage it manually. Android emulators reach it via `10.0.2.2:4567`.
   log lands in `.build-logs/<step>.log` (on failure the tail is dumped
   inline). Test runners keep their live output.
 - `make reset-rn-metro` clears the RN tester app's Metro, watchman and
-  file-map caches; `make clean` wipes every build cache of this repo (C++, Pods, Gradle, Flutter and Dart, Metro, DerivedData, local
+  file-map caches; `make clean` wipes every build cache of this repo (C++, Rust's
+  `rust/target`, Pods, Gradle, Flutter and Dart, Metro, DerivedData, local
   CocoaPods repo, and our own
   `dev.mediacache` artifacts in `~/.m2` so `build-aar` really does rebuild).
 - Both stay inside this repo's own state. `examples/rn/metro.config.js` points
@@ -15559,7 +15732,7 @@ The `build-xcframework` target also unconditionally invalidates CocoaPods' auto-
 ## Repository Structure
 
 One directory per language runtime. `cpp/libmediacache` is the canonical
-C++ core, and the Apple, Android, Dart, React Native, and Capacitor SDKs
+C++ core, and the Apple, Android, Dart, Rust, React Native, and Capacitor SDKs
 are bindings over it; `js/core` is the separate TypeScript engine that backs the
 web.
 
@@ -15613,6 +15786,11 @@ media-cache/
 │   ├── media_cache_video_player/            Cache-backed player (federated)
 │   ├── media_cache_video_player_android/    ExoPlayer implementation
 │   └── media_cache_video_player_avfoundation/  AVPlayer implementation
+│
+├── rust/                       Cargo workspace over the C API
+│   ├── mediacache-sys/           Raw bindings; builds and links libmediacache
+│   ├── mediacache/               Safe API over the C API
+│   └── examples/cpp-providers/   C++ plugins registered from Rust
 │
 ├── examples/                   Demo apps, also the end-to-end test beds
 │   ├── ios/                      SwiftUI demo app

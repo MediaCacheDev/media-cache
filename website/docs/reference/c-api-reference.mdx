@@ -217,7 +217,9 @@ written in C++ and registered under a type name, and C selects them by that
 name. The services a cache needs from its surroundings - the HTTP transport
 below, and the URL signer, free-space probe and connectivity handle above - can
 be written in any language that can export a C function: Rust, Zig, Go via cgo,
-Dart FFI, Python cffi. From Dart on
+Dart FFI, Python cffi. From Rust, the `mediacache` crate wraps the HTTP
+transport, the signer and the free-space probe, and selects the C++ kinds by
+name (see [Custom behaviour from Rust](/getting-started/quick-start#custom-behaviour-from-rust)). From Dart on
 desktop, `media_cache` wraps the HTTP transport as an abstract class (see
 [HTTP transport in Dart](/getting-started/quick-start#http-transport-in-dart)).
 

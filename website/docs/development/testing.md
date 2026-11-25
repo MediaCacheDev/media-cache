@@ -60,7 +60,8 @@ manage it manually. Android emulators reach it via `10.0.2.2:4567`.
   log lands in `.build-logs/<step>.log` (on failure the tail is dumped
   inline). Test runners keep their live output.
 - `make reset-rn-metro` clears the RN tester app's Metro, watchman and
-  file-map caches; `make clean` wipes every build cache of this repo (C++, Pods, Gradle, Flutter and Dart, Metro, DerivedData, local
+  file-map caches; `make clean` wipes every build cache of this repo (C++, Rust's
+  `rust/target`, Pods, Gradle, Flutter and Dart, Metro, DerivedData, local
   CocoaPods repo, and our own
   `dev.mediacache` artifacts in `~/.m2` so `build-aar` really does rebuild).
 - Both stay inside this repo's own state. `examples/rn/metro.config.js` points
