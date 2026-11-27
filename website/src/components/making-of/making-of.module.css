@@ -1,0 +1,190 @@
+/* Making of MediaCache - in the theme's language: square corners, hairlines
+   rather than elevation, one gold accent, the diamond motif. */
+
+.root {
+  --mo-gap: clamp(var(--otoe-space-3), 2.4vw, var(--otoe-space-5));
+}
+
+.lede {
+  max-width: 44rem;
+  color: var(--otoe-ink-2);
+}
+
+/* `.otoe-eyebrow`, in the sans the site's badges use: at 11px Cormorant's
+   capitals are too fine to read letterspaced on a small screen. */
+.eyebrow {
+  margin: 0 0 var(--otoe-space-2);
+  font-family: var(--otoe-font-sans);
+  font-size: var(--otoe-size-eyebrow);
+  letter-spacing: var(--otoe-tracking-eyebrow);
+  text-transform: uppercase;
+  color: var(--otoe-gold);
+}
+
+/* ── Introduction ───────────────────────────────────────────────────────── */
+
+.intro {
+  max-width: 48rem;
+  margin: var(--otoe-space-5) 0 var(--otoe-space-5);
+  scroll-margin-top: calc(var(--ifm-navbar-height) + var(--otoe-space-4));
+}
+
+/* ── Sessions ───────────────────────────────────────────────────────────── */
+
+.session {
+  padding: var(--otoe-space-5) 0;
+  scroll-margin-top: calc(var(--ifm-navbar-height) + var(--otoe-space-3));
+}
+
+.session + .session {
+  border-top: var(--otoe-hairline) solid var(--otoe-line);
+}
+
+.title {
+  margin: 0 0 var(--otoe-space-3);
+}
+
+.pending {
+  font-style: italic;
+  font-weight: 500;
+  color: var(--otoe-ink-3);
+}
+
+.summary {
+  max-width: 44rem;
+  margin-bottom: 0;
+}
+
+/* Preview first: above the code-along on a phone, beside it from a tablet up,
+   and narrower, since it is the short one. */
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mo-gap);
+  margin-top: var(--otoe-space-4);
+}
+
+@media (min-width: 700px) {
+  .pair {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+  }
+}
+
+/* ── Tiles ──────────────────────────────────────────────────────────────── */
+
+.tile {
+  margin: 0;
+}
+
+.frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--otoe-bg-sunk);
+  box-shadow: var(--otoe-shadow-inset);
+  border: var(--otoe-hairline) solid var(--otoe-line);
+}
+
+/* A player is something you operate, so it takes the control edge. */
+.frame[data-published="true"] {
+  border-color: var(--mc-control-edge);
+  box-shadow: none;
+}
+
+.frame iframe,
+.frame video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #000;
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--otoe-space-3);
+  background: radial-gradient(ellipse at center, var(--otoe-tint-strong), transparent 70%);
+}
+
+/* A play triangle inside the theme's diamond. */
+.playMark {
+  position: relative;
+  width: clamp(30px, 9%, 44px);
+  aspect-ratio: 1;
+  border: var(--otoe-hairline) solid var(--otoe-line-strong);
+  transform: rotate(45deg);
+}
+
+.playMark::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border-style: solid;
+  border-width: 7px 0 7px 12px;
+  border-color: transparent transparent transparent var(--otoe-gold);
+  transform: translate(-35%, -50%) rotate(-45deg);
+}
+
+.soon {
+  font-family: var(--otoe-font-sans);
+  font-size: var(--otoe-size-eyebrow);
+  letter-spacing: var(--otoe-tracking-label);
+  text-transform: uppercase;
+  color: var(--otoe-gold);
+}
+
+.caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: var(--otoe-space-3);
+  row-gap: var(--otoe-space-1);
+  margin-top: var(--otoe-space-2);
+  font-size: var(--otoe-size-small);
+  line-height: 1.4;
+}
+
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--otoe-space-2);
+  color: var(--otoe-ink);
+}
+
+.length {
+  margin-left: auto;
+  font-family: var(--otoe-font-sans);
+  font-size: var(--otoe-size-caption);
+  color: var(--otoe-ink-3);
+}
+
+/* The step number in a small diamond, upright inside it. */
+.step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0 var(--otoe-space-1);
+  border: var(--otoe-hairline) solid var(--otoe-gold);
+  transform: rotate(45deg);
+}
+
+.step > span {
+  transform: rotate(-45deg);
+  font-family: var(--otoe-font-sans);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--otoe-gold);
+}

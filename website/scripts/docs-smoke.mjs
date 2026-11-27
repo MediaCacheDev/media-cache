@@ -483,6 +483,28 @@ ok("a streamed video reaches its end", reachedEnd, JSON.stringify(endState));
 
 ok("playground raised no console errors", pgErrors.length === 0, pgErrors.slice(0, 2).join(" | "));
 
+// Making of MediaCache: hand-written, not generated from the README, so
+// nothing else would notice it going missing from the build or the sidebar.
+await page.setViewportSize({ width: 1440, height: 1000 });
+await page.goto(`${BASE}/making-of-mediacache/`);
+await page.waitForSelector("article[id^='session-']");
+const tilesPerSession = await page.$$eval("article[id^='session-']", (els) =>
+  els.map((e) => e.querySelectorAll("figure").length),
+);
+ok(
+  "making-of lists sessions, each with a preview and a full code-along",
+  tilesPerSession.length >= 4 && tilesPerSession.every((n) => n === 2),
+  tilesPerSession.join(","),
+);
+ok("making-of has the introduction slot", (await page.locator("#introduction figure").count()) === 1);
+ok(
+  "making-of is in the sidebar",
+  (await page.locator(".menu__link", { hasText: "Making of MediaCache" }).count()) >= 1,
+);
+await page.setViewportSize({ width: 390, height: 844 });
+const makingOfOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+ok("making-of has no sideways scroll on a phone", makingOfOverflow <= 0, `${makingOfOverflow}px`);
+
 // screenshots
 await page.setViewportSize({ width: 1440, height: 1000 });
 await page.goto(`${BASE}/getting-started/quick-start/?platform=react`);
