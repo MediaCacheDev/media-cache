@@ -18,5 +18,7 @@ published as `dev.mediacache:media-cache`.
 - Images, API responses and any other file through the same cache, with
   offline support, caching strategies, TTL, eviction, pinning, tag
   invalidation, negative caching, events and metrics.
+- Native libraries for arm64-v8a, armeabi-v7a, x86_64 and x86. The Android
+  libraries are 16 KB page aligned, as Google Play requires for Android 15+.
 
 [1.0.0]: https://github.com/MediaCacheDev/media-cache/releases/tag/v1.0.0

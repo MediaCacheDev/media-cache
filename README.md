@@ -1890,6 +1890,8 @@ dependencies {
 }
 ```
 
+The Android libraries are 16 KB page aligned, as Google Play requires for Android 15+.
+
 ```kotlin
 import dev.mediacache.*
 import kotlinx.coroutines.*
@@ -15676,6 +15678,8 @@ The **public API** is what this documentation and the [API reference](https://me
 | Flutter (`media_cache`) | Flutter 3.22 / Dart 3.4 |
 | Flutter (`media_cache_video_player`) | Flutter 3.38 / Dart 3.10 |
 | C++ core | C++17, CMake 3.16 |
+
+**Android native libraries.** The Android SDK ships native libraries for arm64-v8a, armeabi-v7a, x86_64 and x86. The Android libraries are 16 KB page aligned, as Google Play requires for Android 15+. That covers the SDK that React Native, Capacitor and Flutter use too, and the JSI library that `media-cache-react-native` compiles inside your app is linked for 16 KB pages as well. Google Play checks every native library in your app, including React Native's own, which supports 16 KB pages from React Native 0.77.
 
 ---
 

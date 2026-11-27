@@ -22,5 +22,7 @@ Initial release: the C++ engine of [MediaCache](https://mediacache.dev) for Reac
   react-native-alpha-video and react-native-alpha-video-gpu streams through it
   on Android, iOS and React Native Web.
 - The same imports resolve to the JavaScript engine on React Native Web.
+- The Android libraries are 16 KB page aligned, as Google Play requires for
+  Android 15+: the JSI library built inside your app as well as the Android SDK.
 
 [1.0.0]: https://github.com/MediaCacheDev/media-cache/releases/tag/v1.0.0

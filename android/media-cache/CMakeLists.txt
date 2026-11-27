@@ -5,10 +5,12 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(FetchContent)
+# The release tarball (111 KB), not the git repo: every ABI fetches its own
+# copy, and even a shallow clone pulls the tip of every branch and tag.
 FetchContent_Declare(
     nlohmann_json
-    GIT_REPOSITORY https://github.com/nlohmann/json.git
-    GIT_TAG v3.11.3
+    URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
@@ -87,3 +89,7 @@ target_link_libraries(mediacache_jni PRIVATE
     nlohmann_json::nlohmann_json
     log
 )
+
+# 16 KB pages, which Google Play requires of apps targeting Android 15+. The
+# default from NDK r28; explicit so a build with an older NDK stays aligned.
+target_link_options(mediacache_jni PRIVATE "-Wl,-z,max-page-size=16384")

@@ -83,6 +83,10 @@ target_compile_options(
   -Wall
 )
 
+# 16 KB pages, which Google Play requires of apps targeting Android 15+. This
+# builds with the app's NDK, and before r28 the default is 4 KB.
+target_link_options(${LIB_TARGET_NAME} PRIVATE "-Wl,-z,max-page-size=16384")
+
 target_include_directories(
   ${CMAKE_PROJECT_NAME}
   PUBLIC

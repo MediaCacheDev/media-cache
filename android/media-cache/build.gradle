@@ -30,6 +30,11 @@ version = '1.0.0'
 android {
     namespace 'dev.mediacache'
     compileSdk 35
+    // r28 links for 16 KB pages by default, and the libc++_shared.so the AAR
+    // bundles comes from the NDK too: r26's is 4 KB-aligned, which Google
+    // Play rejects in apps targeting Android 15+. `make check-16kb` checks
+    // every .so in the built AAR.
+    ndkVersion '28.2.13676358'
 
     defaultConfig {
         minSdk 24

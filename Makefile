@@ -47,6 +47,7 @@
 # Maintenance:
 #   make sync-cpp             # copy libmediacache C++ sources to all SDK targets
 #   make verify-tester-plugins # sanity-check tester-plugins symlinks in every test app
+#   make check-16kb           # 64-bit .so files 16 KB-aligned (Play, Android 15+); ARGS=<apk|aar|dir>
 #   make fetch-sqlite         # pinned SQLite amalgamation the example adapters compile
 #                             # (implied by every tester-app build; no need to run by hand)
 #   make pack-core            # build + npm pack media-cache              → js/core/*.tgz
@@ -212,7 +213,7 @@ QUIET := scripts/quiet-build.sh
         gen-subpath-stubs check-subpath-stubs \
         gen-api gen-api-list check-api docs \
         gen-web-versions check-web-versions \
-        build-aar build-xcframework build-sdks \
+        build-aar check-16kb build-xcframework build-sdks \
         build-bridges build-bridges-android build-bridges-ios build-bridges-web \
         build-bridge-rn-android build-bridge-capacitor-android build-bridge-flutter-android \
         build-bridge-rn-ios build-bridge-capacitor-ios build-bridge-flutter-ios \
@@ -858,6 +859,13 @@ build-aar:
 		GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache:publishToMavenLocal -q && \
 		echo "✅ $(AAR_PATH)"; \
 	fi
+	@./scripts/check_16kb_alignment.sh $(AAR_PATH)
+
+# Google Play rejects apps targeting Android 15+ whose 64-bit native libraries
+# aren't aligned for 16 KB pages. Checks the AAR by default; ARGS takes any
+# AARs, APKs or directories instead, e.g. a tester app's release APK.
+check-16kb:
+	./scripts/check_16kb_alignment.sh $(if $(ARGS),$(ARGS),$(AAR_PATH))
 
 # `build-xcframework` produces CMediaCache.xcframework + MediaCacheKit.xcframework
 # under dist/ AND publishes them as podspecs to a private CocoaPods spec repo at
