@@ -148,6 +148,7 @@ The header of the `Makefile` lists every target. Use them rather than raw `gradl
 | Device e2e | `make e2e-android`, `make e2e-ios`, or per app: `e2e-rn-ios`, `e2e-flutter-android`, … |
 | Everything | `make test-all` |
 | Run a tester app | `make launch-test-app-*` (e.g. `launch-test-app-ios`, `launch-test-app-rn-android`) |
+| Build an Android tester APK without an emulator, then check it for 16 KB pages | `make build-test-app-android`, or `build-test-app-{ionic,flutter,rn}-android`; `make check-16kb ARGS=<apk|aar>` for any other |
 | Docs | `make docs`, `make gen-api ARGS="--only <package>"` |
 
 - If you need a command repeatedly and there's no target for it, add one, with a comment saying why it exists.

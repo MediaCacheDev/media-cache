@@ -8,7 +8,10 @@ plugins {
 android {
     namespace = "dev.mediacache.demo.flutter.android"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // Not flutter.ndkVersion: the libc++_shared.so this app's native build
+    // packages comes from its NDK, and only r28's is 16 KB-aligned, which Google
+    // Play requires for Android 15+.
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -4,7 +4,9 @@
 #
 # Google Play requires it of apps targeting Android 15+: every LOAD segment of
 # every arm64-v8a and x86_64 .so must be aligned to 16 KB (0x4000) or more.
-# 32-bit ABIs are exempt, since no 16 KB-page device runs them.
+# 32-bit ABIs are exempt, since no 16 KB-page device runs them. In an APK, the
+# libraries stored uncompressed must also start on 16 KB boundaries in the zip,
+# which this checks with zipalign ($ZIPALIGN, else the newest build-tools).
 #
 # Takes AARs, APKs, AABs and directories:
 #
@@ -39,6 +41,19 @@ if [ -z "$READELF_BIN" ]; then
   echo "❌ no llvm-readelf or readelf found (install an NDK, or set READELF)" >&2
   exit 2
 fi
+
+find_zipalign() {
+  if [ -n "${ZIPALIGN:-}" ]; then echo "$ZIPALIGN"; return; fi
+  local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+  local bt
+  bt="$(ls -1 "$sdk/build-tools" 2>/dev/null | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
+  if [ -n "$bt" ] && [ -x "$sdk/build-tools/$bt/zipalign" ]; then
+    echo "$sdk/build-tools/$bt/zipalign"; return
+  fi
+  command -v zipalign || true
+}
+
+ZIPALIGN_BIN="$(find_zipalign)"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -86,6 +101,17 @@ for input in "$@"; do
   while IFS= read -r so; do
     check_so "$so" "  ${so#"$root"/}"
   done <<<"$libs"
+
+  if [[ "$input" == *.apk ]]; then
+    if [ -z "$ZIPALIGN_BIN" ]; then
+      echo "⚠️  zip alignment not checked: no zipalign found (install build-tools, or set ZIPALIGN)"
+    elif "$ZIPALIGN_BIN" -c -P 16 4 "$input" >/dev/null 2>&1; then
+      echo "✅   uncompressed libraries start on 16 KB boundaries in the APK"
+    else
+      echo "❌   uncompressed libraries don't start on 16 KB boundaries in the APK (needs Android Gradle Plugin 8.5.1+)"
+      failed=1
+    fi
+  fi
 done
 
 exit "$failed"

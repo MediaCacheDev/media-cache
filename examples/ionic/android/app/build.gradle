@@ -4,6 +4,9 @@ apply plugin: 'org.jetbrains.kotlin.android'
 android {
     namespace "dev.mediacache.demo.ionic.android"
     compileSdk rootProject.ext.compileSdkVersion
+    // The libc++_shared.so this app's native build packages comes from its NDK,
+    // and only r28's is 16 KB-aligned, which Google Play requires for Android 15+.
+    ndkVersion '28.2.13676358'
     defaultConfig {
         applicationId "dev.mediacache.demo.ionic.android"
         minSdkVersion rootProject.ext.minSdkVersion

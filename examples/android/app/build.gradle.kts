@@ -6,6 +6,9 @@ plugins {
 android {
     namespace = "dev.mediacache.demo.android"
     compileSdk = 34
+    // The libc++_shared.so this app's native build packages comes from its NDK,
+    // and only r28's is 16 KB-aligned, which Google Play requires for Android 15+.
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "dev.mediacache.demo.android"

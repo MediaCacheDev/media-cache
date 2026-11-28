@@ -30,6 +30,10 @@ target_link_libraries(tester_plugins PRIVATE
     log
 )
 
+# 16 KB pages, which Google Play requires of apps targeting Android 15+. The
+# default from NDK r28; explicit so a build with an older NDK stays aligned.
+target_link_options(tester_plugins PRIVATE "-Wl,-z,max-page-size=16384")
+
 # ── Example SQLite storage/index adapter (design §11.4) ──────────────────────
 # SQLite is NOT bundled in media-cache-android - the "sqlite" backend ships only
 # as a copy-paste example under tester-plugins/. Compiling it + a fetched SQLite

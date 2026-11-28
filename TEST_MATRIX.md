@@ -1090,6 +1090,18 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | **Segment tee** | ✅ segment-tee.test (17) |
 | **Fetcher adapters (Axios, ky, got)** | ✅ fetcher-adapters.test (6) |
 
+### Android 16 KB page alignment (Google Play, Android 15+)
+
+`scripts/check_16kb_alignment.sh` fails if any arm64-v8a or x86_64 `.so` has a LOAD segment aligned below 16 KB and, for APKs, if an uncompressed library doesn't start on a 16 KB boundary in the zip.
+
+| Artifact | Checked by | Covers |
+| --- | --- | --- |
+| media-cache-android AAR | `make build-aar` (every build), `make check-16kb` | `libmediacache_jni.so`, `libc++_shared.so` |
+| Native Android APK | `make build-test-app-android` | ours, `libtester_plugins.so`, alpha-video, range-source |
+| Ionic / Capacitor APK | `make build-test-app-ionic-android` | ours, `libtester_plugins.so` |
+| Flutter APK | `make build-test-app-flutter-android` | ours, `libtester_plugins.so`, Flutter engine, `libdartjni.so` |
+| React Native APK | `make build-test-app-rn-android` (`RN_ARCH`, `RN_JS_ENGINE`) | ours incl. the JSI library, `libtester_plugins.so`, React Native, Expo, alpha-video |
+
 ---
 
 ## 20. Server Simulator (test infra)

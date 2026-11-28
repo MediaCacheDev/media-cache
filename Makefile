@@ -71,14 +71,18 @@
 # Launch demo apps (interactive dev - installs modules, starts the test server,
 # boots the device, then builds/installs/launches the app in the foreground):
 #   make launch-test-app-android          # native Android (Compose)
+#   make build-test-app-android           # its APK, no emulator, then check-16kb on it
 #   make launch-test-app-ios              # native iOS (SwiftUI)
 #   make launch-test-app-rn-android       # React Native on Android (Expo + Metro)
+#   make build-test-app-rn-android        # its APK, no emulator, then check-16kb on it
 #   make launch-test-app-rn-ios           # React Native on iOS (Expo + Metro)
 #   make launch-test-app-rn-web           # React Native on Web (Expo + CORS proxy)
 #   make launch-test-app-ionic-android    # Ionic/Capacitor on Android
+#   make build-test-app-ionic-android     # its APK, no emulator, then check-16kb on it
 #   make launch-test-app-ionic-ios        # Ionic/Capacitor on iOS
 #   make launch-test-app-ionic-web        # Ionic/Capacitor on Web (Vite dev)
 #   make launch-test-app-flutter-android  # Flutter on Android
+#   make build-test-app-flutter-android   # its APK, no emulator, then check-16kb on it
 #   make launch-test-app-flutter-ios      # Flutter on iOS
 #
 # NOTE: All test apps install media-cache / media-cache-capacitor / media-cache-react-native
@@ -213,7 +217,9 @@ QUIET := scripts/quiet-build.sh
         gen-subpath-stubs check-subpath-stubs \
         gen-api gen-api-list check-api docs \
         gen-web-versions check-web-versions \
-        build-aar check-16kb build-xcframework build-sdks \
+        build-aar check-16kb build-test-app-android build-test-app-ionic-android \
+        build-test-app-flutter-android build-test-app-rn-android \
+        build-xcframework build-sdks \
         build-bridges build-bridges-android build-bridges-ios build-bridges-web \
         build-bridge-rn-android build-bridge-capacitor-android build-bridge-flutter-android \
         build-bridge-rn-ios build-bridge-capacitor-ios build-bridge-flutter-ios \
@@ -1397,6 +1403,14 @@ install-test-apps: install-test-app-rn install-test-app-ionic install-test-app-f
 # install media-cache / the framework binding from the local registry.
 
 # ── Native Android (Jetpack Compose) ──
+# Builds the APK without an emulator, then checks what Google Play checks: every
+# 64-bit native library in it, ours, the app's and its dependencies', aligned
+# for 16 KB pages.
+build-test-app-android: build-aar verify-tester-plugins
+	@$(QUIET) native-android-assemble -- \
+		bash -c "cd examples/android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:assembleDebug"
+	@./scripts/check_16kb_alignment.sh examples/android/app/build/outputs/apk/debug/app-debug.apk
+
 launch-test-app-android: build-aar verify-tester-plugins ensure-android-emulator start-test-server
 	@$(QUIET) native-android-launch-build -- \
 		bash -c "cd examples/android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:installDebug"
@@ -1416,6 +1430,14 @@ launch-test-app-ios: build-xcframework verify-tester-plugins ensure-ios-simulato
 
 # ── React Native (Expo run - builds, installs, launches, starts Metro) ──
 # expo run:* boots the app AND runs the Metro dev server in the foreground.
+# As build-test-app-android: the APK without an emulator, then check-16kb on it.
+# Honours RN_ARCH / RN_JS_ENGINE like the e2e builds. Only the 64-bit ABIs,
+# which are all the check covers, to halve the native build.
+build-test-app-rn-android: build-aar install-test-app-rn verify-tester-plugins $(RN_DEBUG_KEYSTORE)
+	@$(QUIET) rn-android-assemble -- \
+		bash -c "cd examples/rn/android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a,x86_64$(if $(RN_ARCH), -PnewArchEnabled=$(if $(filter old,$(RN_ARCH)),false,true))$(if $(RN_JS_ENGINE), -PhermesEnabled=$(if $(filter jsc,$(RN_JS_ENGINE)),false,true))"
+	@./scripts/check_16kb_alignment.sh examples/rn/android/app/build/outputs/apk/debug/app-debug.apk
+
 launch-test-app-rn-android: build-aar install-test-app-rn verify-tester-plugins $(RN_DEBUG_KEYSTORE) ensure-android-emulator start-test-server
 	@echo "🚀 Building + launching examples/rn on Android (Metro runs in the foreground; Ctrl-C to stop)..."
 	cd examples/rn && npx expo run:android
@@ -1432,6 +1454,12 @@ launch-test-app-rn-web: install-test-app-rn start-test-server
 	cd examples/rn && npm run web
 
 # ── Ionic / Capacitor ──
+# As build-test-app-android: the APK without an emulator, then check-16kb on it.
+build-test-app-ionic-android: build-aar install-test-app-ionic verify-tester-plugins
+	@$(QUIET) ionic-android-assemble -- \
+		bash -c "cd examples/ionic && npm run build && npx cap sync android && cd android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:assembleDebug"
+	@./scripts/check_16kb_alignment.sh examples/ionic/android/app/build/outputs/apk/debug/app-debug.apk
+
 launch-test-app-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure-android-emulator start-test-server
 	@$(QUIET) ionic-android-launch-build -- \
 		bash -c "cd examples/ionic && npm run build && npx cap sync android && cd android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew installDebug"
@@ -1453,6 +1481,12 @@ launch-test-app-ionic-web: install-test-app-ionic start-test-server
 	cd examples/ionic && npm run dev
 
 # ── Flutter (flutter run - builds, installs, launches, hot reload) ──
+# As build-test-app-android: the APK without an emulator, then check-16kb on it.
+build-test-app-flutter-android: build-aar install-test-app-flutter verify-tester-plugins
+	@$(QUIET) flutter-android-assemble -- \
+		bash -c "cd examples/flutter && PUB_HOSTED_URL=http://localhost:4000 flutter build apk --debug"
+	@./scripts/check_16kb_alignment.sh examples/flutter/build/app/outputs/flutter-apk/app-debug.apk
+
 launch-test-app-flutter-android: build-aar install-test-app-flutter verify-tester-plugins ensure-android-emulator start-test-server
 	@device_id=$$(adb devices | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1); \
 	echo "🚀 Building + launching examples/flutter on Android ($$device_id; hot reload in the foreground; Ctrl-C to stop)..."; \
