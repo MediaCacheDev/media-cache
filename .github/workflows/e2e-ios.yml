@@ -65,6 +65,9 @@ env:
   # ionic suites install through, will not run on 20.
   NODE_VERSION: "22"
   PNPM_VERSION: "9.15.0"
+  # Pinned, not the latest stable: from 3.50, Flutter requires Gradle 9.3.1+,
+  # and the Flutter tester app is still on Gradle 8.14 / AGP 8.11.
+  FLUTTER_VERSION: "3.41.5"
 
 jobs:
   # See the note in e2e-android.yml: job-level `if:` cannot read `matrix`, so
@@ -152,7 +155,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         if: ${{ matrix.suite == 'flutter' }}
         with:
-          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - name: Start MongoDB for unpub

@@ -41,6 +41,9 @@ env:
   # `unit.yml` covers by running the suite on 20.
   NODE_VERSION: "22"
   PNPM_VERSION: "9.15.0"
+  # Pinned, not the latest stable: from 3.50, Flutter requires Gradle 9.3.1+,
+  # and the Flutter tester app is still on Gradle 8.14 / AGP 8.11.
+  FLUTTER_VERSION: "3.41.5"
   JAVA_VERSION: "17"
 
 jobs:
@@ -133,7 +136,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         if: ${{ matrix.suite == 'flutter' }}
         with:
-          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       # unpub is the local pub registry the Flutter suite installs through; it
