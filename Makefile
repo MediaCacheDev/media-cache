@@ -1412,6 +1412,8 @@ install-test-app-flutter-ios: publish-local-spm install-test-app-flutter
 	@./scripts/build_spm_local.sh --mirror $(FLUTTER_IOS)
 	@rm -f $(FLUTTER_IOS)/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved \
 		$(FLUTTER_IOS)/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+	@# `flutter build`/`flutter test` keep SwiftPM's clones here, Xcode in DerivedData.
+	@rm -rf $(FLUTTER_IOS)/../build/ios/SourcePackages
 	@for d in $$HOME/Library/Developer/Xcode/DerivedData/Runner-*; do \
 		[ -f "$$d/info.plist" ] || continue; \
 		case "$$(/usr/libexec/PlistBuddy -c 'Print :WorkspacePath' "$$d/info.plist" 2>/dev/null)" in \
@@ -1793,6 +1795,11 @@ e2e-flutter-android: build-aar install-test-app-flutter verify-tester-plugins en
 		integration_test/auth_cookie_test.dart \
 		integration_test/handle_test.dart \
 		integration_test/negative_cache_test.dart \
+		integration_test/custom_strategy_test.dart \
+		integration_test/get_options_test.dart \
+		integration_test/put_test.dart \
+		integration_test/storage_layout_test.dart \
+		integration_test/xor_fs_adapter_test.dart \
 		-d "$$device_id"
 
 e2e-flutter-ios: install-test-app-flutter-ios verify-tester-plugins ensure-ios-simulator start-test-server
@@ -1806,6 +1813,11 @@ e2e-flutter-ios: install-test-app-flutter-ios verify-tester-plugins ensure-ios-s
 		integration_test/auth_cookie_test.dart \
 		integration_test/handle_test.dart \
 		integration_test/negative_cache_test.dart \
+		integration_test/custom_strategy_test.dart \
+		integration_test/get_options_test.dart \
+		integration_test/put_test.dart \
+		integration_test/storage_layout_test.dart \
+		integration_test/xor_fs_adapter_test.dart \
 		-d "$(IOS_SIMULATOR)"
 
 # ── Capacitor / Ionic (Maestro) ───────────────────────────────

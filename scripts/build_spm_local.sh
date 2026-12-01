@@ -103,3 +103,43 @@ EOF
   git tag "$VERSION"
 )
 echo "✅ Local Swift package: $REPO @ $VERSION ($(git -C "$REPO" rev-parse --short HEAD))"
+
+# SwiftPM records the commit it first saw for each version, per origin, and
+# refuses a version whose tag has moved ("does not match previously recorded
+# value"). The tag here moves whenever the xcframeworks do, so drop what it
+# recorded for this repo. Entries for the real GitHub origin are kept.
+FINGERPRINTS="$HOME/Library/org.swift.swiftpm/security/fingerprints"
+if [ -d "$FINGERPRINTS" ]; then
+  python3 - "$FINGERPRINTS" "file://$REPO" <<'PY'
+import json, pathlib, sys
+folder, origin = pathlib.Path(sys.argv[1]), sys.argv[2]
+for path in folder.glob("*.json"):
+    data = json.loads(path.read_text())
+    versions = data.get("versionFingerprints", {})
+    kept = {}
+    for version, kinds in versions.items():
+        kinds = {
+            kind: {c: fp for c, fp in entries.items() if fp.get("origin") != origin}
+            for kind, entries in kinds.items()
+        }
+        kinds = {kind: entries for kind, entries in kinds.items() if entries}
+        if kinds:
+            kept[version] = kinds
+    if kept != versions:
+        data["versionFingerprints"] = kept
+        path.write_text(json.dumps(data, indent=2))
+        print(f"✅ Forgot SwiftPM fingerprints for {origin} in {path.name}")
+PY
+fi
+
+# SwiftPM also keeps a clone of each package repo, shared by every project, and
+# resolves from it. Fetching into that clone never moves a tag it already has,
+# so a stale clone silently resolves the old xcframeworks. Drop the clone of
+# this repo; the GitHub one is kept.
+for clone in "$HOME/Library/Caches/org.swift.swiftpm/repositories/"media-cache-*; do
+  [ -d "$clone" ] || continue
+  if [ "$(git -C "$clone" config --get remote.origin.url 2>/dev/null)" = "file://$REPO" ]; then
+    rm -rf "$clone"
+    echo "✅ Dropped SwiftPM's cached clone of $REPO"
+  fi
+done
