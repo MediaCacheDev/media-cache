@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Initial release: the Apple SDK of [MediaCache](https://mediacache.dev).
 
-- A Swift API over the C++ core, for iOS 15 and macOS 12 and later, shipped as
-  prebuilt xcframeworks through Swift Package Manager and CocoaPods.
+- A Swift API over the C++ core, for iOS 15 and later, shipped as prebuilt
+  xcframeworks through Swift Package Manager and CocoaPods.
 - Stream-while-caching through AVPlayer, partial and byte-range caching,
   prefetching and HLS.
 - Transparent video through the cache: `registerRangeDataSource()` makes the

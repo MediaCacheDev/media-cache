@@ -22,7 +22,7 @@ media-cache/
 │   └── tester-plugins/           Shared demo CachePlugin factories, symlinked
 │                                   into the example apps - see §Cache Plugins
 │
-├── apple/MediaCacheKit/        Swift package + pod MediaCacheKit (iOS / macOS)
+├── apple/MediaCacheKit/        Swift package + pod MediaCacheKit (iOS)
 │   ├── Sources/
 │   │   ├── CMediaCache/          C++ sources + URLSession HTTP + C API header
 │   │   └── MediaCacheKit/        Swift API, AVPlayer integration, HLS proxy

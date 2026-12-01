@@ -73,10 +73,9 @@ private let mediacachekitChecksum =
 
 let package = Package(
     name: "media-cache",
+    // The xcframeworks carry iOS device and simulator slices only.
     platforms: [
         .iOS(.v15),
-        .macOS(.v12),
-        .tvOS(.v15),
     ],
     products: [
         // Default consumer entry - `MediaCacheKit` pulls `CMediaCache` in

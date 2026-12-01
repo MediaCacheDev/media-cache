@@ -41,7 +41,6 @@ The **public API** is what this documentation and the [API reference](https://me
 | Platform | Minimum |
 | --- | --- |
 | iOS | 15 |
-| macOS | 12 |
 | Android | API 24 (Android 7.0) |
 | Node.js / Electron (main process) | Node 18 / Electron 25 |
 | React Native | 0.71 |

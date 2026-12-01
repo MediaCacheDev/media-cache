@@ -25,7 +25,7 @@ Pod::Spec.new do |s|
   # `<CMediaCache/mediacache/...>`, which CocoaPods resolves via the
   # CMediaCache framework's Headers/ search path (no explicit
   # HEADER_SEARCH_PATHS needed here).
-  s.dependency "MediaCacheKit"
+  s.dependency "MediaCacheKit", ">= 1.0.0", "< 2.0"
 
   # Note: do NOT set `s.static_framework = true` here.
   #

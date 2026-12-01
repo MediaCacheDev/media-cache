@@ -107,7 +107,7 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
 
 | Platform | SDK | Player Integration | HTTP Backend |
 |----------|-----|-------------------|--------------|
-| **iOS / macOS** | `MediaCacheKit` (Swift Package) | AVPlayer via `AVAssetResourceLoaderDelegate` | NSURLSession |
+| **iOS** | `MediaCacheKit` (Swift Package) | AVPlayer via `AVAssetResourceLoaderDelegate` | NSURLSession |
 | **Android** | `media-cache-android` (Kotlin) | ExoPlayer via `MediaCacheDataSource` | OkHttp |
 | **Flutter** (Android / iOS) | `media_cache` + `media_cache_video_player` | - | C++ via MethodChannel (delegates to `media-cache-android` / `MediaCacheKit`) |
 | **Flutter** (macOS / Linux / Windows) | `media_cache` | - | C++ via `dart:ffi` → `libmediacache` |

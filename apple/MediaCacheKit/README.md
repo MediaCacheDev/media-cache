@@ -4,7 +4,7 @@
 
 # MediaCacheKit
 
-**Native media caching for iOS and macOS - built for video first.**
+**Native media caching for iOS - built for video first.**
 
 The Apple SDK of [MediaCache](https://mediacache.dev), a Swift API over its C++
 core. Stream-while-caching through AVPlayer, partial and byte-range caching,

@@ -230,6 +230,11 @@ write_inplace "dart/media_cache/ios/media_cache.podspec" \
   "^  s\.version          = '$MEDIA_CACHE_FLUTTER_VERSION'$" \
   "s|^  s\.version          = '.*'\$|  s.version          = '$MEDIA_CACHE_FLUTTER_VERSION'|"
 
+write_inplace "dart/media_cache_video_player_avfoundation/darwin/media_cache_video_player_avfoundation.podspec" \
+  "media_cache_video_player_avfoundation s.version → $MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION" \
+  "^  s\.version          = '$(regex_escape "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION")'$" \
+  "s|^  s\.version          = '.*'\$|  s.version          = '$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION'|"
+
 # ── 3. Flutter pubspecs (4 packages: core + 3 video-player) ──────────
 
 bump_pubspec "dart/media_cache/pubspec.yaml" \
@@ -254,6 +259,42 @@ write_inplace "android/media-cache/build.gradle" \
   "Gradle version → $MEDIA_CACHE_NATIVE_VERSION" \
   "^version = '$MEDIA_CACHE_NATIVE_VERSION'$" \
   "s|^version = '.*'\$|version = '$MEDIA_CACHE_NATIVE_VERSION'|"
+
+# ── 4a. The bindings' dependency on the native SDK ───────────────────
+#
+# React Native, Capacitor and both Flutter plugins pull in the AAR and
+# MediaCacheKit. The AAR reference is the exact native version (Gradle
+# resolves upward on conflict); the podspecs take any release of the same
+# major from it on, so an app can add a newer MediaCacheKit itself.
+
+NATIVE_NEXT_MAJOR="$(( ${MEDIA_CACHE_NATIVE_VERSION%%.*} + 1 )).0"
+
+# bump_aar_ref <file>
+bump_aar_ref() {
+  local file="$1" v="$MEDIA_CACHE_NATIVE_VERSION"
+  write_inplace "$file" "dev.mediacache:media-cache → $v" \
+    "dev\.mediacache:media-cache:$(regex_escape "$v")['\"]" \
+    "s|dev\.mediacache:media-cache:[0-9][0-9A-Za-z.+-]*|dev.mediacache:media-cache:$v|g"
+}
+
+# bump_kit_dep <file> <quote>
+bump_kit_dep() {
+  local file="$1" q="$2" v="$MEDIA_CACHE_NATIVE_VERSION"
+  local line="  s.dependency ${q}MediaCacheKit${q}, ${q}>= $v${q}, ${q}< $NATIVE_NEXT_MAJOR${q}"
+  write_inplace "$file" "MediaCacheKit dependency → >= $v, < $NATIVE_NEXT_MAJOR" \
+    "^$(regex_escape "$line")\$" \
+    "s|^  s\.dependency ['\"]MediaCacheKit['\"].*\$|$line|"
+}
+
+bump_aar_ref "js/react-native/android/build.gradle"
+bump_aar_ref "js/capacitor/android/build.gradle"
+bump_aar_ref "dart/media_cache/android/build.gradle"
+bump_aar_ref "dart/media_cache_video_player_android/android/build.gradle.kts"
+
+bump_kit_dep "js/react-native/media-cache-react-native.podspec" '"'
+bump_kit_dep "js/capacitor/MediaCacheCapacitor.podspec" "'"
+bump_kit_dep "dart/media_cache/ios/media_cache.podspec" "'"
+bump_kit_dep "dart/media_cache_video_player_avfoundation/darwin/media_cache_video_player_avfoundation.podspec" "'"
 
 # ── 4b. C++ core CMake project version ───────────────────────────────
 #

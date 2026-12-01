@@ -352,7 +352,7 @@ cat > "$MCK_SPEC_DIR/MediaCacheKit.podspec" <<EOF
 Pod::Spec.new do |s|
   s.name             = 'MediaCacheKit'
   s.version          = '$SDK_VERSION'
-  s.summary          = 'iOS/macOS media caching SDK - Swift over libmediacache C++ core'
+  s.summary          = 'iOS media caching SDK - Swift over libmediacache C++ core'
   s.homepage         = 'https://mediacache.dev'
   s.license          = { :type => 'MIT' }
   s.author           = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }

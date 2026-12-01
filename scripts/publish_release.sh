@@ -393,7 +393,7 @@ import PackageDescription
 
 let package = Package(
     name: "media-cache-spm-smoke",
-    platforms: [.iOS(.v15), .macOS(.v12)],
+    platforms: [.iOS(.v15)],
     dependencies: [
         .package(url: "$GITHUB_REPO_URL", exact: "$VERSION"),
     ],
@@ -435,7 +435,8 @@ echo "    • CMediaCache.xcframework.zip   ($(du -h "$CMC_ZIP" | cut -f1))"
 echo "    • MediaCacheKit.xcframework.zip ($(du -h "$MCK_ZIP" | cut -f1))"
 echo ""
 echo "  Next:"
-echo "    • CocoaPods:  pod trunk push CMediaCache.podspec && pod trunk push MediaCacheKit.podspec"
-echo "    • npm:        cd js/core && npm publish"
-echo "    • Maven:      ./gradlew :media-cache:publishToMavenCentral"
+echo "    • make publish-pods    (CMediaCache, then MediaCacheKit)"
+echo "    • make publish-maven"
+echo "    • make publish-npm"
+echo "    • make publish-pub"
 echo "══════════════════════════════════════════════════════════════"

@@ -41,7 +41,7 @@ Pod::Spec.new do |s|
   s.ios.deployment_target = '15.0'
 
   s.dependency 'Capacitor'
-  s.dependency 'MediaCacheKit'
+  s.dependency 'MediaCacheKit', '>= 1.0.0', '< 2.0'
   s.swift_version = '5.9'
 
   # MediaCacheKit + CMediaCache ship as static xcframeworks. Any pod

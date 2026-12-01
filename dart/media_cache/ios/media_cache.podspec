@@ -28,7 +28,7 @@ Pod::Spec.new do |s|
   # the C++ core (and its Headers/mediacache/*.h public tree) is
   # available transitively to our plugin .mm files via
   # `#include <CMediaCache/mediacache/...>`.
-  s.dependency 'MediaCacheKit'
+  s.dependency 'MediaCacheKit', '>= 1.0.0', '< 2.0'
 
   # MediaCacheKit + CMediaCache are vendored as static xcframeworks
   # (see scripts/build_xcframework.sh). Flutter apps use

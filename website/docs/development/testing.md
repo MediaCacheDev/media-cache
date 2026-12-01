@@ -24,7 +24,7 @@ can poke at on a simulator/emulator while reading the code.
 | JS unit + integration | vitest | `make test-js` | JS core, framework bindings, state-adapter integration tests against the **real** Redux / Zustand / MobX / Vuex / Pinia libraries |
 | JS browser e2e | Playwright | `make test-js-e2e` | `js/core` in real Chromium - SW serving, MSE streaming, storage adapters |
 | C++ core | GTest (ctest) | `make test-cpp` | `libmediacache` unit tests |
-| iOS / macOS SDK | `swift test` | `make e2e-native-ios` | `MediaCacheKit` (Swift + embedded C++); `make e2e-ios-playback` runs the real-decode AVPlayer suite |
+| iOS SDK | `swift test` | `make e2e-native-ios` | `MediaCacheKit` (Swift + embedded C++); `make e2e-ios-playback` runs the real-decode AVPlayer suite |
 | Android SDK | instrumented (connected) tests | `make e2e-native-android` | `media-cache-android` on an emulator, consumed as an AAR from mavenLocal; `make e2e-android-playback` runs the real-decode ExoPlayer suite |
 | React Native e2e | Detox | `make e2e-rn-android` / `e2e-rn-ios` | the RN tester app end-to-end, incl. the JSI fast paths and C++-store state sync |
 | Flutter e2e | `integration_test` | `make e2e-flutter-android` / `e2e-flutter-ios` | cache, plugins, eviction policies, SQLite adapter, video playback |
@@ -99,7 +99,7 @@ What you need depends on how deep into the matrix you go:
 | JS browser e2e | + Playwright browsers (`pnpm exec playwright install`) |
 | C++ core | CMake + a C++17 toolchain (GTest is fetched by CMake) |
 | Fixtures / any e2e | ffmpeg + ffprobe (`brew install ffmpeg`) |
-| iOS / macOS | Xcode + an iPhone simulator; CocoaPods |
+| iOS | Xcode + an iPhone simulator; CocoaPods |
 | Android | Android SDK + NDK, `ANDROID_HOME`, an AVD named `Pixel_9_Pro` |
 | RN e2e | Detox (dev dependency of `examples/rn`) + the platform toolchains |
 | Ionic e2e | Maestro CLI |

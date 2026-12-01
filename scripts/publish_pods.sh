@@ -193,7 +193,7 @@ cat > "$PODSPECS_DIR/MediaCacheKit.podspec" <<EOF
 Pod::Spec.new do |s|
   s.name             = 'MediaCacheKit'
   s.version          = '$VERSION'
-  s.summary          = 'iOS/macOS media caching SDK - Swift over libmediacache C++ core'
+  s.summary          = 'iOS media caching SDK - Swift over libmediacache C++ core'
   s.description      = 'Cache-while-playing for HTTP/HLS/DASH media (images, video, audio). Range requests, resumable downloads, configurable eviction.'
   s.homepage         = 'https://mediacache.dev'
   s.license          = { :type => 'MIT', :text => 'See https://github.com/MediaCacheDev/media-cache/blob/main/LICENSE' }
