@@ -169,8 +169,7 @@ or shape mismatch (e.g. calling `json()` on an array body).
 ## Body-method return types across bindings
 
 The `data()` / `text()` / `json()` method **names** are identical on every
-binding (this is the cross-platform contract - see C19 in
-`PRE_RELEASE_AUDIT.md`). The **return types**, however, are deliberately
+binding (this is the cross-platform contract). The **return types**, however, are deliberately
 left platform-idiomatic so each language uses its native JSON primitive
 without dragging in a new dependency:
 

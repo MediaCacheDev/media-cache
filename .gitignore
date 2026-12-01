@@ -181,6 +181,10 @@ dart/media_cache_video_player_avfoundation/pubspec.lock
 # Local design/session docs (kept out of git; see RENAME_PLAN restructure §12)
 /docs/
 
+# Registry name-reservation placeholders (0.0.1 packages and their scripts).
+# Used once before the first release; kept locally, not part of the project.
+/reserve/
+
 # Generated API reference (`make gen-api`). ~30 MB of derived files across five
 # toolchains - TypeDoc/Moxygen Markdown under website/api/, and the DocC, Dokka
 # and dartdoc archives under website/static/api/. Regenerated in CI ahead of the

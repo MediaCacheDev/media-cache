@@ -3452,8 +3452,7 @@ or shape mismatch (e.g. calling `json()` on an array body).
 ### Body-method return types across bindings
 
 The `data()` / `text()` / `json()` method **names** are identical on every
-binding (this is the cross-platform contract - see C19 in
-`PRE_RELEASE_AUDIT.md`). The **return types**, however, are deliberately
+binding (this is the cross-platform contract). The **return types**, however, are deliberately
 left platform-idiomatic so each language uses its native JSON primitive
 without dragging in a new dependency:
 
@@ -5291,8 +5290,7 @@ with different surface idioms:
 | Whole snapshot | `cache.metricsPublisher` | `cache.metricsFlow` | `cache.metricsStream` |
 
 A native equivalent of `useCachedEntry` (per-key reactive *index* row,
-not per-handle state) is parked behind the same JSI / FFI work documented
-in `PRE_RELEASE_AUDIT.md` Tier 3 - until then, the JS-side `useCachedEntry`
+not per-handle state) is not available yet - until then, the JS-side `useCachedEntry`
 is the canonical way to read raw store rows reactively.
 
 <!-- docs:/platforms -->
@@ -6573,8 +6571,7 @@ cache.get(url, GetOptions(timeouts = TransportTimeouts(stallMs = 60_000)))
 Structured retry lifecycle signals (`scheduled`, `reconnectWaiting`,
 `reconnectResumed`, `reconnectTimeout`, `exhausted`) are computed inside the
 retry engine, but a **consumer-facing subscription API is not shipped yet** on
-any platform. It's **planned** - see the `retry-events-surfacing-design.md`
-design note for the audit and proposed shape.
+any platform. It's **planned**.
 
 > **Today (web/JS only):** you can detect *that* a retry happened - though not
 > the structured lifecycle - via the standard event bus: `cache.on('downloadFailed', …)`

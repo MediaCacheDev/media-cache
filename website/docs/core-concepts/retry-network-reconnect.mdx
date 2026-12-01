@@ -465,8 +465,7 @@ cache.get(url, GetOptions(timeouts = TransportTimeouts(stallMs = 60_000)))
 Structured retry lifecycle signals (`scheduled`, `reconnectWaiting`,
 `reconnectResumed`, `reconnectTimeout`, `exhausted`) are computed inside the
 retry engine, but a **consumer-facing subscription API is not shipped yet** on
-any platform. It's **planned** - see the `retry-events-surfacing-design.md`
-design note for the audit and proposed shape.
+any platform. It's **planned**.
 
 > **Today (web/JS only):** you can detect *that* a retry happened - though not
 > the structured lifecycle - via the standard event bus: `cache.on('downloadFailed', …)`
