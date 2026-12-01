@@ -5,6 +5,14 @@ dist/
 .pnpm-store/
 cursor_instructions.md
 
+# Editors and local environment
+.idea/
+*.iml
+.vscode/
+.cursor/
+.env
+.env.*
+
 # Fetched SQLite amalgamation for the example adapters (scripts/fetch_sqlite.sh).
 # Not vendored - pulled on demand into the tester apps' build.
 cpp/tester-plugins/third_party/

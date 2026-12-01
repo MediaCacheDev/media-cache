@@ -85,10 +85,11 @@
 #   make build-test-app-flutter-android   # its APK, no emulator, then check-16kb on it
 #   make launch-test-app-flutter-ios      # Flutter on iOS
 #
-# NOTE: All test apps install media-cache / media-cache-capacitor / media-cache-react-native
-# from npm-pack tarballs (NOT `file:directory` links). This matches what real users see
-# from `npm install media-cache` and prevents the source workspace's devDependencies
-# (e.g. @types/react@19) from leaking through symlinks into consumer type resolution.
+# NOTE: The test apps install our packages by name and version from the local
+# registries (Verdaccio for npm, unpub for pub, mavenLocal, the local CocoaPods
+# spec repo), never through `file:` links or symlinks. This matches what real users
+# see, and keeps the source workspace's devDependencies (e.g. @types/react@19) out
+# of consumer type resolution.
 #
 # Log output:
 #   Each noisy build phase (gradle, pod install, cap sync, vite build, etc.) is

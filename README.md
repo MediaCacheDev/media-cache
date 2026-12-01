@@ -2,6 +2,13 @@
 <p align="center">
   <a href="https://mediacache.dev"><img src="website/static/img/mediacache-logo.png" alt="MediaCache" width="220" /></a>
 </p>
+<p align="center">
+  <a href="https://www.npmjs.com/package/media-cache"><img src="https://img.shields.io/npm/v/media-cache?label=npm" alt="npm" /></a>
+  <a href="https://pub.dev/packages/media_cache"><img src="https://img.shields.io/pub/v/media_cache?label=pub.dev" alt="pub.dev" /></a>
+  <a href="https://central.sonatype.com/artifact/dev.mediacache/media-cache"><img src="https://img.shields.io/maven-central/v/dev.mediacache/media-cache?label=Maven%20Central" alt="Maven Central" /></a>
+  <a href="https://cocoapods.org/pods/MediaCacheKit"><img src="https://img.shields.io/cocoapods/v/MediaCacheKit?label=CocoaPods" alt="CocoaPods" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
+</p>
 <!-- docs:/skip -->
 
 # MediaCache
