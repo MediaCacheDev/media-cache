@@ -316,6 +316,12 @@ test-kotlin:
 
 test-dart:
 	cd dart/media_cache && flutter pub get && flutter test
+	@# The video player depends on its platform packages by version, and they are
+	@# only on a registry once published, so its tests resolve them from source.
+	@# The overrides file is written for the run only: it must never be published.
+	cd dart/media_cache_video_player && \
+		printf 'dependency_overrides:\n  media_cache:\n    path: ../media_cache\n  media_cache_video_player_android:\n    path: ../media_cache_video_player_android\n  media_cache_video_player_avfoundation:\n    path: ../media_cache_video_player_avfoundation\n' > pubspec_overrides.yaml && \
+		{ flutter pub get && flutter test; status=$$?; rm -f pubspec_overrides.yaml; exit $$status; }
 
 # The desktop FFI tests - worker isolates, Dart extensions - drive a shared
 # build of the core, which plain `flutter test` has no copy of, so it skips them.

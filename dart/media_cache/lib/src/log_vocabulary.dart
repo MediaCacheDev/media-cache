@@ -9,8 +9,7 @@ enum LogLevel {
   info(30),
   warn(40),
   error(50),
-  silent(100),
-  ;
+  silent(100);
 
   const LogLevel(this.value);
 
@@ -31,184 +30,276 @@ class LogEvents {
 
   /// A cache instance finished construction.
   static const String lifecycleCreated = 'lifecycle.created';
+
   /// A cache instance was disposed. durationMs is the instance's lifetime.
   static const String lifecycleDestroyed = 'lifecycle.destroyed';
+
   /// Construction failed because configuration was invalid. Previously a bare NULL return (design doc D3).
   static const String lifecycleConfigRejected = 'lifecycle.config_rejected';
+
   /// An option was requested that the configured adapter or platform cannot honour, so a safe weaker behaviour was substituted. Everything keeps working; it just isn't doing the thing that was asked for, which is worth saying out loud once at startup rather than leaving someone to infer it from behaviour.
   static const String configOptionDowngraded = 'config.option_downgraded';
+
   /// The native config contained a key the core does not read, so it had no effect. Usually a misspelling or a renamed option (`defaultStrategy` is now `strategy`, `defaultTTL` is `ttl`, `defaultNaming` is `naming`). Reported once per key, when the cache is created.
   static const String configUnknownKey = 'config.unknown_key';
+
   /// An entry names a strategy type this cache has no strategy for - the app removed or renamed one, or another engine stored it - so the cache-level strategy served it instead. Reported once per type.
   static const String strategyUnregistered = 'strategy.unregistered';
+
   /// Work a strategy handed to `waitUntil` rejected after the request had already been answered. Nothing waits on it, so this record is the only place the failure shows.
   static const String strategyBackgroundFailed = 'strategy.background_failed';
+
   /// Served from cache without contacting the network.
   static const String cacheHit = 'cache.hit';
+
   /// Not in cache; a download will follow unless the strategy forbids it.
   static const String cacheMiss = 'cache.miss';
+
   /// Payload written to storage and indexed.
   static const String cacheStored = 'cache.stored';
+
   /// Bytes that were meant to be cached were not stored - a failed write, a quota refusal, an unusable response. Whatever asked for them still has them, so nothing fails now; the cost is paid later as a miss. Kept at warn rather than error because playback is unaffected, but a run of these means the cache is doing nothing.
   static const String cacheStoreSkipped = 'cache.store_skipped';
+
   /// A cached copy was dropped because a replacement download began writing over the same key, and `bytes` is how much was discarded. Emitted on the replacement's first body byte, so a response that never becomes writable - a 403's error body, a 304 - does not produce one. From here the key holds a partial copy of the *new* asset: if the replacement then dies mid-body there is nothing to fall back to, which is the answer to "where did my cached file go?".
   static const String cacheReplaced = 'cache.replaced';
+
   /// stale-if-error: a request failed and stale bytes were served instead. Warn because the network failed, even though the caller got data.
   static const String cacheStaleServed = 'cache.stale_served';
+
   /// An entry left the in-memory read cache. Frequent and harmless - the bytes are still on disk. Only useful when working out why reads are hitting storage.
   static const String cacheMemoryEvicted = 'cache.memory_evicted';
+
   /// An entry was removed to reclaim space or because it expired.
   static const String cacheEvicted = 'cache.evicted';
+
   /// Entries invalidated by key or tag.
   static const String cacheInvalidated = 'cache.invalidated';
+
   /// A cached entry was past its TTL when read, so it was treated as absent.
   static const String cacheExpired = 'cache.expired';
+
   /// The whole cache was cleared.
   static const String cacheCleared = 'cache.cleared';
+
   /// A network fetch was initiated.
   static const String downloadStart = 'download.start';
+
   /// Per-chunk progress. Cadence-gated; never forwarded across a bridge unless forwardTrace is set.
   static const String downloadProgress = 'download.progress';
+
   /// A network fetch finished and was stored.
   static const String downloadComplete = 'download.complete';
+
   /// A fetch failed terminally, after any retries were exhausted. `bytes` is how much of the body landed before it died, and `reason` separates a request that never produced a usable response (`request-failed`) from one whose headers were fine and whose body broke partway through (`body-failed`).
   static const String downloadFailed = 'download.failed';
+
   /// A retry was scheduled. Recovered-and-reported per the design doc's bucket B.
   static const String downloadRetry = 'download.retry';
+
   /// A request was answered from a remembered failure instead of the network - negative caching stopped it. No request was made, so this record is the only remaining evidence that anything happened; `delayMs` is how long until the asset is probed again. At debug because in the pathology it exists for (a broken asset re-requested on every render) it fires as often as the render loop.
   static const String negativeSuppressed = 'negative.suppressed';
+
   /// A terminal failure was recorded against an asset, or an existing record's window was extended after another failure. `delayMs` is the suppression window; zero means the failure is being counted but not yet suppressed, because the status has an `after` threshold this failure has not reached.
   static const String negativeRemembered = 'negative.remembered';
+
   /// An asset that had been failing answered, so its failure record is gone. `count` is how many requests the record had suppressed before the recovery - i.e. the traffic it saved.
   static const String negativeCleared = 'negative.cleared';
+
   /// The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it.
   static const String downloadOffline = 'download.offline';
+
   /// A caller cancelled, and the download carried on because other callers are still waiting for the same bytes. Their `get()` calls were deduplicated onto one transfer, so aborting it would abandon requests that nobody cancelled. The cancelling caller's own handle is cancelled either way; this record is the answer to "why is this still downloading after I cancelled it?", and the transfer stops as soon as the last interested caller lets go.
   static const String downloadCancelWithheld = 'download.cancel_withheld';
+
   /// A callback invoked while streaming a download threw, and the exception was contained instead of being allowed to unwind. It has to be: the platform HTTP layer invokes these from a C frame (libcurl's write callback) or a delegate thread, where an escaping exception is undefined behaviour and in practice a crash. `reason` names which callback. The attempt is then reported as failed, because whatever the callback was meant to do with those bytes may not have happened.
   static const String downloadCallbackThrew = 'download.callback_threw';
+
   /// A concurrent request joined an in-flight download instead of starting its own.
   static const String downloadDeduped = 'download.deduped';
+
   /// A download was cancelled by the caller. Deliberately distinct from download.failed.
   static const String downloadCancelled = 'download.cancelled';
+
   /// Conditional request returned 304; the cached entry's freshness was extended.
   static const String revalidateNotModified = 'revalidate.not_modified';
+
   /// Background revalidation failed; stale data remains served. Previously silent (design doc D6).
   static const String revalidateFailed = 'revalidate.failed';
+
   /// An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged.
   static const String revalidateUnsupported = 'revalidate.unsupported';
+
   /// A payload write failed. Includes short writes, which were previously unchecked.
   static const String storageWriteFailed = 'storage.write_failed';
+
   /// A read failed for an entry the index believed present.
   static const String storageReadFailed = 'storage.read_failed';
+
   /// Bytes that were supposed to be removed are still there. The index has already forgotten them, so nothing will ever try again - the space stays used and the cache runs above its budget. Emitted at warn because it accumulates silently.
   static const String storageDeleteFailed = 'storage.delete_failed';
+
   /// An on-disk structure could not be parsed and was reset or skipped.
   static const String storageCorrupt = 'storage.corrupt';
+
   /// Low free space triggered a pressure response.
   static const String storagePressure = 'storage.pressure';
+
   /// `src` is empty because no URL points at the bytes: either the storage is not file-backed and the runtime is not the web, or the result is a network-only one held in memory on a runtime with no in-memory URL (iOS, Flutter). Read them with `.data()`, call `.objectUrl()` for a blob URL where there is one, or configure a file-backed adapter. Emitted once per storage adapter (JS) or per cache (when an empty `src` is read): it is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to.
   static const String storageSrcUnavailable = 'storage.src_unavailable';
+
   /// The metadata index was loaded from disk. `mode` is `snapshot` when the consolidated copy in the meta doc was usable (one read) or `scan` when every per-entry record had to be opened.
   static const String indexLoaded = 'index.loaded';
+
   /// The metadata index was persisted.
   static const String indexFlushed = 'index.flushed';
+
   /// Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. `reason` says which write failed: `record-write` (one entry, `cacheKey` names it), `meta-write` (the index-wide doc, which after a checkpoint holds every entry), or `record-prune` (reclaiming records a checkpoint superseded - cosmetic, it only costs disk). Native also reports a throw from the index adapter by when it happened: `coalesced` (the background flush), `write-through`, `pushdown-freshness` (the flush before a query-pushdown eviction ranking, which then ranks in memory instead), `dispose` and `shutdown`. Unwritten changes stay pending, and the background flush retries them with a backoff that doubles from one second to a minute.
   static const String indexFlushFailed = 'index.flush_failed';
+
   /// A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead.
   static const String indexRefreshFailed = 'index.refresh_failed';
+
   /// An unparseable index record was skipped during load or refresh. Previously silent.
   static const String indexRecordSkipped = 'index.record_skipped';
+
   /// Query pushdown failed and was suspended, falling back to in-memory eviction scanning. `durationMs` is how long until it is retried. Previously a silent, permanent degradation.
   static const String indexPushdownDisabled = 'index.pushdown_disabled';
+
   /// A pushdown cooldown elapsed and the index adapter is being asked to rank again. `count` is the number of consecutive failures so far.
   static const String indexPushdownRetry = 'index.pushdown_retry';
+
   /// A sync pass found an index record whose payload is missing, and dropped the record.
   static const String indexOrphanDetected = 'index.orphan_detected';
+
   /// A storage/index reconciliation pass failed. The cache keeps serving from the index it already has, which may still name payloads that are gone. `reason` is `on-startup` or `periodic`. A failed startup pass does not count as done, so `waitForStartupSync` returns false; the periodic pass still runs on schedule.
   static const String indexSyncFailed = 'index.sync_failed';
+
   /// An index/filesystem reconciliation pass finished.
   static const String indexSyncCompleted = 'index.sync_completed';
+
   /// A range probe determined the origin does not support range requests.
   static const String httpRangeUnsupported = 'http.range_unsupported';
+
   /// The host's signed-URL resolver produced a fresh URL. The URL itself is never logged.
   static const String signedUrlResolved = 'signed_url.resolved';
+
   /// A signed URL was rejected by the origin, triggering one free re-resolution.
   static const String signedUrlExpired = 'signed_url.expired';
+
   /// A signed-URL resolver threw, so no URL could be minted. The error propagates to the caller, which reports the outcome - this record names the cause, which the caller's error alone would not.
   static const String signedUrlResolveFailed = 'signed_url.resolve_failed';
+
   /// An eviction pass completed.
   static const String evictionRun = 'eviction.run';
+
   /// The cache is over its size budget and the pass could not bring it back under - everything left is pinned, protected, or a plugin refused. Nothing retries harder than the next scheduled pass, so a cache in this state stays over budget indefinitely. `reason` is `all-candidates-vetoed`, `removal-failed` (native: every remaining candidate's removal threw, see `eviction.failed`) or `no-candidates`.
   static const String evictionBlocked = 'eviction.blocked';
+
   /// Eviction failed, and the failure was contained rather than allowed to escape the pass. In JS, `reason` names the scheduled pass that threw (`scheduled-cleanup`, `proactive-sweep`, `idle-sweep`); those passes previously discarded the promise, so a failing sweep surfaced only as an unhandled rejection - or not at all. Native reports at a finer grain: `remove-threw` (the storage or index adapter threw while removing `cacheKey`; the key is left in place and skipped for the rest of the pass, and the pass carries on with the next candidate), `policy-threw` (the eviction policy threw while ranking; the pass ends), and the background stage names above plus `storage-pressure` for anything that reached the cleanup thread, which keeps running.
   static const String evictionFailed = 'eviction.failed';
+
   /// A plugin vetoed the eviction of an entry.
   static const String evictionVetoed = 'eviction.vetoed';
+
   /// An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy. A throw from `cacheWillEvict` counts as a veto: the entry is kept.
   static const String pluginHookFailed = 'plugin.hook_failed';
+
   /// A `get()` failed and a plugin's `handlerDidError` answered it with a different stored entry, such as a placeholder or an offline page. The caller gets a successful result marked `fromFallback`; `error` is the failure it stands in for.
   static const String pluginFallbackServed = 'plugin.fallback_served';
+
   /// An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained.
   static const String listenerThrew = 'listener.threw';
+
   /// A factory was registered under the name of a built-in implementation, such as the `filesystem` storage or index adapter, so caches created from now on that select that name get the registered one. Usually deliberate; logged so it is never a surprise.
-  static const String extensionBuiltinOverridden = 'extension.builtin_overridden';
+  static const String extensionBuiltinOverridden =
+      'extension.builtin_overridden';
+
   /// A host-implemented service did not answer in time: a URL signer that left its `mc_call_t` uncompleted past the connect timeout, failing the operation with `EXTENSION_TIMEOUT`, or an HTTP transport that sent nothing on an exchange for the connect plus stall timeout, failing the fetch as a timeout. A late answer is ignored. A host that is blocked inside a cache call on the thread meant to answer would look exactly like this.
   static const String extensionCallTimedOut = 'extension.call_timed_out';
+
   /// An HTTP transport vtable was refused by `mc_http_transport_wrap`, which returned NULL and left `mc_last_error` saying why: `null-vtable`, `struct-too-small` (with `message` giving the sizes) or `missing-method` (with `message` naming the method). Nothing was wrapped.
-  static const String extensionRegistrationRejected = 'extension.registration_rejected';
+  static const String extensionRegistrationRejected =
+      'extension.registration_rejected';
+
   /// A video streaming session was created.
   static const String videoSessionOpened = 'video.session_opened';
+
   /// A video streaming session was torn down.
   static const String videoSessionClosed = 'video.session_closed';
+
   /// The prefetch window advanced. Hot path; trace-gated.
   static const String videoWindowExtended = 'video.window_extended';
+
   /// A player read found no bytes at its offset and went round again, or ended early. The usual cause is the download not keeping up with playback, so a run of these is the signature of a stall the user can see.
   static const String videoReadStalled = 'video.read_stalled';
+
   /// Periodic progress of a player read loop. Hot path; sampled and trace-gated.
   static const String videoReadProgress = 'video.read_progress';
+
   /// A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured.
   static const String videoTeeResized = 'video.tee_resized';
+
   /// The opening probe settled the asset's size and range support. `reason` says where the answer came from - 'cache' when a stored sidecar avoided a network round-trip, 'network' after a HEAD, 'cache-only' when probing was skipped entirely.
   static const String videoProbeResolved = 'video.probe_resolved';
+
   /// The MP4 metadata box was located, either inferred from the layout or fetched. Playback cannot begin without it, so its size and position are the first thing to look at when a video starts slowly.
   static const String videoMoovResolved = 'video.moov_resolved';
+
   /// Fetching the MP4 metadata box up front failed. Recovered: it is fetched again lazily when playback needs it, at the cost of a stall.
   static const String videoMoovFailed = 'video.moov_failed';
+
   /// A cache-only read was answered with holes in it, because the missing bytes were not allowed to be fetched. The player receives less than it asked for and may stall - the most common reason a cache-only session behaves unlike an online one.
   static const String videoGapServed = 'video.gap_served';
+
   /// A background prefetch pass failed. The next pass will try again, so only the first failure of a session is reported at this level - a repeatedly failing prefetch loop should not fill the log at one record per second.
   static const String videoPrefetchFailed = 'video.prefetch_failed';
+
   /// A streaming session could not start or continue, and the failure was surfaced to the caller. Distinct from the recoverable cases above: after this, there is no playback.
   static const String videoSessionFailed = 'video.session_failed';
+
   /// A player's own request for a segment or manifest was answered from the cache by one of the player integrations, rather than going to the network. Confirms an integration is actually engaged, which is the first question when a player appears to ignore the cache.
   static const String videoSegmentServed = 'video.segment_served';
+
   /// Playback jumped to a new position and the session re-aimed its downloads. Seeks are the usual explanation for a burst of range requests and for bytes being fetched out of order.
   static const String videoSeek = 'video.seek';
+
   /// Progress through the phase before a single frame can play: parsing the container, waiting for the header bytes to arrive, and handing the initialisation segment to the decoder. A video that never starts is nearly always stuck in one of these three steps.
   static const String videoInitSegment = 'video.init_segment';
+
   /// One media fragment was handed to the decoder. Per-fragment and therefore trace-only; useful when a video plays but stalls at a particular point.
   static const String videoFragmentAppended = 'video.fragment_appended';
+
   /// Playback started, paused or resumed, and what the session decided to do about downloads. Explains why fetching stopped - or didn't - when a user paused.
   static const String videoPlaybackState = 'video.playback_state';
+
   /// The decoder refused a media segment. `reason` 'quota-exceeded' is routine on long videos and is recovered by flushing already-played data; any other reason means the segment itself was rejected and playback will not advance past it, which otherwise shows up only as a video that stops for no visible cause.
   static const String videoAppendFailed = 'video.append_failed';
+
   /// An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally.
   static const String videoMemberFailed = 'video.member_failed';
+
   /// A local HLS proxy bound a loopback port and is serving rewritten playlists. Info rather than debug because the port is what a player connects to, and a wrong or absent one explains an otherwise mystifying playback failure.
   static const String videoProxyStarted = 'video.proxy_started';
+
   /// The local HLS proxy released its port; no player is using it any more.
   static const String videoProxyStopped = 'video.proxy_stopped';
+
   /// The local HLS proxy could not bind or its listener failed. HLS playback cannot start, so this is the record that explains it.
   static const String videoProxyFailed = 'video.proxy_failed';
+
   /// A call was made in a way that cannot do what it appears to ask for - an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer.
   static const String apiMisuse = 'api.misuse';
+
   /// A public entry point failed somewhere it cannot return the error to the caller - a callback-based binding whose callback will now never fire, or a fire-and-forget schedule that was never scheduled. Without this record the symptom is nothing happening at all.
   static const String apiCallFailed = 'api.call_failed';
+
   /// A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only.
   static const String bridgeCallFailed = 'bridge.call_failed';
+
   /// Cookies were handed between the app's own HTTP client and the cache's, in the `mode` direction (load or store). Only Flutter needs this: its `dart:io` client keeps cookies inside the Dart VM, where OkHttp and URLSession cannot see them.
   static const String httpCookiesBridged = 'http.cookies_bridged';
+
   /// A cookie hand-off failed, so requests will go out without the session the app believes it established. The request itself is not failed for this - the origin's 401 is the honest answer - but the cause would otherwise be invisible.
   static const String httpCookieBridgeFailed = 'http.cookie_bridge_failed';
 }
@@ -275,48 +366,70 @@ class ErrorCodes {
 
   /// A cache-only request found nothing cached.
   static const String cacheOnlyMiss = 'CACHE_ONLY_MISS';
+
   /// The origin returned a non-success status.
   static const String httpError = 'HTTP_ERROR';
+
   /// A signed URL was rejected and could not be re-resolved.
   static const String signedUrlExpired = 'SIGNED_URL_EXPIRED';
+
   /// Downloaded byte count did not match the advertised Content-Length.
   static const String contentLengthMismatch = 'CONTENT_LENGTH_MISMATCH';
+
   /// A request or reconnection exceeded its time budget.
   static const String networkTimeout = 'NETWORK_TIMEOUT';
+
   /// No network was available and the request could not be served from cache.
   static const String offline = 'OFFLINE';
+
   /// The operation was cancelled by the caller.
   static const String aborted = 'ABORTED';
+
   /// Configuration was invalid or internally inconsistent.
   static const String configError = 'CONFIG_ERROR';
+
   /// A storage adapter operation failed.
   static const String storageError = 'STORAGE_ERROR';
+
   /// A platform capability required by the operation is unavailable.
   static const String platformError = 'PLATFORM_ERROR';
+
   /// An app-supplied plugin hook failed in a way that aborts the operation.
   static const String pluginError = 'PLUGIN_ERROR';
+
   /// A cross-boundary call failed for reasons unrelated to the cache itself.
   static const String bridgeError = 'BRIDGE_ERROR';
+
   /// The requested cache strategy is not recognised.
   static const String unknownStrategy = 'UNKNOWN_STRATEGY';
+
   /// Two different strategies were registered under one type, or a custom strategy claimed a built-in type.
   static const String strategyTypeConflict = 'STRATEGY_TYPE_CONFLICT';
+
   /// A strategy resolved with a result its own handler did not produce.
   static const String strategyResultInvalid = 'STRATEGY_RESULT_INVALID';
+
   /// A strategy stopped waiting for a download at its deadline; the download itself keeps running.
   static const String deadlineExceeded = 'DEADLINE_EXCEEDED';
+
   /// A response body was requested but is no longer available.
   static const String bodyUnavailable = 'BODY_UNAVAILABLE';
+
   /// A network-only body exceeded maxInMemoryBodyBytes (default 100 MB, set on the cache config or per request). Network-only bodies are held in memory; raise the cap, use stream() for video or network-first for large files.
   static const String bodyTooLarge = 'BODY_TOO_LARGE';
+
   /// The operation needs a cached entry for the key and there is none.
   static const String entryNotFound = 'ENTRY_NOT_FOUND';
+
   /// The entry has no URL to fetch from - it was stored with put() and no URL.
   static const String noSourceUrl = 'NO_SOURCE_URL';
+
   /// A host-supplied extension (adapter, policy, plugin or strategy implemented through the C API) reported failure without a more specific code.
   static const String extensionFailed = 'EXTENSION_FAILED';
+
   /// A host-supplied extension did not complete a deferred call within its timeout.
   static const String extensionTimeout = 'EXTENSION_TIMEOUT';
+
   /// The storage adapter holds this entry's bytes but cannot read them back - a write-only or metadata-only backend. Unlike a miss, refetching would not help.
   static const String storageUnreadable = 'STORAGE_UNREADABLE';
 }

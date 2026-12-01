@@ -23,7 +23,7 @@ class CacheStrategy {
   final Map<String, Object> _config;
 
   const CacheStrategy(this.type, [Map<String, Object> config = const {}])
-      : _config = config;
+    : _config = config;
 
   /// Options handed to the strategy's factory: `int`, `double`, `String` or
   /// `bool` values.
@@ -45,12 +45,16 @@ class CacheStrategy {
 
   /// The built-in named [type] when [config] holds only options it models,
   /// else a plain [CacheStrategy] carrying [config] as given.
-  static CacheStrategy fromType(String type,
-      [Map<String, Object> config = const {}]) {
+  static CacheStrategy fromType(
+    String type, [
+    Map<String, Object> config = const {},
+  ]) {
     if (type == networkFirst.type &&
         config.keys.every((k) => k == 'fallbackAfterMs')) {
       final ms = config['fallbackAfterMs'];
-      return ms is num ? NetworkFirst(fallbackAfterMs: ms.toInt()) : networkFirst;
+      return ms is num
+          ? NetworkFirst(fallbackAfterMs: ms.toInt())
+          : networkFirst;
     }
     if (config.isNotEmpty) return CacheStrategy(type, config);
     for (final s in _builtIns) {
@@ -68,9 +72,11 @@ class CacheStrategy {
 
   @override
   int get hashCode => Object.hash(
-      type,
-      Object.hashAllUnordered(
-          config.entries.map((e) => Object.hash(e.key, e.value))));
+    type,
+    Object.hashAllUnordered(
+      config.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+  );
 
   @override
   String toString() =>
@@ -174,11 +180,7 @@ class StatusCodeRetryConfig {
   /// Override the HTTP-lane `maxRetries` for this status code.
   final int? maxRetries;
 
-  const StatusCodeRetryConfig({
-    this.retry,
-    this.backoffMs,
-    this.maxRetries,
-  });
+  const StatusCodeRetryConfig({this.retry, this.backoffMs, this.maxRetries});
 
   Map<String, dynamic> toJson() {
     final m = <String, dynamic>{};
@@ -260,8 +262,9 @@ class HttpRetryConfig {
       raw.forEach((k, v) {
         final code = int.tryParse('$k');
         if (code != null && v is Map) {
-          parsed[code] =
-              StatusCodeRetryConfig.fromJson(Map<String, dynamic>.from(v));
+          parsed[code] = StatusCodeRetryConfig.fromJson(
+            Map<String, dynamic>.from(v),
+          );
         }
       });
       if (parsed.isNotEmpty) perStatus = parsed;
@@ -419,15 +422,15 @@ class TransportTimeouts {
   const TransportTimeouts({this.connectMs, this.stallMs});
 
   Map<String, dynamic> toJson() => {
-        if (connectMs != null) 'connectMs': connectMs,
-        if (stallMs != null) 'stallMs': stallMs,
-      };
+    if (connectMs != null) 'connectMs': connectMs,
+    if (stallMs != null) 'stallMs': stallMs,
+  };
 
   /// This value with any unset field taken from [base].
   TransportTimeouts over(TransportTimeouts? base) => TransportTimeouts(
-        connectMs: connectMs ?? base?.connectMs,
-        stallMs: stallMs ?? base?.stallMs,
-      );
+    connectMs: connectMs ?? base?.connectMs,
+    stallMs: stallMs ?? base?.stallMs,
+  );
 }
 
 /// Per-status-code negative-cache behaviour. See [NegativeCacheConfig].
@@ -628,15 +631,15 @@ class FailureRecord {
       suppressUntil > now.millisecondsSinceEpoch;
 
   factory FailureRecord.fromJson(Map<String, dynamic> json) => FailureRecord(
-        status: (json['status'] as num?)?.toInt() ?? 0,
-        errorCode: json['errorCode'] as String? ?? '',
-        reason: json['reason'] as String? ?? '',
-        firstFailedAt: (json['firstFailedAt'] as num?)?.toInt() ?? 0,
-        lastFailedAt: (json['lastFailedAt'] as num?)?.toInt() ?? 0,
-        consecutive: (json['consecutive'] as num?)?.toInt() ?? 0,
-        suppressUntil: (json['suppressUntil'] as num?)?.toInt() ?? 0,
-        suppressedHits: (json['suppressedHits'] as num?)?.toInt() ?? 0,
-      );
+    status: (json['status'] as num?)?.toInt() ?? 0,
+    errorCode: json['errorCode'] as String? ?? '',
+    reason: json['reason'] as String? ?? '',
+    firstFailedAt: (json['firstFailedAt'] as num?)?.toInt() ?? 0,
+    lastFailedAt: (json['lastFailedAt'] as num?)?.toInt() ?? 0,
+    consecutive: (json['consecutive'] as num?)?.toInt() ?? 0,
+    suppressUntil: (json['suppressUntil'] as num?)?.toInt() ?? 0,
+    suppressedHits: (json['suppressedHits'] as num?)?.toInt() ?? 0,
+  );
 }
 
 enum EvictionPolicyType {
@@ -667,6 +670,7 @@ enum EvictionPolicyType {
 class EvictionPolicyWithConfig {
   /// Required. The C++ factory name registered via `registerEvictionPolicyFactory()`.
   final String type;
+
   /// Config values: int, double, String, or bool.
   final Map<String, Object> config;
 
@@ -689,6 +693,7 @@ class EvictionPolicyWithConfig {
 class CachePluginConfig {
   /// Required. The name registered via `registerCachePluginFactory()` (C++).
   final String type;
+
   /// Scalar config values: `int`, `double`, `String`, or `bool`.
   final Map<String, Object> config;
 
@@ -817,10 +822,10 @@ enum CacheLocation {
   /// [cache] for null, empty, or an unrecognised value - the same fallback the
   /// native side applies, so a mismatch degrades identically at both ends.
   static CacheLocation fromWire(String? value) => switch (value) {
-        'files' => CacheLocation.files,
-        'documents' => CacheLocation.documents,
-        _ => CacheLocation.cache,
-      };
+    'files' => CacheLocation.files,
+    'documents' => CacheLocation.documents,
+    _ => CacheLocation.cache,
+  };
 }
 
 /// The two-valued vocabulary shared by [CacheConfig.videoStorageMode] and
@@ -839,10 +844,10 @@ enum VideoShape {
   /// `null` for null, empty, or an unrecognised value - "unset", which the
   /// core acts on differently from an explicit [whole].
   static VideoShape? fromWire(String? value) => switch (value) {
-        'whole' => VideoShape.whole,
-        'chunk' => VideoShape.chunk,
-        _ => null,
-      };
+    'whole' => VideoShape.whole,
+    'chunk' => VideoShape.chunk,
+    _ => null,
+  };
 }
 
 /// Cache-level default streaming behaviour for video sessions, applied when the
@@ -909,12 +914,15 @@ class CacheConfig {
   /// Ignored when [basePath] is set, which names the directory outright.
   final String name;
   final int maxSizeBytes;
+
   /// The strategy a request uses when neither it nor its entry names one.
   final CacheStrategy strategy;
+
   /// Configured strategy instances, so a bare type (per request, or persisted
   /// on an entry) resolves to the options given here. A duplicate or
   /// unregistered type is skipped with a `config.option_downgraded` warning.
   final List<CacheStrategy> strategies;
+
   /// TTL in seconds for cached entries.
   ///
   /// * `null` (default) - use server Cache-Control / Expires headers. If no
@@ -922,6 +930,7 @@ class CacheConfig {
   /// * `0` - expire immediately (forces revalidation every time).
   /// * `> 0` - explicit TTL in seconds. Server headers are completely ignored.
   final int? ttl;
+
   /// Cap on concurrent in-flight downloads.
   ///
   /// `0` / `-1` (the default) means "unlimited" - the underlying C++
@@ -932,16 +941,20 @@ class CacheConfig {
   /// impose a strict app-level cap (e.g. `2` on metered connections).
   final int maxConcurrentDownloads;
   final int cleanupIntervalMs;
+
   /// Emit-side coalescing for `downloadProgress` events - per-key minimum
   /// interval (ms) between deliveries. Terminal (100%) always flushes. Default
   /// 100. Set `0` to emit every HTTP chunk. Independent of `cacheProgress*`.
   final int downloadProgressIntervalMs;
+
   /// Emit-side coalescing for `downloadProgress` events - minimum byte advance
   /// between deliveries. Default 0 (disabled). OR-combined with the interval.
   final int downloadProgressMinBytes;
+
   /// Emit-side coalescing for `cacheProgress` (streamed-write) events - per-key
   /// minimum interval (ms) between deliveries. Default 100.
   final int cacheProgressIntervalMs;
+
   /// Emit-side coalescing for `cacheProgress` events - minimum byte advance
   /// between deliveries. Default 0 (disabled).
   final int cacheProgressMinBytes;
@@ -977,14 +990,18 @@ class CacheConfig {
   /// unredacted one in a log aggregator is a working credential in a log
   /// aggregator. Turn it off only for local debugging.
   final bool redactUrls;
+
   /// Unified retry policy. `null` uses the native defaults (see [RetryConfig]).
   final RetryConfig? retry;
+
   /// Per-attempt transport timeouts. `null` uses the native defaults (see
   /// [TransportTimeouts]).
   final TransportTimeouts? timeouts;
+
   /// Negative caching - stop re-requesting an asset that keeps failing.
   /// Off until `NegativeCacheConfig(enabled: true)`; see [NegativeCacheConfig].
   final NegativeCacheConfig? negativeCache;
+
   /// Built-in: `EvictionPolicyType.lru`, `.lfu`, `.decay`.
   /// Custom C++ factory: pass the registered type name as a string,
   /// or use [EvictionPolicyWithConfig] for parameters:
@@ -1001,6 +1018,7 @@ class CacheConfig {
   final double ageWeight;
   final ProactiveSweepConfig proactiveSweep;
   final IdleCacheDecayConfig idleCacheDecay;
+
   /// How a streamed video's bytes are laid out. `null` (default) means "not
   /// specified", which resolves to [VideoShape.whole] - one growable file -
   /// except where asking for chunk eviction promotes it (see
@@ -1030,6 +1048,7 @@ class CacheConfig {
   /// [StreamingSessionOptions] field always wins; these apply when it is unset.
   final VideoPrefetchConfig? videoPrefetch;
   final bool includeQueryString;
+
   /// On-disk layout for cached entries inside the resolved cache directory.
   ///
   /// - `'mirror'` (default): cacheKey path segments preserved as folders
@@ -1039,10 +1058,12 @@ class CacheConfig {
   ///   with an `-<8-hex(key)>` suffix on the basename.
   /// - `'hashed'`: legacy opaque shape (`<dir>/<fnv1a64-hex>/<basename>`).
   final String layout;
+
   /// Cache-level default naming strategy (`'original'` | `'uuid'`).
   /// Per-request `naming` always wins. Defaults to `'original'` (URL
   /// basename).
   final String naming;
+
   /// When `true`, server `Cache-Control` / `Expires` headers are ignored for
   /// every request against this cache; only explicit [ttl] (cache-level)
   /// or per-request [GetOptions.ttl] decides entry lifetime.
@@ -1257,11 +1278,11 @@ class IndexPersistenceConfig {
   });
 
   Map<String, Object> toJson() => {
-        'mode': mode,
-        'debounceMs': debounceMs,
-        'maxDelayMs': maxDelayMs,
-        'maxBatch': maxBatch,
-      };
+    'mode': mode,
+    'debounceMs': debounceMs,
+    'maxDelayMs': maxDelayMs,
+    'maxBatch': maxBatch,
+  };
 }
 
 /// Cross-realm index coherence - for sharing one backing index across
@@ -1281,10 +1302,10 @@ class IndexCoherenceConfig {
   });
 
   Map<String, Object> toJson() => {
-        'shared': shared,
-        'readThrough': readThrough,
-        'staleMs': staleMs,
-      };
+    'shared': shared,
+    'readThrough': readThrough,
+    'staleMs': staleMs,
+  };
 }
 
 /// Reconciling the index against what is actually on disk.
@@ -1329,11 +1350,11 @@ class SyncConfig {
   });
 
   Map<String, Object> toJson() => {
-        'onStartup': onStartup,
-        'periodic': periodic,
-        'intervalMs': intervalMs,
-        'removeOrphanedFiles': removeOrphanedFiles,
-      };
+    'onStartup': onStartup,
+    'periodic': periodic,
+    'intervalMs': intervalMs,
+    'removeOrphanedFiles': removeOrphanedFiles,
+  };
 }
 
 /// Opt-in storage-pressure eviction (storage-pressure design). When the
@@ -1372,13 +1393,13 @@ class StoragePressureConfig {
   });
 
   Map<String, Object> toJson() => {
-        'enabled': enabled,
-        'thresholdBytes': thresholdBytes,
-        'targetFreeBytes': targetFreeBytes,
-        'minBudgetBytes': minBudgetBytes,
-        'aggressiveness': aggressiveness,
-        'cooldownMs': cooldownMs,
-      };
+    'enabled': enabled,
+    'thresholdBytes': thresholdBytes,
+    'targetFreeBytes': targetFreeBytes,
+    'minBudgetBytes': minBudgetBytes,
+    'aggressiveness': aggressiveness,
+    'cooldownMs': cooldownMs,
+  };
 }
 
 /// Persistable subset of [GetOptions] / [PutOptions] surfaced on a
@@ -1394,6 +1415,7 @@ class RequestDefaults {
   final bool? includeQueryString;
   final String? credentials;
   final String? naming;
+
   /// Content version stamp (web `version`); `null` = unset.
   final String? version;
   final Map<String, String>? headers;
@@ -1507,6 +1529,7 @@ class GetOptions {
   /// [CacheConfig.strategy]. Any non-null value - `cacheFirst`
   /// included - overrides both.
   final CacheStrategy? strategy;
+
   /// TTL in seconds for this request.
   ///
   /// * `null` (default) - fall through to [CacheConfig.ttl], then
@@ -1520,26 +1543,32 @@ class GetOptions {
   final Map<String, String> headers;
   final bool? includeQueryString;
   final SignedUrlResolver? resolveSignedUrl;
+
   /// Per-request retry override. Shallow-merged into the cache-level
   /// [CacheConfig.retry] by the native core.
   final RetryConfig? retry;
+
   /// Per-request transport timeouts; unset fields inherit
   /// [CacheConfig.timeouts].
   final TransportTimeouts? timeouts;
+
   /// Per-request negative cache override, sparse-merged over the cache policy.
   /// `NegativeCacheConfig(consult: false)` is the escape hatch behind a
   /// user-facing "try again": it bypasses an active suppression window for this
   /// one request without erasing the history that justified it.
   final NegativeCacheConfig? negativeCache;
+
   /// Per-request cap on a body held in memory, in bytes. `null` inherits
   /// [CacheConfig.maxInMemoryBodyBytes].
   final int? maxInMemoryBodyBytes;
+
   /// When `true`, the entry is pinned on fetch - it survives eviction until
   /// explicitly unpinned via [MediaCache.unpin]. Mirrors `pinned` on every
   /// other binding's `GetOptions` (web, RN, Capacitor, Swift, Kotlin) and
   /// the C-API's `mc_get_options_t.pinned`. Added in Bucket B5 (April 2026)
   /// to close the field-set parity gap.
   final bool pinned;
+
   /// Download priority for this request. Mirrors the cross-platform
   /// [DownloadPriority] enum surfaced on every other binding's `GetOptions`
   /// (web `CacheRequestOptions.priority`, RN `BackendGetOptions.priority`,
@@ -1602,23 +1631,23 @@ class GetOptions {
 /// [cacheKey] pinned so the signed URL never becomes the key, and the resolver
 /// left out. Not exported.
 GetOptions resolvedGetOptions(GetOptions opts, String cacheKey) => GetOptions(
-      strategy: opts.strategy,
-      ttl: opts.ttl,
-      cacheKey: cacheKey,
-      ignoreServerHeaders: opts.ignoreServerHeaders,
-      tags: opts.tags,
-      headers: opts.headers,
-      includeQueryString: opts.includeQueryString,
-      retry: opts.retry,
-      timeouts: opts.timeouts,
-      negativeCache: opts.negativeCache,
-      maxInMemoryBodyBytes: opts.maxInMemoryBodyBytes,
-      pinned: opts.pinned,
-      priority: opts.priority,
-      range: opts.range,
-      rangeSeconds: opts.rangeSeconds,
-      version: opts.version,
-    );
+  strategy: opts.strategy,
+  ttl: opts.ttl,
+  cacheKey: cacheKey,
+  ignoreServerHeaders: opts.ignoreServerHeaders,
+  tags: opts.tags,
+  headers: opts.headers,
+  includeQueryString: opts.includeQueryString,
+  retry: opts.retry,
+  timeouts: opts.timeouts,
+  negativeCache: opts.negativeCache,
+  maxInMemoryBodyBytes: opts.maxInMemoryBodyBytes,
+  pinned: opts.pinned,
+  priority: opts.priority,
+  range: opts.range,
+  rangeSeconds: opts.rangeSeconds,
+  version: opts.version,
+);
 
 /// One entry in a batch [MediaCache.prefetch] - a URL plus its own per-URL
 /// [GetOptions]. The only prefetch form that can carry a per-URL
@@ -1736,19 +1765,16 @@ class CachedMedia {
   final void Function()? _onEmptySrcRead;
 
   const CachedMedia({
-    required String src,
+    required this._src,
     required this.fromCache,
     this.fromFallback = false,
     required this.sizeBytes,
     required this.cacheKey,
     this.error,
-    Uint8List? body,
-    Future<Uint8List?> Function()? readStored,
-    void Function()? onEmptySrcRead,
-  })  : _src = src,
-        _body = body,
-        _readStored = readStored,
-        _onEmptySrcRead = onEmptySrcRead;
+    this._body,
+    this._readStored,
+    this._onEmptySrcRead,
+  });
 }
 
 /// [CachedMedia.src] without the empty-`src` warning, for SDK code that only
@@ -1946,14 +1972,17 @@ enum RevalidateStatus {
   final String wireName;
   const RevalidateStatus(this.wireName);
 
-  static RevalidateStatus fromWireName(String? name) => RevalidateStatus.values
-      .firstWhere((s) => s.wireName == name, orElse: () => RevalidateStatus.failed);
+  static RevalidateStatus fromWireName(String? name) =>
+      RevalidateStatus.values.firstWhere(
+        (s) => s.wireName == name,
+        orElse: () => RevalidateStatus.failed,
+      );
 
   /// From the C API's `MC_REVALIDATE_*`, which follow declaration order.
   static RevalidateStatus fromNative(int status) =>
       status >= 0 && status < RevalidateStatus.values.length
-          ? RevalidateStatus.values[status]
-          : RevalidateStatus.failed;
+      ? RevalidateStatus.values[status]
+      : RevalidateStatus.failed;
 }
 
 class RevalidateResult {
@@ -1985,7 +2014,8 @@ class RevalidateResult {
   });
 
   bool get settled =>
-      status == RevalidateStatus.updated || status == RevalidateStatus.notModified;
+      status == RevalidateStatus.updated ||
+      status == RevalidateStatus.notModified;
 }
 
 class CacheEvent {
@@ -2287,10 +2317,9 @@ class MediaCacheException implements Exception {
   /// [code] comes from the core when it has one to give; without it the code is
   /// inferred from the message, which is all the native result used to carry.
   MediaCacheException(this.message, [String? code])
-      : code = code ??
-            (message.startsWith('cache-only')
-                ? 'CACHE_ONLY_MISS'
-                : 'GET_FAILED');
+    : code =
+          code ??
+          (message.startsWith('cache-only') ? 'CACHE_ONLY_MISS' : 'GET_FAILED');
 
   /// The negative cache answered from a remembered failure and **no request
   /// was made** - distinct from a request that was made and failed.
@@ -2416,7 +2445,6 @@ class CacheProgress {
     required this.ranges,
   });
 }
-
 
 // ── Handle & live state ─────────────────────────────────────────
 
@@ -2552,4 +2580,3 @@ class SubscribeOptions {
     this.trailing = true,
   });
 }
-

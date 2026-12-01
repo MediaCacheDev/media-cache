@@ -49,16 +49,17 @@ void main() {
   });
 
   group('a stored body with no file', () {
-    CachedMedia stored(Future<Uint8List?> Function() readStored,
-            {void Function()? onEmptySrcRead}) =>
-        CachedMedia(
-          src: '',
-          fromCache: true,
-          sizeBytes: 7,
-          cacheKey: 'k',
-          readStored: readStored,
-          onEmptySrcRead: onEmptySrcRead,
-        );
+    CachedMedia stored(
+      Future<Uint8List?> Function() readStored, {
+      void Function()? onEmptySrcRead,
+    }) => CachedMedia(
+      src: '',
+      fromCache: true,
+      sizeBytes: 7,
+      cacheKey: 'k',
+      readStored: readStored,
+      onEmptySrcRead: onEmptySrcRead,
+    );
 
     test('data and text read through the cache', () async {
       var reads = 0;

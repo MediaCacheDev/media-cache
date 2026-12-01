@@ -49,10 +49,14 @@ void main() {
       cookieHeadersSeen.add(request.headers.value(HttpHeaders.cookieHeader));
       switch (request.uri.path) {
         case '/login':
-          request.response.headers
-              .add(HttpHeaders.setCookieHeader, 'sid=abc123; Path=/');
-          request.response.headers
-              .add(HttpHeaders.setCookieHeader, 'theme=dark; Path=/');
+          request.response.headers.add(
+            HttpHeaders.setCookieHeader,
+            'sid=abc123; Path=/',
+          );
+          request.response.headers.add(
+            HttpHeaders.setCookieHeader,
+            'theme=dark; Path=/',
+          );
           break;
         case '/plain':
           break;
@@ -64,8 +68,11 @@ void main() {
 
   tearDown(() async => server.close(force: true));
 
-  Future<HttpClientResponse> fetch(HttpClient client, String path,
-      {void Function(HttpClientRequest)? before}) async {
+  Future<HttpClientResponse> fetch(
+    HttpClient client,
+    String path, {
+    void Function(HttpClientRequest)? before,
+  }) async {
     final request = await client.getUrl(base.replace(path: path));
     before?.call(request);
     final response = await request.close();
@@ -73,10 +80,13 @@ void main() {
     return response;
   }
 
-  HttpClient clientFor(MediaCacheCookies cookies,
-          {bool Function(Uri)? shouldSync}) =>
-      MediaCacheHttpOverrides(cookies, shouldSync: shouldSync)
-          .createHttpClient(null);
+  HttpClient clientFor(
+    MediaCacheCookies cookies, {
+    bool Function(Uri)? shouldSync,
+  }) => MediaCacheHttpOverrides(
+    cookies,
+    shouldSync: shouldSync,
+  ).createHttpClient(null);
 
   test('a Set-Cookie the app receives is handed to the cache', () async {
     final cookies = _FakeCookies();
@@ -84,8 +94,10 @@ void main() {
 
     expect(cookies.stores, hasLength(1));
     expect(cookies.stores.single.key.path, '/login');
-    expect(cookies.stores.single.value,
-        ['sid=abc123; Path=/', 'theme=dark; Path=/']);
+    expect(cookies.stores.single.value, [
+      'sid=abc123; Path=/',
+      'theme=dark; Path=/',
+    ]);
   });
 
   test('every Set-Cookie line is passed through unparsed', () async {
@@ -97,7 +109,8 @@ void main() {
   });
 
   test('close() does not complete until the cookies have landed', () async {
-    final cookies = _FakeCookies()..storeDelay = const Duration(milliseconds: 80);
+    final cookies = _FakeCookies()
+      ..storeDelay = const Duration(milliseconds: 80);
     final client = clientFor(cookies);
 
     final request = await client.getUrl(base.replace(path: '/login'));
@@ -190,8 +203,11 @@ void main() {
     MediaCacheHttpOverrides.install(_FakeCookies());
 
     HttpClient().close();
-    expect(inner.created, 1,
-        reason: 'the previous override should still be building the client');
+    expect(
+      inner.created,
+      1,
+      reason: 'the previous override should still be building the client',
+    );
   });
 
   test('installing twice for one cache does not stack a second bridge', () {

@@ -20,30 +20,26 @@ void main() {
     nextResult = null;
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      const MethodChannel('media_cache'),
-      (MethodCall call) async {
-        log.add(call);
-        return nextResult;
-      },
-    );
+        .setMockMethodCallHandler(const MethodChannel('media_cache'), (
+          MethodCall call,
+        ) async {
+          log.add(call);
+          return nextResult;
+        });
   });
 
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      const MethodChannel('media_cache'),
-      null,
-    );
+        .setMockMethodCallHandler(const MethodChannel('media_cache'), null);
   });
 
-  CacheConfig defaultConfig({String basePath = '/tmp/mc'}) => CacheConfig(
-        basePath: basePath,
-        maxSizeBytes: 100 * 1024 * 1024,
-      );
+  CacheConfig defaultConfig({String basePath = '/tmp/mc'}) =>
+      CacheConfig(basePath: basePath, maxSizeBytes: 100 * 1024 * 1024);
 
-  Map<String, Object?> getReply(Map<String, Object?> result, {Uint8List? body}) =>
-      {'json': jsonEncode(result), if (body != null) 'body': body};
+  Map<String, Object?> getReply(
+    Map<String, Object?> result, {
+    Uint8List? body,
+  }) => {'json': jsonEncode(result), 'body': ?body};
 
   Future<void> initWithDefaults() async {
     nextResult = <String, dynamic>{'cachePtr': 42, 'connectivityPtr': 7};
@@ -73,37 +69,44 @@ void main() {
       expect(onEventCalls, isNotEmpty);
     });
 
-    test('init sends location and name so native can resolve a directory',
-        () async {
-      nextResult = <String, dynamic>{'cachePtr': 12, 'connectivityPtr': 0};
-      await cache.init(const CacheConfig(
-        location: CacheLocation.files,
-        name: 'thumbs',
-      ));
+    test(
+      'init sends location and name so native can resolve a directory',
+      () async {
+        nextResult = <String, dynamic>{'cachePtr': 12, 'connectivityPtr': 0};
+        await cache.init(
+          const CacheConfig(location: CacheLocation.files, name: 'thumbs'),
+        );
 
-      final createCall = log.firstWhere((c) => c.method == 'create');
-      // Null rather than absent, and the location carried as its wire string:
-      // the plugin resolves `location` + `name` through the same platform SDK
-      // React Native and Capacitor use, so all three land in one directory for
-      // one name. A `basePath` here would win over both.
-      expect(createCall.arguments['basePath'], isNull);
-      expect(createCall.arguments['location'], 'files');
-      expect(createCall.arguments['name'], 'thumbs');
-    });
+        final createCall = log.firstWhere((c) => c.method == 'create');
+        // Null rather than absent, and the location carried as its wire string:
+        // the plugin resolves `location` + `name` through the same platform SDK
+        // React Native and Capacitor use, so all three land in one directory for
+        // one name. A `basePath` here would win over both.
+        expect(createCall.arguments['basePath'], isNull);
+        expect(createCall.arguments['location'], 'files');
+        expect(createCall.arguments['name'], 'thumbs');
+      },
+    );
 
     test('init sends maxInMemoryBodyBytes only when set', () async {
       nextResult = <String, dynamic>{'cachePtr': 15, 'connectivityPtr': 0};
       await cache.init(const CacheConfig(maxInMemoryBodyBytes: 4096));
-      expect(log.firstWhere((c) => c.method == 'create').arguments['maxInMemoryBodyBytes'], 4096);
+      expect(
+        log
+            .firstWhere((c) => c.method == 'create')
+            .arguments['maxInMemoryBodyBytes'],
+        4096,
+      );
 
       log.clear();
       cache = MediaCacheChannel(Log.silent);
       nextResult = <String, dynamic>{'cachePtr': 16, 'connectivityPtr': 0};
       await cache.init(const CacheConfig());
       expect(
-          (log.firstWhere((c) => c.method == 'create').arguments as Map)
-              .containsKey('maxInMemoryBodyBytes'),
-          isFalse);
+        (log.firstWhere((c) => c.method == 'create').arguments as Map)
+            .containsKey('maxInMemoryBodyBytes'),
+        isFalse,
+      );
     });
 
     test('init defaults to the reclaimable cache location', () async {
@@ -117,10 +120,12 @@ void main() {
 
     test('an explicit basePath still crosses the channel untouched', () async {
       nextResult = <String, dynamic>{'cachePtr': 14, 'connectivityPtr': 0};
-      await cache.init(const CacheConfig(
-        basePath: '/data/somewhere/else',
-        location: CacheLocation.documents,
-      ));
+      await cache.init(
+        const CacheConfig(
+          basePath: '/data/somewhere/else',
+          location: CacheLocation.documents,
+        ),
+      );
 
       final createCall = log.firstWhere((c) => c.method == 'create');
       // The native side applies the precedence - path beats name - so Dart
@@ -129,17 +134,21 @@ void main() {
       expect(createCall.arguments['location'], 'documents');
     });
 
-    test('init sends timeouts as the nested object the config parser reads',
-        () async {
-      nextResult = <String, dynamic>{'cachePtr': 15, 'connectivityPtr': 0};
-      await cache.init(const CacheConfig(
-        basePath: '/tmp/mc',
-        timeouts: TransportTimeouts(stallMs: 45000),
-      ));
+    test(
+      'init sends timeouts as the nested object the config parser reads',
+      () async {
+        nextResult = <String, dynamic>{'cachePtr': 15, 'connectivityPtr': 0};
+        await cache.init(
+          const CacheConfig(
+            basePath: '/tmp/mc',
+            timeouts: TransportTimeouts(stallMs: 45000),
+          ),
+        );
 
-      final createCall = log.firstWhere((c) => c.method == 'create');
-      expect(createCall.arguments['timeouts'], {'stallMs': 45000});
-    });
+        final createCall = log.firstWhere((c) => c.method == 'create');
+        expect(createCall.arguments['timeouts'], {'stallMs': 45000});
+      },
+    );
 
     test('init omits timeouts when none are configured', () async {
       nextResult = <String, dynamic>{'cachePtr': 16, 'connectivityPtr': 0};
@@ -149,17 +158,20 @@ void main() {
       expect(createCall.arguments.containsKey('timeouts'), isFalse);
     });
 
-    test('init always sends the sync group, defaulting to repair-only', () async {
-      nextResult = <String, dynamic>{'cachePtr': 71, 'connectivityPtr': 0};
-      await cache.init(defaultConfig());
+    test(
+      'init always sends the sync group, defaulting to repair-only',
+      () async {
+        nextResult = <String, dynamic>{'cachePtr': 71, 'connectivityPtr': 0};
+        await cache.init(defaultConfig());
 
-      final createCall = log.firstWhere((c) => c.method == 'create');
-      final sync = createCall.arguments['sync'] as Map;
-      expect(sync['onStartup'], true);
-      expect(sync['periodic'], false);
-      expect(sync['intervalMs'], 3600000);
-      expect(sync['removeOrphanedFiles'], false);
-    });
+        final createCall = log.firstWhere((c) => c.method == 'create');
+        final sync = createCall.arguments['sync'] as Map;
+        expect(sync['onStartup'], true);
+        expect(sync['periodic'], false);
+        expect(sync['intervalMs'], 3600000);
+        expect(sync['removeOrphanedFiles'], false);
+      },
+    );
 
     test('init sends the logging config as names native can parse', () async {
       nextResult = <String, dynamic>{'cachePtr': 51, 'connectivityPtr': 0};
@@ -176,35 +188,45 @@ void main() {
       expect(createCall.arguments.containsKey('debug'), isFalse);
     });
 
-    test('init asks native to forward records once a logger is installed', () async {
-      nextResult = <String, dynamic>{'cachePtr': 52, 'connectivityPtr': 0};
-      await cache.init(CacheConfig(
-        basePath: '/data/mc-logs',
-        logLevel: LogLevel.debug,
-        logger: (_, __, ___) {},
-        forwardTrace: true,
-        redactUrls: false,
-      ));
+    test(
+      'init asks native to forward records once a logger is installed',
+      () async {
+        nextResult = <String, dynamic>{'cachePtr': 52, 'connectivityPtr': 0};
+        await cache.init(
+          CacheConfig(
+            basePath: '/data/mc-logs',
+            logLevel: LogLevel.debug,
+            logger: (_, _, _) {},
+            forwardTrace: true,
+            redactUrls: false,
+          ),
+        );
 
-      final createCall = log.firstWhere((c) => c.method == 'create');
-      expect(createCall.arguments['logLevel'], 'debug');
-      expect(createCall.arguments['redactUrls'], false);
-      expect(createCall.arguments['forwardLogs'], true);
-      expect(createCall.arguments['forwardTrace'], true);
-      expect(createCall.arguments['logStreamId'], isA<int>());
-    });
+        final createCall = log.firstWhere((c) => c.method == 'create');
+        expect(createCall.arguments['logLevel'], 'debug');
+        expect(createCall.arguments['redactUrls'], false);
+        expect(createCall.arguments['forwardLogs'], true);
+        expect(createCall.arguments['forwardTrace'], true);
+        expect(createCall.arguments['logStreamId'], isA<int>());
+      },
+    );
 
-    test('init forwards configIgnoreServerHeaders=1 when set on CacheConfig', () async {
-      nextResult = <String, dynamic>{'cachePtr': 123, 'connectivityPtr': 4};
-      await cache.init(CacheConfig(
-        basePath: '/data/mc-ish',
-        maxSizeBytes: 100 * 1024 * 1024,
-        ignoreServerHeaders: true,
-      ));
+    test(
+      'init forwards configIgnoreServerHeaders=1 when set on CacheConfig',
+      () async {
+        nextResult = <String, dynamic>{'cachePtr': 123, 'connectivityPtr': 4};
+        await cache.init(
+          CacheConfig(
+            basePath: '/data/mc-ish',
+            maxSizeBytes: 100 * 1024 * 1024,
+            ignoreServerHeaders: true,
+          ),
+        );
 
-      final createCall = log.firstWhere((c) => c.method == 'create');
-      expect(createCall.arguments['configIgnoreServerHeaders'], 1);
-    });
+        final createCall = log.firstWhere((c) => c.method == 'create');
+        expect(createCall.arguments['configIgnoreServerHeaders'], 1);
+      },
+    );
 
     test('init forwards configIgnoreServerHeaders=0 by default', () async {
       nextResult = <String, dynamic>{'cachePtr': 124, 'connectivityPtr': 4};
@@ -214,32 +236,37 @@ void main() {
       expect(createCall.arguments['configIgnoreServerHeaders'], 0);
     });
 
-    test('init forwards cache plugins: string shorthand + CachePluginConfig', () async {
-      nextResult = <String, dynamic>{'cachePtr': 301, 'connectivityPtr': 0};
-      await cache.init(CacheConfig(
-        basePath: '/data/mc-plugins',
-        maxSizeBytes: 100 * 1024 * 1024,
-        plugins: const [
-          'simple-plugin',
-          CachePluginConfig('encrypt', {
-            'key': 42,
-            'mode': 'xor',
-            'verbose': true,
-          }),
-        ],
-      ));
+    test(
+      'init forwards cache plugins: string shorthand + CachePluginConfig',
+      () async {
+        nextResult = <String, dynamic>{'cachePtr': 301, 'connectivityPtr': 0};
+        await cache.init(
+          CacheConfig(
+            basePath: '/data/mc-plugins',
+            maxSizeBytes: 100 * 1024 * 1024,
+            plugins: const [
+              'simple-plugin',
+              CachePluginConfig('encrypt', {
+                'key': 42,
+                'mode': 'xor',
+                'verbose': true,
+              }),
+            ],
+          ),
+        );
 
-      final createCall = log.firstWhere((c) => c.method == 'create');
-      final plugins = createCall.arguments['plugins'] as List<Object?>;
-      expect(plugins.length, 2);
-      expect(plugins[0], {'type': 'simple-plugin'});
-      expect(plugins[1], {
-        'type': 'encrypt',
-        'key': 42,
-        'mode': 'xor',
-        'verbose': true,
-      });
-    });
+        final createCall = log.firstWhere((c) => c.method == 'create');
+        final plugins = createCall.arguments['plugins'] as List<Object?>;
+        expect(plugins.length, 2);
+        expect(plugins[0], {'type': 'simple-plugin'});
+        expect(plugins[1], {
+          'type': 'encrypt',
+          'key': 42,
+          'mode': 'xor',
+          'verbose': true,
+        });
+      },
+    );
 
     test('init forwards empty plugins list by default', () async {
       nextResult = <String, dynamic>{'cachePtr': 302, 'connectivityPtr': 0};
@@ -287,17 +314,22 @@ void main() {
   group('Cookie bridge', () {
     // Dart's HttpClient keeps cookies in the VM, so these two calls are the
     // only way a Flutter login reaches the jar OkHttp and URLSession use.
-    test('cookiesLoad names the cache and the URL it is asking about', () async {
-      await initWithDefaults();
-      nextResult = 'sid=abc123; theme=dark';
+    test(
+      'cookiesLoad names the cache and the URL it is asking about',
+      () async {
+        await initWithDefaults();
+        nextResult = 'sid=abc123; theme=dark';
 
-      final header = await cache.cookiesLoad('https://example.com/media/a.mp4');
+        final header = await cache.cookiesLoad(
+          'https://example.com/media/a.mp4',
+        );
 
-      expect(log[0].method, 'cookiesLoad');
-      expect(log[0].arguments['cachePtr'], 42);
-      expect(log[0].arguments['url'], 'https://example.com/media/a.mp4');
-      expect(header, 'sid=abc123; theme=dark');
-    });
+        expect(log[0].method, 'cookiesLoad');
+        expect(log[0].arguments['cachePtr'], 42);
+        expect(log[0].arguments['url'], 'https://example.com/media/a.mp4');
+        expect(header, 'sid=abc123; theme=dark');
+      },
+    );
 
     test('cookiesLoad reads a store with nothing in it as empty', () async {
       await initWithDefaults();
@@ -332,20 +364,29 @@ void main() {
       expect(call.arguments.containsKey('strategies'), isFalse);
     });
 
-    test('create sends descriptors for options and the strategies list', () async {
-      nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 0};
-      await cache.init(const CacheConfig(
-        basePath: '/tmp/mc',
-        strategy: NetworkFirst(fallbackAfterMs: 3000),
-        strategies: [CacheStrategy('wifi-only', {'cellularMaxBytes': 5})],
-      ));
-      final call = log.firstWhere((c) => c.method == 'create');
-      expect(call.arguments['strategy'],
-          {'type': 'network-first', 'fallbackAfterMs': 3000});
-      expect(call.arguments['strategies'], [
-        {'type': 'wifi-only', 'cellularMaxBytes': 5},
-      ]);
-    });
+    test(
+      'create sends descriptors for options and the strategies list',
+      () async {
+        nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 0};
+        await cache.init(
+          const CacheConfig(
+            basePath: '/tmp/mc',
+            strategy: NetworkFirst(fallbackAfterMs: 3000),
+            strategies: [
+              CacheStrategy('wifi-only', {'cellularMaxBytes': 5}),
+            ],
+          ),
+        );
+        final call = log.firstWhere((c) => c.method == 'create');
+        expect(call.arguments['strategy'], {
+          'type': 'network-first',
+          'fallbackAfterMs': 3000,
+        });
+        expect(call.arguments['strategies'], [
+          {'type': 'wifi-only', 'cellularMaxBytes': 5},
+        ]);
+      },
+    );
 
     test('init keeps the cache-level type the core resolved', () async {
       nextResult = <String, dynamic>{
@@ -353,26 +394,41 @@ void main() {
         'connectivityPtr': 0,
         'strategy': 'cache-first',
       };
-      await cache.init(const CacheConfig(
-        basePath: '/tmp/mc',
-        strategy: CacheStrategy('never-registered'),
-      ));
+      await cache.init(
+        const CacheConfig(
+          basePath: '/tmp/mc',
+          strategy: CacheStrategy('never-registered'),
+        ),
+      );
       expect(cache.strategy, CacheStrategy.cacheFirst);
     });
 
     test('get sends a strategy\'s options as strategyConfigJson', () async {
       await initWithDefaults();
-      nextResult = getReply({'src': '/c', 'fromCache': true, 'sizeBytes': 1, 'cacheKey': 'k'});
-      await cache.get('https://cdn.example.com/a',
-          const GetOptions(strategy: NetworkFirst(fallbackAfterMs: 250)));
+      nextResult = getReply({
+        'src': '/c',
+        'fromCache': true,
+        'sizeBytes': 1,
+        'cacheKey': 'k',
+      });
+      await cache.get(
+        'https://cdn.example.com/a',
+        const GetOptions(strategy: NetworkFirst(fallbackAfterMs: 250)),
+      );
       expect(log[0].arguments['strategy'], 'network-first');
-      expect(jsonDecode(log[0].arguments['strategyConfigJson'] as String),
-          {'fallbackAfterMs': 250});
+      expect(jsonDecode(log[0].arguments['strategyConfigJson'] as String), {
+        'fallbackAfterMs': 250,
+      });
     });
 
     test('get leaves an unset strategy off the wire', () async {
       await initWithDefaults();
-      nextResult = getReply({'src': '/c', 'fromCache': true, 'sizeBytes': 1, 'cacheKey': 'k'});
+      nextResult = getReply({
+        'src': '/c',
+        'fromCache': true,
+        'sizeBytes': 1,
+        'cacheKey': 'k',
+      });
       await cache.get('https://cdn.example.com/a', const GetOptions());
       expect(log[0].arguments.containsKey('strategy'), isFalse);
       expect(log[0].arguments.containsKey('strategyConfigJson'), isFalse);
@@ -381,8 +437,12 @@ void main() {
     test('createSession sends the cache strategy as its type', () async {
       await initWithDefaults();
       nextResult = 9;
-      await cache.createSession('k', 'https://cdn.example.com/v.mp4',
-          VideoDownloadMode.progressive.value, CacheStrategy.cacheOnly);
+      await cache.createSession(
+        'k',
+        'https://cdn.example.com/v.mp4',
+        VideoDownloadMode.progressive.value,
+        CacheStrategy.cacheOnly,
+      );
       expect(log[0].arguments['cacheStrategy'], 'cache-only');
     });
   });
@@ -422,8 +482,10 @@ void main() {
         'sizeBytes': 10,
         'cacheKey': 'placeholder',
       });
-      final result =
-          await cache.get('https://cdn.example.com/offline.jpg', const GetOptions());
+      final result = await cache.get(
+        'https://cdn.example.com/offline.jpg',
+        const GetOptions(),
+      );
       expect(result!.fromFallback, isTrue);
       expect(result.cacheKey, 'placeholder');
     });
@@ -442,8 +504,10 @@ void main() {
       await initWithDefaults();
       nextResult = getReply({'src': '/cached/v.mp4', 'cacheKey': 'v.mp4'});
 
-      await cache.get('https://cdn.example.com/v.mp4',
-          const GetOptions(timeouts: TransportTimeouts(connectMs: 2000)));
+      await cache.get(
+        'https://cdn.example.com/v.mp4',
+        const GetOptions(timeouts: TransportTimeouts(connectMs: 2000)),
+      );
 
       final args = log[0].arguments as Map;
       expect(args['connectTimeoutMs'], 2000);
@@ -453,13 +517,19 @@ void main() {
     test('get sends maxInMemoryBodyBytes only when set', () async {
       await initWithDefaults();
       nextResult = getReply({'src': '/cached/v.mp4', 'cacheKey': 'v.mp4'});
-      await cache.get('https://cdn.example.com/v.mp4', const GetOptions(maxInMemoryBodyBytes: 2048));
+      await cache.get(
+        'https://cdn.example.com/v.mp4',
+        const GetOptions(maxInMemoryBodyBytes: 2048),
+      );
       expect((log[0].arguments as Map)['maxInMemoryBodyBytes'], 2048);
 
       log.clear();
       nextResult = getReply({'src': '/cached/v.mp4', 'cacheKey': 'v.mp4'});
       await cache.get('https://cdn.example.com/v.mp4', const GetOptions());
-      expect((log[0].arguments as Map).containsKey('maxInMemoryBodyBytes'), isFalse);
+      expect(
+        (log[0].arguments as Map).containsKey('maxInMemoryBodyBytes'),
+        isFalse,
+      );
     });
 
     // Several handles on one key share a single native transfer, so a cancel
@@ -497,30 +567,31 @@ void main() {
       expect(log[0].arguments.containsKey('requestId'), isFalse);
     });
 
-    test('cancelDownload withdraws one caller when given an identity', () async {
-      await initWithDefaults();
-      await cache.cancelDownload('video.mp4', requestId: 77);
+    test(
+      'cancelDownload withdraws one caller when given an identity',
+      () async {
+        await initWithDefaults();
+        await cache.cancelDownload('video.mp4', requestId: 77);
 
-      expect(log[0].method, 'cancelDownload');
-      expect(log[0].arguments['cacheKey'], 'video.mp4');
-      expect(log[0].arguments['requestId'], 77);
-    });
+        expect(log[0].method, 'cancelDownload');
+        expect(log[0].arguments['cacheKey'], 'video.mp4');
+        expect(log[0].arguments['requestId'], 77);
+      },
+    );
 
-    test('cancelDownload without an identity stops the download outright',
-        () async {
-      await initWithDefaults();
-      await cache.cancelDownload('video.mp4');
+    test(
+      'cancelDownload without an identity stops the download outright',
+      () async {
+        await initWithDefaults();
+        await cache.cancelDownload('video.mp4');
 
-      expect(log[0].arguments.containsKey('requestId'), isFalse);
-    });
+        expect(log[0].arguments.containsKey('requestId'), isFalse);
+      },
+    );
 
     test('get returns null on empty result', () async {
       await initWithDefaults();
-      nextResult = getReply({
-        'src': '',
-        'fromCache': false,
-        'sizeBytes': 0,
-      });
+      nextResult = getReply({'src': '', 'fromCache': false, 'sizeBytes': 0});
       final result = await cache.get(
         'https://cdn.example.com/missing.mp4',
         const GetOptions(),
@@ -531,10 +602,12 @@ void main() {
     test('get reads a network-only body from the reply, not a file', () async {
       await initWithDefaults();
       final warned = <String>[];
-      nextResult = getReply(
-        {'src': '', 'fromCache': false, 'sizeBytes': 0, 'cacheKey': 'live.json'},
-        body: Uint8List.fromList(utf8.encode('{"held":"in memory"}')),
-      );
+      nextResult = getReply({
+        'src': '',
+        'fromCache': false,
+        'sizeBytes': 0,
+        'cacheKey': 'live.json',
+      }, body: Uint8List.fromList(utf8.encode('{"held":"in memory"}')));
 
       final result = await cache.get(
         'https://cdn.example.com/live.json',
@@ -594,55 +667,60 @@ void main() {
       expect(log.map((c) => c.arguments['soft']), [false, true, true, true]);
     });
 
-    test('revalidate sends the key and force, then reads the entry back', () async {
-      await initWithDefaults();
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(
-        const MethodChannel('media_cache'),
-        (MethodCall call) async {
-          log.add(call);
-          if (call.method == 'revalidate') {
-            return jsonEncode({
-              'status': 'not-modified',
-              'cacheKey': 'key1',
-              'sizeBytes': 3,
-              'uri': '/c/key1',
+    test(
+      'revalidate sends the key and force, then reads the entry back',
+      () async {
+        await initWithDefaults();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(const MethodChannel('media_cache'), (
+              MethodCall call,
+            ) async {
+              log.add(call);
+              if (call.method == 'revalidate') {
+                return jsonEncode({
+                  'status': 'not-modified',
+                  'cacheKey': 'key1',
+                  'sizeBytes': 3,
+                  'uri': '/c/key1',
+                });
+              }
+              return null;
             });
-          }
-          return null;
-        },
-      );
 
-      final r = await cache.revalidate('key1', force: true);
+        final r = await cache.revalidate('key1', force: true);
 
-      expect(r.status, RevalidateStatus.notModified);
-      expect(r.cacheKey, 'key1');
-      expect(r.error, isNull);
-      expect(log[0].method, 'revalidate');
-      expect(log[0].arguments['cacheKey'], 'key1');
-      expect(log[0].arguments['force'], true);
-      expect(log[1].method, 'getEntry');
-    });
+        expect(r.status, RevalidateStatus.notModified);
+        expect(r.cacheKey, 'key1');
+        expect(r.error, isNull);
+        expect(log[0].method, 'revalidate');
+        expect(log[0].arguments['cacheKey'], 'key1');
+        expect(log[0].arguments['force'], true);
+        expect(log[1].method, 'getEntry');
+      },
+    );
 
-    test('a failed revalidate carries its code and skips the entry read', () async {
-      await initWithDefaults();
-      nextResult = jsonEncode({
-        'status': 'failed',
-        'cacheKey': 'gone',
-        'sizeBytes': 0,
-        'uri': '',
-        'error': 'no cached entry for this key',
-        'errorCode': 'ENTRY_NOT_FOUND',
-      });
+    test(
+      'a failed revalidate carries its code and skips the entry read',
+      () async {
+        await initWithDefaults();
+        nextResult = jsonEncode({
+          'status': 'failed',
+          'cacheKey': 'gone',
+          'sizeBytes': 0,
+          'uri': '',
+          'error': 'no cached entry for this key',
+          'errorCode': 'ENTRY_NOT_FOUND',
+        });
 
-      final r = await cache.revalidate('gone');
+        final r = await cache.revalidate('gone');
 
-      expect(r.status, RevalidateStatus.failed);
-      expect(r.errorCode, 'ENTRY_NOT_FOUND');
-      expect(r.error, 'no cached entry for this key');
-      expect(r.entry, isNull);
-      expect(log.single.arguments['force'], false);
-    });
+        expect(r.status, RevalidateStatus.failed);
+        expect(r.errorCode, 'ENTRY_NOT_FOUND');
+        expect(r.error, 'no cached entry for this key');
+        expect(r.entry, isNull);
+        expect(log.single.arguments['force'], false);
+      },
+    );
 
     test('an unsupported revalidate carries its reason', () async {
       await initWithDefaults();
@@ -839,64 +917,76 @@ void main() {
       expect(result.repairedEntries, 4);
     });
 
-    test('a bare sync omits removeOrphans so native inherits the config',
-        () async {
-      await initWithDefaults();
-      nextResult = jsonEncode({'orphanedEntries': 0, 'orphanedFiles': 0, 'removedFiles': 0});
-      await cache.sync();
-      final call = log.firstWhere((c) => c.method == 'sync');
-      expect(call.arguments.containsKey('removeOrphans'), isFalse);
-    });
+    test(
+      'a bare sync omits removeOrphans so native inherits the config',
+      () async {
+        await initWithDefaults();
+        nextResult = jsonEncode({
+          'orphanedEntries': 0,
+          'orphanedFiles': 0,
+          'removedFiles': 0,
+        });
+        await cache.sync();
+        final call = log.firstWhere((c) => c.method == 'sync');
+        expect(call.arguments.containsKey('removeOrphans'), isFalse);
+      },
+    );
 
     test('an explicit removeOrphans crosses as given', () async {
       await initWithDefaults();
-      nextResult = jsonEncode({'orphanedEntries': 0, 'orphanedFiles': 0, 'removedFiles': 0});
+      nextResult = jsonEncode({
+        'orphanedEntries': 0,
+        'orphanedFiles': 0,
+        'removedFiles': 0,
+      });
       await cache.sync(removeOrphans: false);
       final call = log.firstWhere((c) => c.method == 'sync');
       expect(call.arguments['removeOrphans'], false);
     });
 
-    test('listChunks parses chunk entries with chunkIndex + filename',
-        () async {
-      await initWithDefaults();
-      nextResult = jsonEncode([
-        {
-          'cacheKey': 'video-1#chunk-0',
-          'url': 'https://cdn.example.com/v.mp4',
-          'totalSize': 500000,
-          'cachedBytes': 500000,
-          'complete': true,
-          'createdAt': 1700000000,
-          'lastAccessedAt': 1700001000,
-          'expiresAt': 0,
-          'pinned': false,
-          'chunkIndex': 0,
-          'filename': 'video-1_0.bin',
-        },
-        {
-          'cacheKey': 'video-1#chunk-1',
-          'url': 'https://cdn.example.com/v.mp4',
-          'totalSize': 500000,
-          'cachedBytes': 250000,
-          'complete': false,
-          'createdAt': 1700000000,
-          'lastAccessedAt': 1700001000,
-          'expiresAt': 0,
-          'chunkIndex': 1,
-          'filename': 'video-1_1.bin',
-        },
-      ]);
-      final chunks = await cache.listChunks('video-1');
-      expect(log[0].method, 'listChunks');
-      expect(log[0].arguments['cachePtr'], 42);
-      expect(log[0].arguments['cacheKey'], 'video-1');
-      expect(chunks.length, 2);
-      expect(chunks[0].chunkIndex, 0);
-      expect(chunks[0].filename, 'video-1_0.bin');
-      expect(chunks[0].complete, true);
-      expect(chunks[1].chunkIndex, 1);
-      expect(chunks[1].cachedBytes, 250000);
-    });
+    test(
+      'listChunks parses chunk entries with chunkIndex + filename',
+      () async {
+        await initWithDefaults();
+        nextResult = jsonEncode([
+          {
+            'cacheKey': 'video-1#chunk-0',
+            'url': 'https://cdn.example.com/v.mp4',
+            'totalSize': 500000,
+            'cachedBytes': 500000,
+            'complete': true,
+            'createdAt': 1700000000,
+            'lastAccessedAt': 1700001000,
+            'expiresAt': 0,
+            'pinned': false,
+            'chunkIndex': 0,
+            'filename': 'video-1_0.bin',
+          },
+          {
+            'cacheKey': 'video-1#chunk-1',
+            'url': 'https://cdn.example.com/v.mp4',
+            'totalSize': 500000,
+            'cachedBytes': 250000,
+            'complete': false,
+            'createdAt': 1700000000,
+            'lastAccessedAt': 1700001000,
+            'expiresAt': 0,
+            'chunkIndex': 1,
+            'filename': 'video-1_1.bin',
+          },
+        ]);
+        final chunks = await cache.listChunks('video-1');
+        expect(log[0].method, 'listChunks');
+        expect(log[0].arguments['cachePtr'], 42);
+        expect(log[0].arguments['cacheKey'], 'video-1');
+        expect(chunks.length, 2);
+        expect(chunks[0].chunkIndex, 0);
+        expect(chunks[0].filename, 'video-1_0.bin');
+        expect(chunks[0].complete, true);
+        expect(chunks[1].chunkIndex, 1);
+        expect(chunks[1].cachedBytes, 250000);
+      },
+    );
 
     test('listChunks returns empty list when native returns empty', () async {
       await initWithDefaults();
@@ -919,26 +1009,30 @@ void main() {
     test('setVideoEvictionMode reports a refusal from native', () async {
       await initWithDefaults();
       nextResult = false;
-      expect(await cache.setVideoEvictionMode('whole-video', VideoShape.chunk),
-          isFalse);
+      expect(
+        await cache.setVideoEvictionMode('whole-video', VideoShape.chunk),
+        isFalse,
+      );
     });
 
-    test('listChunks maps the entry videoEvictionMode to a VideoShape',
-        () async {
-      await initWithDefaults();
-      nextResult = jsonEncode([
-        {'cacheKey': 'video-1#chunk:0', 'videoEvictionMode': 'chunk'},
-        {'cacheKey': 'video-1#chunk:1', 'videoEvictionMode': 'whole'},
-        {'cacheKey': 'video-1#chunk:2'},
-        {'cacheKey': 'video-1#chunk:3', 'videoEvictionMode': 'video'},
-      ]);
-      final chunks = await cache.listChunks('video-1');
-      expect(chunks[0].videoEvictionMode, VideoShape.chunk);
-      expect(chunks[1].videoEvictionMode, VideoShape.whole);
-      expect(chunks[2].videoEvictionMode, isNull);
-      // "video" is the retired vocabulary, not a synonym for "whole".
-      expect(chunks[3].videoEvictionMode, isNull);
-    });
+    test(
+      'listChunks maps the entry videoEvictionMode to a VideoShape',
+      () async {
+        await initWithDefaults();
+        nextResult = jsonEncode([
+          {'cacheKey': 'video-1#chunk:0', 'videoEvictionMode': 'chunk'},
+          {'cacheKey': 'video-1#chunk:1', 'videoEvictionMode': 'whole'},
+          {'cacheKey': 'video-1#chunk:2'},
+          {'cacheKey': 'video-1#chunk:3', 'videoEvictionMode': 'video'},
+        ]);
+        final chunks = await cache.listChunks('video-1');
+        expect(chunks[0].videoEvictionMode, VideoShape.chunk);
+        expect(chunks[1].videoEvictionMode, VideoShape.whole);
+        expect(chunks[2].videoEvictionMode, isNull);
+        // "video" is the retired vocabulary, not a synonym for "whole".
+        expect(chunks[3].videoEvictionMode, isNull);
+      },
+    );
   });
 
   // ═══════════════════════════════════════════════════════════════
@@ -978,17 +1072,20 @@ void main() {
       expect(log, isEmpty);
     });
 
-    test('sessionReadBlocking reads through the session, not the key', () async {
-      await initWithDefaults();
-      nextResult = Uint8List.fromList([9, 8, 7]);
-      final data = await cache.sessionReadBlocking(123, 10, 13);
-      expect(data, [9, 8, 7]);
-      expect(log[0].method, 'sessionReadBlocking');
-      expect(log[0].arguments['sessionPtr'], 123);
-      expect(log[0].arguments['offset'], 10);
-      expect(log[0].arguments['length'], 3);
-      expect(log[0].arguments.containsKey('cacheKey'), isFalse);
-    });
+    test(
+      'sessionReadBlocking reads through the session, not the key',
+      () async {
+        await initWithDefaults();
+        nextResult = Uint8List.fromList([9, 8, 7]);
+        final data = await cache.sessionReadBlocking(123, 10, 13);
+        expect(data, [9, 8, 7]);
+        expect(log[0].method, 'sessionReadBlocking');
+        expect(log[0].arguments['sessionPtr'], 123);
+        expect(log[0].arguments['offset'], 10);
+        expect(log[0].arguments['length'], 3);
+        expect(log[0].arguments.containsKey('cacheKey'), isFalse);
+      },
+    );
 
     test('sessionTotalSize asks the session', () async {
       await initWithDefaults();
@@ -1032,10 +1129,7 @@ void main() {
   group('Type serialization', () {
     test('CacheConfig sends eviction policy string', () async {
       nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
-      final config = CacheConfig(
-        basePath: '/tmp',
-        evictionPolicy: 'lfu',
-      );
+      final config = CacheConfig(basePath: '/tmp', evictionPolicy: 'lfu');
       await cache.init(config);
       expect(log[0].arguments['evictionPolicy'], 'lfu');
     });
@@ -1091,49 +1185,52 @@ void main() {
       expect(log[0].arguments['chunkSizeBytes'], 8 * 1024 * 1024);
     });
 
-    test('CacheConfig omits an unset video shape rather than sending "whole"',
-        () async {
-      nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
-      await cache.init(CacheConfig(basePath: '/tmp'));
-      // An explicit `whole` refuses chunk eviction where an unset one promotes
-      // storage instead, so defaulting the key would change what the core does.
-      expect(log[0].arguments.containsKey('videoStorageMode'), isFalse);
-      expect(log[0].arguments.containsKey('videoEvictionMode'), isFalse);
-      expect(log[0].arguments['chunkSizeBytes'], 4 * 1024 * 1024);
-    });
+    test(
+      'CacheConfig omits an unset video shape rather than sending "whole"',
+      () async {
+        nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
+        await cache.init(CacheConfig(basePath: '/tmp'));
+        // An explicit `whole` refuses chunk eviction where an unset one promotes
+        // storage instead, so defaulting the key would change what the core does.
+        expect(log[0].arguments.containsKey('videoStorageMode'), isFalse);
+        expect(log[0].arguments.containsKey('videoEvictionMode'), isFalse);
+        expect(log[0].arguments['chunkSizeBytes'], 4 * 1024 * 1024);
+      },
+    );
 
     test('CacheConfig sends an explicit whole shape', () async {
       nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
-      await cache.init(CacheConfig(
-        basePath: '/tmp',
-        videoStorageMode: VideoShape.whole,
-      ));
+      await cache.init(
+        CacheConfig(basePath: '/tmp', videoStorageMode: VideoShape.whole),
+      );
       expect(log[0].arguments['videoStorageMode'], 'whole');
       expect(log[0].arguments.containsKey('videoEvictionMode'), isFalse);
     });
 
     test('CacheConfig.retry is serialised to retryConfigJson', () async {
       nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
-      await cache.init(CacheConfig(
-        basePath: '/tmp',
-        retry: const RetryConfig(
-          http: HttpRetryConfig(
-            maxRetries: 2,
-            backoff: RetryBackoff.linear,
-            backoffDelayMs: 500,
-            maxBackoffDelayMs: 10000,
-            backoffJitter: 0.3,
-            perStatusCode: {
-              503: StatusCodeRetryConfig(
-                retry: true,
-                maxRetries: 5,
-                backoffMs: 2000,
-              ),
-            },
+      await cache.init(
+        CacheConfig(
+          basePath: '/tmp',
+          retry: const RetryConfig(
+            http: HttpRetryConfig(
+              maxRetries: 2,
+              backoff: RetryBackoff.linear,
+              backoffDelayMs: 500,
+              maxBackoffDelayMs: 10000,
+              backoffJitter: 0.3,
+              perStatusCode: {
+                503: StatusCodeRetryConfig(
+                  retry: true,
+                  maxRetries: 5,
+                  backoffMs: 2000,
+                ),
+              },
+            ),
+            transport: TransportRetryConfig(waitForReconnect: false),
           ),
-          transport: TransportRetryConfig(waitForReconnect: false),
         ),
-      ));
+      );
 
       final arg = log[0].arguments['retryConfigJson'] as String;
       final decoded = jsonDecode(arg) as Map<String, dynamic>;
@@ -1154,12 +1251,15 @@ void main() {
 
     test('GetOptions.retry is serialised on per-request get', () async {
       await initWithDefaults();
-      nextResult = getReply({
-        'src': '', 'fromCache': false, 'sizeBytes': 0,
-      });
-      await cache.get('https://x', const GetOptions(
-        retry: RetryConfig(http: HttpRetryConfig(maxRetries: 7, enabled: true)),
-      ));
+      nextResult = getReply({'src': '', 'fromCache': false, 'sizeBytes': 0});
+      await cache.get(
+        'https://x',
+        const GetOptions(
+          retry: RetryConfig(
+            http: HttpRetryConfig(maxRetries: 7, enabled: true),
+          ),
+        ),
+      );
       final arg = log[0].arguments['retryConfigJson'] as String;
       final decoded = jsonDecode(arg) as Map<String, dynamic>;
       final http = decoded['http'] as Map<String, dynamic>;
@@ -1447,12 +1547,14 @@ void main() {
       await initWithDefaults();
       nextResult = 1;
 
-      await cache.createVideoMemberStore(const VideoMemberStoreConfig(
-        ttl: 0,
-        manifestTtl: 0,
-        segmentTtl: 0,
-        keyTtl: 0,
-      ));
+      await cache.createVideoMemberStore(
+        const VideoMemberStoreConfig(
+          ttl: 0,
+          manifestTtl: 0,
+          segmentTtl: 0,
+          keyTtl: 0,
+        ),
+      );
 
       final call = log.firstWhere((c) => c.method == 'createVideoMemberStore');
       expect(call.arguments['ttl'], 0);
@@ -1499,12 +1601,14 @@ void main() {
 
     test('per-session shape overrides the cache-level one', () async {
       nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
-      await cache.init(CacheConfig(
-        basePath: '/tmp',
-        videoStorageMode: VideoShape.whole,
-        videoEvictionMode: VideoShape.whole,
-        chunkSizeBytes: 2 * 1024 * 1024,
-      ));
+      await cache.init(
+        CacheConfig(
+          basePath: '/tmp',
+          videoStorageMode: VideoShape.whole,
+          videoEvictionMode: VideoShape.whole,
+          chunkSizeBytes: 2 * 1024 * 1024,
+        ),
+      );
       log.clear();
 
       nextResult = 5;
@@ -1520,7 +1624,9 @@ void main() {
         ),
       );
 
-      final call = log.firstWhere((c) => c.method == 'createSessionWithOptions');
+      final call = log.firstWhere(
+        (c) => c.method == 'createSessionWithOptions',
+      );
       expect(call.arguments['videoStorageMode'], 'chunk');
       expect(call.arguments['videoEvictionMode'], 'chunk');
       expect(call.arguments['chunkSizeBytes'], 1024 * 1024);
@@ -1537,7 +1643,9 @@ void main() {
         const StreamingSessionOptions(),
       );
 
-      final call = log.firstWhere((c) => c.method == 'createSessionWithOptions');
+      final call = log.firstWhere(
+        (c) => c.method == 'createSessionWithOptions',
+      );
       expect(call.arguments.containsKey('videoStorageMode'), isFalse);
       expect(call.arguments.containsKey('videoEvictionMode'), isFalse);
       expect(call.arguments.containsKey('chunkSizeBytes'), isFalse);
@@ -1545,39 +1653,53 @@ void main() {
 
     test('prefetchStream marshals the shape the same way', () async {
       await initWithDefaults();
-      await cache.prefetchStream('k', 'https://cdn.example.com/v.mp4',
-          const StreamingSessionOptions(videoEvictionMode: VideoShape.chunk));
+      await cache.prefetchStream(
+        'k',
+        'https://cdn.example.com/v.mp4',
+        const StreamingSessionOptions(videoEvictionMode: VideoShape.chunk),
+      );
 
       final chosen = log.firstWhere((c) => c.method == 'prefetchStream');
       expect(chosen.arguments['videoEvictionMode'], 'chunk');
       expect(chosen.arguments.containsKey('videoStorageMode'), isFalse);
 
       log.clear();
-      await cache.prefetchStream('k2', 'https://cdn.example.com/w.mp4',
-          const StreamingSessionOptions());
+      await cache.prefetchStream(
+        'k2',
+        'https://cdn.example.com/w.mp4',
+        const StreamingSessionOptions(),
+      );
       final unset = log.firstWhere((c) => c.method == 'prefetchStream');
       expect(unset.arguments.containsKey('videoEvictionMode'), isFalse);
     });
 
-    test('createVideoMemberStore carries the eviction mode and chunk unit',
-        () async {
-      await initWithDefaults();
-      nextResult = 1;
-      await cache.createVideoMemberStore(const VideoMemberStoreConfig(
-        videoEvictionMode: VideoShape.chunk,
-        chunkSizeBytes: 512 * 1024,
-      ));
+    test(
+      'createVideoMemberStore carries the eviction mode and chunk unit',
+      () async {
+        await initWithDefaults();
+        nextResult = 1;
+        await cache.createVideoMemberStore(
+          const VideoMemberStoreConfig(
+            videoEvictionMode: VideoShape.chunk,
+            chunkSizeBytes: 512 * 1024,
+          ),
+        );
 
-      final call = log.firstWhere((c) => c.method == 'createVideoMemberStore');
-      expect(call.arguments['videoEvictionMode'], 'chunk');
-      expect(call.arguments['chunkSizeBytes'], 512 * 1024);
+        final call = log.firstWhere(
+          (c) => c.method == 'createVideoMemberStore',
+        );
+        expect(call.arguments['videoEvictionMode'], 'chunk');
+        expect(call.arguments['chunkSizeBytes'], 512 * 1024);
 
-      log.clear();
-      nextResult = 1;
-      await cache.createVideoMemberStore(const VideoMemberStoreConfig());
-      final unset = log.firstWhere((c) => c.method == 'createVideoMemberStore');
-      expect(unset.arguments['videoEvictionMode'], isNull);
-      expect(unset.arguments['chunkSizeBytes'], 0);
-    });
+        log.clear();
+        nextResult = 1;
+        await cache.createVideoMemberStore(const VideoMemberStoreConfig());
+        final unset = log.firstWhere(
+          (c) => c.method == 'createVideoMemberStore',
+        );
+        expect(unset.arguments['videoEvictionMode'], isNull);
+        expect(unset.arguments['chunkSizeBytes'], 0);
+      },
+    );
   });
 }

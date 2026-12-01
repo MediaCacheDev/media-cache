@@ -33,14 +33,17 @@ String normalizeUrl(String url, {bool includeQueryString = false}) {
   final input = url
       .replaceAll(RegExp('[\t\n\r]'), '')
       .replaceAll(RegExp('^[\u0000-\u0020]+|[\u0000-\u0020]+\$'), '');
-  final schemeMatch = RegExp(r'^([A-Za-z][A-Za-z0-9+.\-]*)://').firstMatch(input);
+  final schemeMatch = RegExp(
+    r'^([A-Za-z][A-Za-z0-9+.\-]*)://',
+  ).firstMatch(input);
   if (schemeMatch == null) return url;
   final scheme = _asciiLower(schemeMatch.group(1)!);
   final special = _specialSchemePorts.containsKey(scheme);
 
   var start = schemeMatch.end;
   if (special && scheme != 'file') {
-    while (start < input.length && (input[start] == '/' || input[start] == r'\')) {
+    while (start < input.length &&
+        (input[start] == '/' || input[start] == r'\')) {
       start++;
     }
   }
@@ -48,7 +51,11 @@ String normalizeUrl(String url, {bool includeQueryString = false}) {
   while (end < input.length && !_endsAuthority(input[end], special)) {
     end++;
   }
-  final authority = _parseAuthority(input.substring(start, end), scheme, special);
+  final authority = _parseAuthority(
+    input.substring(start, end),
+    scheme,
+    special,
+  );
   if (authority == null) return url;
 
   var rest = input.substring(end);
@@ -119,17 +126,22 @@ String? _parseAuthority(String authority, String scheme, bool special) {
   final bracketed = rawHost.startsWith('[');
   String host;
   if (special) {
-    if (!bracketed && RegExp('[\u0000-\u0020<>\\[\\]^|\u007f]').hasMatch(rawHost)) {
+    if (!bracketed &&
+        RegExp('[\u0000-\u0020<>\\[\\]^|\u007f]').hasMatch(rawHost)) {
       return null;
     }
     host = _asciiLower(rawHost);
     if (scheme == 'file' && host == 'localhost') host = '';
   } else {
-    if (!bracketed && RegExp('[\u0000 <>\\[\\]^|]').hasMatch(rawHost)) return null;
+    if (!bracketed && RegExp('[\u0000 <>\\[\\]^|]').hasMatch(rawHost)) {
+      return null;
+    }
     host = _percentEncode(rawHost, '');
   }
 
-  if (host.isEmpty && (port.isNotEmpty || (special && scheme != 'file'))) return null;
+  if (host.isEmpty && (port.isNotEmpty || (special && scheme != 'file'))) {
+    return null;
+  }
   return port.isEmpty ? host : '$host:$port';
 }
 
@@ -140,7 +152,10 @@ String _normalizePath(String path, bool special) {
   for (var i = 0; i < segments.length; i++) {
     final last = i == segments.length - 1;
     final lower = _asciiLower(segments[i]);
-    if (lower == '..' || lower == '.%2e' || lower == '%2e.' || lower == '%2e%2e') {
+    if (lower == '..' ||
+        lower == '.%2e' ||
+        lower == '%2e.' ||
+        lower == '%2e%2e') {
       if (out.isNotEmpty) out.removeLast();
       if (last) out.add('');
     } else if (lower == '.' || lower == '%2e') {
@@ -155,10 +170,10 @@ String _normalizePath(String path, bool special) {
 /// Pieces sorted by name - the bytes before the first `=` - stably, so
 /// repeated names keep their order.
 String _normalizeQuery(String query, bool special) {
-  final pieces = _percentEncode(query, special ? _specialQueryEncodeSet : _queryEncodeSet)
-      .split('&')
-      .where((p) => p.isNotEmpty)
-      .toList();
+  final pieces = _percentEncode(
+    query,
+    special ? _specialQueryEncodeSet : _queryEncodeSet,
+  ).split('&').where((p) => p.isNotEmpty).toList();
   String nameOf(String piece) {
     final eq = piece.indexOf('=');
     return eq >= 0 ? piece.substring(0, eq) : piece;

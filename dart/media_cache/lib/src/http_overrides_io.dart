@@ -46,12 +46,7 @@ import 'cookies.dart';
 ///   throwing, since a global override is no place to fail an app's unrelated
 ///   HTTP.
 class MediaCacheHttpOverrides extends HttpOverrides {
-  MediaCacheHttpOverrides(
-    this._cookies, {
-    HttpOverrides? previous,
-    bool Function(Uri url)? shouldSync,
-  })  : _previous = previous,
-        _shouldSync = shouldSync;
+  MediaCacheHttpOverrides(this._cookies, {this._previous, this._shouldSync});
 
   /// Installs this as the global override, preserving whatever was already
   /// there so the two compose rather than one replacing the other.
@@ -85,17 +80,23 @@ class MediaCacheHttpOverrides extends HttpOverrides {
   }
 
   static bool _isInstalledFor(
-      HttpOverrides? overrides, MediaCacheCookies cookies) {
-    for (var node = overrides;
-        node is MediaCacheHttpOverrides;
-        node = node._previous) {
+    HttpOverrides? overrides,
+    MediaCacheCookies cookies,
+  ) {
+    for (
+      var node = overrides;
+      node is MediaCacheHttpOverrides;
+      node = node._previous
+    ) {
       if (identical(node._cookies, cookies)) return true;
     }
     return false;
   }
 
   static HttpOverrides? _without(
-      HttpOverrides? overrides, MediaCacheCookies cookies) {
+    HttpOverrides? overrides,
+    MediaCacheCookies cookies,
+  ) {
     if (overrides is! MediaCacheHttpOverrides) return overrides;
     final rest = _without(overrides._previous, cookies);
     if (identical(overrides._cookies, cookies)) return rest;
@@ -113,8 +114,8 @@ class MediaCacheHttpOverrides extends HttpOverrides {
 
   @override
   HttpClient createHttpClient(SecurityContext? context) {
-    final inner = _previous?.createHttpClient(context) ??
-        super.createHttpClient(context);
+    final inner =
+        _previous?.createHttpClient(context) ?? super.createHttpClient(context);
     if (!_cookies.available) return inner;
     return _SyncingHttpClient(inner, _cookies, _shouldSync);
   }
@@ -146,7 +147,8 @@ class _SyncingHttpClient implements HttpClient {
     // after this returns - which is why `_SyncingRequest` checks again at
     // close() for the ones that arrive in between.
     String? injected;
-    final alreadyNamed = request.cookies.isNotEmpty ||
+    final alreadyNamed =
+        request.cookies.isNotEmpty ||
         request.headers[HttpHeaders.cookieHeader] != null;
     if (!alreadyNamed) {
       final header = await _swallow(() => _cookies.load(url));
@@ -170,8 +172,11 @@ class _SyncingHttpClient implements HttpClient {
 
   @override
   Future<HttpClientRequest> open(
-          String method, String host, int port, String path) =>
-      _wrap(_inner.open(method, host, port, path));
+    String method,
+    String host,
+    int port,
+    String path,
+  ) => _wrap(_inner.open(method, host, port, path));
 
   @override
   Future<HttpClientRequest> openUrl(String method, Uri url) =>
@@ -246,8 +251,8 @@ class _SyncingHttpClient implements HttpClient {
 
   @override
   set authenticate(
-          Future<bool> Function(Uri url, String scheme, String? realm)? f) =>
-      _inner.authenticate = f;
+    Future<bool> Function(Uri url, String scheme, String? realm)? f,
+  ) => _inner.authenticate = f;
 
   @override
   void addCredentials(Uri url, String realm, HttpClientCredentials creds) =>
@@ -255,22 +260,27 @@ class _SyncingHttpClient implements HttpClient {
 
   @override
   set authenticateProxy(
-          Future<bool> Function(
-                  String host, int port, String scheme, String? realm)?
-              f) =>
-      _inner.authenticateProxy = f;
+    Future<bool> Function(String host, int port, String scheme, String? realm)?
+    f,
+  ) => _inner.authenticateProxy = f;
 
   @override
   void addProxyCredentials(
-          String host, int port, String realm, HttpClientCredentials creds) =>
-      _inner.addProxyCredentials(host, port, realm, creds);
+    String host,
+    int port,
+    String realm,
+    HttpClientCredentials creds,
+  ) => _inner.addProxyCredentials(host, port, realm, creds);
 
   @override
   set connectionFactory(
-          Future<ConnectionTask<Socket>> Function(
-                  Uri url, String? proxyHost, int? proxyPort)?
-              f) =>
-      _inner.connectionFactory = f;
+    Future<ConnectionTask<Socket>> Function(
+      Uri url,
+      String? proxyHost,
+      int? proxyPort,
+    )?
+    f,
+  ) => _inner.connectionFactory = f;
 
   @override
   set findProxy(String Function(Uri url)? f) => _inner.findProxy = f;
@@ -280,9 +290,8 @@ class _SyncingHttpClient implements HttpClient {
 
   @override
   set badCertificateCallback(
-          bool Function(X509Certificate cert, String host, int port)?
-              callback) =>
-      _inner.badCertificateCallback = callback;
+    bool Function(X509Certificate cert, String host, int port)? callback,
+  ) => _inner.badCertificateCallback = callback;
 
   @override
   void close({bool force = false}) => _inner.close(force: force);
@@ -292,8 +301,7 @@ class _SyncingHttpClient implements HttpClient {
 /// have been handed to the cache - the property that makes "log in, then get"
 /// work with nothing in between.
 class _SyncingRequest implements HttpClientRequest {
-  _SyncingRequest(this._inner, this._url, this._cookies, {String? injected})
-      : _injected = injected;
+  _SyncingRequest(this._inner, this._url, this._cookies, {this._injected});
 
   final HttpClientRequest _inner;
   final Uri _url;

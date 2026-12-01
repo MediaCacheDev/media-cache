@@ -28,11 +28,12 @@
 ///
 /// Supported on Android, iOS, macOS, Linux and Windows. Flutter Web is not
 /// supported - the core is native code reached over FFI.
-library media_cache;
+library;
 
 export 'src/cookies.dart';
 export 'src/http_overrides.dart';
-export 'src/log_vocabulary.dart' show ErrorCodes, LogEvents, LogFields, LogLevel;
+export 'src/log_vocabulary.dart'
+    show ErrorCodes, LogEvents, LogFields, LogLevel;
 export 'src/logging.dart' show MediaCacheLogger, MediaCacheLoggers;
 export 'src/media_cache.dart';
 export 'src/types.dart'

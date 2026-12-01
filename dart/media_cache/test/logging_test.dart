@@ -4,10 +4,12 @@ import 'package:media_cache/src/logging.dart';
 
 /// Captures what a host's sink would have seen.
 class _Recorder {
-  final records = <({LogLevel level, String event, Map<String, Object?> context})>[];
+  final records =
+      <({LogLevel level, String event, Map<String, Object?> context})>[];
 
-  MediaCacheLogger get sink => (level, event, context) =>
-      records.add((level: level, event: event, context: context));
+  MediaCacheLogger get sink =>
+      (level, event, context) =>
+          records.add((level: level, event: event, context: context));
 }
 
 void main() {
@@ -57,8 +59,10 @@ void main() {
   group('bound fields', () {
     test('withFields adds to every record and call-site fields win', () {
       final recorder = _Recorder();
-      final log = Log(recorder.sink, LogLevel.debug)
-          .withFields({LogFields.cacheId: 'c1', LogFields.cacheKey: 'bound'});
+      final log = Log(
+        recorder.sink,
+        LogLevel.debug,
+      ).withFields({LogFields.cacheId: 'c1', LogFields.cacheKey: 'bound'});
 
       log.debug('e1');
       log.debug('e2', () => {LogFields.cacheKey: 'per-call'});
@@ -72,70 +76,94 @@ void main() {
   group('redaction', () {
     test('strips the query string from a signed URL', () {
       final recorder = _Recorder();
-      Log(recorder.sink, LogLevel.debug).debug('e', () => {
-            LogFields.url:
-                'https://cdn.example.com/a.mp4?X-Amz-Signature=deadbeef',
-          });
+      Log(recorder.sink, LogLevel.debug).debug(
+        'e',
+        () => {
+          LogFields.url:
+              'https://cdn.example.com/a.mp4?X-Amz-Signature=deadbeef',
+        },
+      );
 
-      expect(recorder.records.single.context[LogFields.url],
-          'https://cdn.example.com/a.mp4?…');
+      expect(
+        recorder.records.single.context[LogFields.url],
+        'https://cdn.example.com/a.mp4?…',
+      );
     });
 
     test('strips userinfo credentials', () {
       final recorder = _Recorder();
-      Log(recorder.sink, LogLevel.debug).debug('e', () => {
-            LogFields.url: 'https://user:secret@cdn.example.com/a.mp4',
-          });
+      Log(recorder.sink, LogLevel.debug).debug(
+        'e',
+        () => {LogFields.url: 'https://user:secret@cdn.example.com/a.mp4'},
+      );
 
-      expect(recorder.records.single.context[LogFields.url],
-          'https://cdn.example.com/a.mp4');
+      expect(
+        recorder.records.single.context[LogFields.url],
+        'https://cdn.example.com/a.mp4',
+      );
     });
 
     test('redacts by value, not just by field name', () {
       // The default cache key *is* the request URL, so a name-based rule alone
       // leaks the signature the first time anyone caches a signed URL.
       final recorder = _Recorder();
-      Log(recorder.sink, LogLevel.debug).debug('e', () => {
-            LogFields.cacheKey:
-                'https://cdn.example.com/a.mp4?X-Amz-Signature=deadbeef',
-          });
+      Log(recorder.sink, LogLevel.debug).debug(
+        'e',
+        () => {
+          LogFields.cacheKey:
+              'https://cdn.example.com/a.mp4?X-Amz-Signature=deadbeef',
+        },
+      );
 
-      expect(recorder.records.single.context[LogFields.cacheKey],
-          'https://cdn.example.com/a.mp4?…');
+      expect(
+        recorder.records.single.context[LogFields.cacheKey],
+        'https://cdn.example.com/a.mp4?…',
+      );
     });
 
     test('leaves an app-authored key alone', () {
       final recorder = _Recorder();
-      Log(recorder.sink, LogLevel.debug)
-          .debug('e', () => {LogFields.cacheKey: 'video?id=7'});
+      Log(
+        recorder.sink,
+        LogLevel.debug,
+      ).debug('e', () => {LogFields.cacheKey: 'video?id=7'});
 
       expect(recorder.records.single.context[LogFields.cacheKey], 'video?id=7');
     });
 
     test('is idempotent, so a record forwarded from native is unchanged', () {
       final recorder = _Recorder();
-      Log(recorder.sink, LogLevel.debug).debug('e', () => {
-            LogFields.url: 'https://cdn.example.com/a.mp4?…',
-          });
+      Log(
+        recorder.sink,
+        LogLevel.debug,
+      ).debug('e', () => {LogFields.url: 'https://cdn.example.com/a.mp4?…'});
 
-      expect(recorder.records.single.context[LogFields.url],
-          'https://cdn.example.com/a.mp4?…');
+      expect(
+        recorder.records.single.context[LogFields.url],
+        'https://cdn.example.com/a.mp4?…',
+      );
     });
 
     test('can be turned off for local debugging', () {
       final recorder = _Recorder();
-      Log(recorder.sink, LogLevel.debug, redactUrls: false).debug('e', () => {
-            LogFields.url: 'https://cdn.example.com/a.mp4?sig=abc',
-          });
+      Log(recorder.sink, LogLevel.debug, redactUrls: false).debug(
+        'e',
+        () => {LogFields.url: 'https://cdn.example.com/a.mp4?sig=abc'},
+      );
 
-      expect(recorder.records.single.context[LogFields.url],
-          'https://cdn.example.com/a.mp4?sig=abc');
+      expect(
+        recorder.records.single.context[LogFields.url],
+        'https://cdn.example.com/a.mp4?sig=abc',
+      );
     });
   });
 
   group('sink failures', () {
     test('a throwing sink does not take down the caller', () {
-      final log = Log((_, __, ___) => throw StateError('bad sink'), LogLevel.debug);
+      final log = Log(
+        (_, _, _) => throw StateError('bad sink'),
+        LogLevel.debug,
+      );
       expect(() => log.error('boom'), returnsNormally);
     });
   });
@@ -144,7 +172,10 @@ void main() {
     test('defaults to a sink rather than silence when a level is set', () {
       // A host that sets only a level should see records without writing an
       // adapter first.
-      expect(Log.forConfig(level: LogLevel.debug).isEnabled(LogLevel.debug), isTrue);
+      expect(
+        Log.forConfig(level: LogLevel.debug).isEnabled(LogLevel.debug),
+        isTrue,
+      );
     });
 
     test('honours the configured threshold', () {

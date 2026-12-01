@@ -74,7 +74,15 @@ class PlatformVideoViewCreationParams {
 }
 
 class CreationOptions {
-  CreationOptions({required this.uri, required this.httpHeaders, this.cachePtr, this.downloadMode, this.cacheStrategy, this.streamOptionsJson, this.videoEvictionMode});
+  CreationOptions({
+    required this.uri,
+    required this.httpHeaders,
+    this.cachePtr,
+    this.downloadMode,
+    this.cacheStrategy,
+    this.streamOptionsJson,
+    this.videoEvictionMode,
+  });
 
   String uri;
 
@@ -93,7 +101,15 @@ class CreationOptions {
   String? videoEvictionMode;
 
   List<Object?> _toList() {
-    return <Object?>[uri, httpHeaders, cachePtr, downloadMode, cacheStrategy, streamOptionsJson, videoEvictionMode];
+    return <Object?>[
+      uri,
+      httpHeaders,
+      cachePtr,
+      downloadMode,
+      cacheStrategy,
+      streamOptionsJson,
+      videoEvictionMode,
+    ];
   }
 
   Object encode() {

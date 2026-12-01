@@ -27,3 +27,7 @@ dependencies:
   flutter:
     sdk: flutter
   video_player_platform_interface: ^6.6.0
+
+# Generates the platform channel code from pigeons/messages.dart.
+dev_dependencies:
+  pigeon: ^26.1.5

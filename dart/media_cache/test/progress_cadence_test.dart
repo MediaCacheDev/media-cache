@@ -28,7 +28,7 @@ void main() {
     final r = _Recorder();
     r.cadence.register(kindDownload, 'a.mp4', 100);
     expect(r.pushed, [
-      [kindDownload, 'a.mp4', 100]
+      [kindDownload, 'a.mp4', 100],
     ]);
   });
 
@@ -84,7 +84,7 @@ void main() {
     expect(r.cleared, isEmpty);
     b();
     expect(r.cleared, [
-      [kindDownload, 'a.mp4']
+      [kindDownload, 'a.mp4'],
     ]);
   });
 
@@ -92,7 +92,7 @@ void main() {
     final r = _Recorder();
     r.cadence.register(kindDownload, null, 75);
     expect(r.pushed, [
-      [kindDownload, '*', 75]
+      [kindDownload, '*', 75],
     ]);
   });
 
@@ -125,13 +125,15 @@ void main() {
     ]);
   });
 
-  test('per-key falls back to global and is cleared when its own sub leaves',
-      () {
-    final r = _Recorder();
-    r.cadence.register(kindDownload, null, 200);
-    final offCacheKey = r.cadence.register(kindDownload, 'a.mp4', 50);
-    offCacheKey();
-    expect(r.pushed, contains(equals([kindDownload, '*', 200])));
-    expect(r.cleared, contains(equals([kindDownload, 'a.mp4'])));
-  });
+  test(
+    'per-key falls back to global and is cleared when its own sub leaves',
+    () {
+      final r = _Recorder();
+      r.cadence.register(kindDownload, null, 200);
+      final offCacheKey = r.cadence.register(kindDownload, 'a.mp4', 50);
+      offCacheKey();
+      expect(r.pushed, contains(equals([kindDownload, '*', 200])));
+      expect(r.cleared, contains(equals([kindDownload, 'a.mp4'])));
+    },
+  );
 }

@@ -1,0 +1,3 @@
+# The rules pub.dev scores Flutter packages against, so `flutter analyze`
+# reports what pana will.
+include: package:flutter_lints/flutter.yaml

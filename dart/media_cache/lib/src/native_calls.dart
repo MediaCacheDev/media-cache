@@ -13,8 +13,8 @@ import 'package:ffi/ffi.dart';
 import 'bindings.dart';
 import 'types.dart';
 
-typedef _Cache = Pointer<Void>;
-typedef _Key = Pointer<Utf8>;
+typedef NativeCachePtr = Pointer<Void>;
+typedef NativeKeyPtr = Pointer<Utf8>;
 
 MediaCacheBindings get _b => mediaCacheBindings;
 
@@ -24,13 +24,13 @@ String? _copy(Pointer<Utf8> p) => p == nullptr ? null : p.toDartString();
 
 /// The cache, or null and why not - read here, since the reason is kept for
 /// the thread that called.
-(_Cache?, String) nativeCreate(Pointer<McConfig> config) {
+(NativeCachePtr?, String) nativeCreate(Pointer<McConfig> config) {
   final cache = _b.create(config);
   if (cache != nullptr) return (cache, '');
   return (null, _lastError(''));
 }
 
-void nativeDestroy(_Cache cache) => _b.destroy(cache);
+void nativeDestroy(NativeCachePtr cache) => _b.destroy(cache);
 
 // ── Get / put ─────────────────────────────────────────────────────────────
 
@@ -46,7 +46,7 @@ typedef GetOutcome = ({
   Pointer<Void> body,
 });
 
-GetOutcome nativeGet((_Cache, Pointer<Utf8>, Pointer<McGetOptions>) a) {
+GetOutcome nativeGet((NativeCachePtr, Pointer<Utf8>, Pointer<McGetOptions>) a) {
   final r = _b.get(a.$1, a.$2, a.$3);
   return (
     uri: _copy(r.uri),
@@ -63,13 +63,33 @@ GetOutcome nativeGet((_Cache, Pointer<Utf8>, Pointer<McGetOptions>) a) {
 /// Null on success, else why the core refused - read here, since the reason
 /// is kept for the thread that called.
 String? nativePut(
-    (_Cache, Pointer<Utf8>, Pointer<Uint8>, int, Pointer<McGetOptions>, Pointer<Utf8>, int) a) {
+  (
+    NativeCachePtr,
+    Pointer<Utf8>,
+    Pointer<Uint8>,
+    int,
+    Pointer<McGetOptions>,
+    Pointer<Utf8>,
+    int,
+  )
+  a,
+) {
   final rc = _b.put!(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6, a.$7);
   return rc == 0 ? null : _lastError('rc=$rc');
 }
 
 String? nativePutFromPath(
-    (_Cache, Pointer<Utf8>, Pointer<Utf8>, int, Pointer<McGetOptions>, Pointer<Utf8>, int) a) {
+  (
+    NativeCachePtr,
+    Pointer<Utf8>,
+    Pointer<Utf8>,
+    int,
+    Pointer<McGetOptions>,
+    Pointer<Utf8>,
+    int,
+  )
+  a,
+) {
   final rc = _b.putFromPath!(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6, a.$7);
   return rc == 0 ? null : _lastError('rc=$rc');
 }
@@ -86,24 +106,32 @@ String _lastError(String fallback) {
 
 // ── Lookup / invalidation ─────────────────────────────────────────────────
 
-bool nativeHas((_Cache, _Key) a) => _b.has(a.$1, a.$2) != 0;
+bool nativeHas((NativeCachePtr, NativeKeyPtr) a) => _b.has(a.$1, a.$2) != 0;
 
-void nativeInvalidate((_Cache, _Key, int) a) => _b.invalidate(a.$1, a.$2, a.$3);
+void nativeInvalidate((NativeCachePtr, NativeKeyPtr, int) a) =>
+    _b.invalidate(a.$1, a.$2, a.$3);
 
-int nativeInvalidateMany((_Cache, Pointer<Pointer<Utf8>>, int, int) a) =>
-    _b.invalidateMany(a.$1, a.$2, a.$3, a.$4);
+int nativeInvalidateMany(
+  (NativeCachePtr, Pointer<Pointer<Utf8>>, int, int) a,
+) => _b.invalidateMany(a.$1, a.$2, a.$3, a.$4);
 
-int nativeInvalidateByTag((_Cache, _Key, int) a) => _b.invalidateByTag(a.$1, a.$2, a.$3);
+int nativeInvalidateByTag((NativeCachePtr, NativeKeyPtr, int) a) =>
+    _b.invalidateByTag(a.$1, a.$2, a.$3);
 
-void nativePin((_Cache, _Key) a) => _b.pin(a.$1, a.$2);
+void nativePin((NativeCachePtr, NativeKeyPtr) a) => _b.pin(a.$1, a.$2);
 
-void nativeUnpin((_Cache, _Key) a) => _b.unpin(a.$1, a.$2);
+void nativeUnpin((NativeCachePtr, NativeKeyPtr) a) => _b.unpin(a.$1, a.$2);
 
-void nativeClear(_Cache cache) => _b.clear(cache);
+void nativeClear(NativeCachePtr cache) => _b.clear(cache);
 
-typedef RevalidateOutcome = ({int status, String? error, String? errorCode, String? reason});
+typedef RevalidateOutcome = ({
+  int status,
+  String? error,
+  String? errorCode,
+  String? reason,
+});
 
-RevalidateOutcome nativeRevalidate((_Cache, _Key, int) a) {
+RevalidateOutcome nativeRevalidate((NativeCachePtr, NativeKeyPtr, int) a) {
   final out = calloc<McRevalidateResult>();
   try {
     _b.revalidate(a.$1, a.$2, a.$3, out);
@@ -124,7 +152,8 @@ RevalidateOutcome nativeRevalidate((_Cache, _Key, int) a) {
 /// place of the thread-local buffers the core filled them from. Free them
 /// with [freeEntryStrings].
 void _ownEntryStrings(Pointer<McEntry> entries, int count) {
-  Pointer<Utf8> own(Pointer<Utf8> p) => p == nullptr ? nullptr : p.toDartString().toNativeUtf8();
+  Pointer<Utf8> own(Pointer<Utf8> p) =>
+      p == nullptr ? nullptr : p.toDartString().toNativeUtf8();
   for (var i = 0; i < count; i++) {
     final e = (entries + i).ref;
     e.cacheKey = own(e.cacheKey);
@@ -163,7 +192,7 @@ void freeEntryStrings(Pointer<McEntry> entries, int count) {
 }
 
 /// Fills `entry` and owns its strings; 0 when there is no such entry.
-int nativeGetEntry((_Cache, _Key, Pointer<McEntry>) a) {
+int nativeGetEntry((NativeCachePtr, NativeKeyPtr, Pointer<McEntry>) a) {
   final found = _b.getEntry(a.$1, a.$2, a.$3);
   if (found != 0) _ownEntryStrings(a.$3, 1);
   return found;
@@ -171,7 +200,7 @@ int nativeGetEntry((_Cache, _Key, Pointer<McEntry>) a) {
 
 /// Every entry, in a buffer the caller frees with [freeEntryStrings] and then
 /// `calloc.free`. Counted and listed in one call so the two agree.
-(Pointer<McEntry>, int) nativeListAll(_Cache cache) {
+(Pointer<McEntry>, int) nativeListAll(NativeCachePtr cache) {
   final count = _b.entryCount(cache);
   if (count <= 0) return (nullptr, 0);
   final entries = calloc<McEntry>(count);
@@ -180,38 +209,43 @@ int nativeGetEntry((_Cache, _Key, Pointer<McEntry>) a) {
   return (entries, listed);
 }
 
-int nativeListChunks((_Cache, _Key, Pointer<McEntry>, int) a) {
+int nativeListChunks((NativeCachePtr, NativeKeyPtr, Pointer<McEntry>, int) a) {
   final listed = _b.listChunks!(a.$1, a.$2, a.$3, a.$4);
   _ownEntryStrings(a.$3, listed);
   return listed;
 }
 
-int nativeSetVideoEvictionMode((_Cache, _Key, int) a) =>
+int nativeSetVideoEvictionMode((NativeCachePtr, NativeKeyPtr, int) a) =>
     _b.setVideoEvictionMode!(a.$1, a.$2, a.$3);
 
-int nativeGetTotalSize((_Cache, _Key) a) => _b.getTotalSize(a.$1, a.$2);
+int nativeGetTotalSize((NativeCachePtr, NativeKeyPtr) a) =>
+    _b.getTotalSize(a.$1, a.$2);
 
-int nativeGetBufferedRanges((_Cache, _Key, Pointer<Int64>, int) a) =>
-    _b.getBufferedRanges(a.$1, a.$2, a.$3, a.$4);
+int nativeGetBufferedRanges(
+  (NativeCachePtr, NativeKeyPtr, Pointer<Int64>, int) a,
+) => _b.getBufferedRanges(a.$1, a.$2, a.$3, a.$4);
 
-int nativeReadBlocking((_Cache, _Key, int, int, Pointer<Uint8>, int) a) =>
-    _b.readBlocking(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6);
+int nativeReadBlocking(
+  (NativeCachePtr, NativeKeyPtr, int, int, Pointer<Uint8>, int) a,
+) => _b.readBlocking(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6);
 
 // ── Stats / metrics / failures ────────────────────────────────────────────
 
-CacheStats nativeStats(_Cache cache) {
+CacheStats nativeStats(NativeCachePtr cache) {
   final s = _b.getStats(cache);
   return CacheStats(
     totalSizeBytes: s.totalSizeBytes,
     maxSizeBytes: s.maxSizeBytes,
     entryCount: s.entryCount,
-    usagePercent: s.maxSizeBytes > 0 ? s.totalSizeBytes / s.maxSizeBytes * 100.0 : 0,
+    usagePercent: s.maxSizeBytes > 0
+        ? s.totalSizeBytes / s.maxSizeBytes * 100.0
+        : 0,
     activeDownloads: s.activeDownloads,
     queuedDownloads: s.queuedDownloads,
   );
 }
 
-CacheMetrics nativeMetrics(_Cache cache) {
+CacheMetrics nativeMetrics(NativeCachePtr cache) {
   final m = _b.getMetrics(cache);
   return CacheMetrics(
     totalRequests: m.totalRequests,
@@ -235,10 +269,10 @@ CacheMetrics nativeMetrics(_Cache cache) {
   );
 }
 
-void nativeResetMetrics(_Cache cache) => _b.resetMetrics(cache);
+void nativeResetMetrics(NativeCachePtr cache) => _b.resetMetrics(cache);
 
 /// The failure record's JSON, or null when none is held.
-String? nativeGetFailureJson((_Cache, _Key) a) {
+String? nativeGetFailureJson((NativeCachePtr, NativeKeyPtr) a) {
   final json = _b.getFailureJson(a.$1, a.$2);
   if (json == nullptr) return null;
   try {
@@ -250,28 +284,32 @@ String? nativeGetFailureJson((_Cache, _Key) a) {
   }
 }
 
-bool nativeClearFailure((_Cache, _Key) a) => _b.clearFailure(a.$1, a.$2) != 0;
+bool nativeClearFailure((NativeCachePtr, NativeKeyPtr) a) =>
+    _b.clearFailure(a.$1, a.$2) != 0;
 
-int nativeClearFailures(_Cache cache) => _b.clearFailures(cache);
+int nativeClearFailures(NativeCachePtr cache) => _b.clearFailures(cache);
 
 // ── Maintenance ───────────────────────────────────────────────────────────
 
-void nativeMarkActive(_Cache cache) => _b.markActive(cache);
+void nativeMarkActive(NativeCachePtr cache) => _b.markActive(cache);
 
-void nativeFlushIndex(_Cache cache) => _b.flushIndex(cache);
+void nativeFlushIndex(NativeCachePtr cache) => _b.flushIndex(cache);
 
-int nativeCheckStoragePressure((_Cache, int, int) a) =>
+int nativeCheckStoragePressure((NativeCachePtr, int, int) a) =>
     _b.checkStoragePressure(a.$1, a.$2, a.$3);
 
-void nativeCancelAllDownloads(_Cache cache) => _b.cancelAllDownloads!(cache);
+void nativeCancelAllDownloads(NativeCachePtr cache) =>
+    _b.cancelAllDownloads!(cache);
 
-int nativeRunProactiveSweep(_Cache cache) => _b.runProactiveSweep(cache);
+int nativeRunProactiveSweep(NativeCachePtr cache) =>
+    _b.runProactiveSweep(cache);
 
-int nativeRunIdleSweep(_Cache cache) => _b.runIdleSweep(cache);
+int nativeRunIdleSweep(NativeCachePtr cache) => _b.runIdleSweep(cache);
 
-int nativeRunBackgroundSweep(_Cache cache) => _b.runBackgroundSweep(cache);
+int nativeRunBackgroundSweep(NativeCachePtr cache) =>
+    _b.runBackgroundSweep(cache);
 
-SyncResult nativeSync((_Cache, int) a) {
+SyncResult nativeSync((NativeCachePtr, int) a) {
   final r = _b.sync(a.$1, a.$2);
   return SyncResult(
     orphanedEntries: r.orphanedEntries,
@@ -283,49 +321,72 @@ SyncResult nativeSync((_Cache, int) a) {
 
 // ── Downloads ─────────────────────────────────────────────────────────────
 
-void nativeEnqueueDownload((_Cache, _Key, Pointer<Utf8>, int, int, int) a) =>
-    _b.enqueueDownload(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6);
+void nativeEnqueueDownload(
+  (NativeCachePtr, NativeKeyPtr, Pointer<Utf8>, int, int, int) a,
+) => _b.enqueueDownload(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6);
 
-void nativeCancelDownload((_Cache, _Key) a) => _b.cancelDownload(a.$1, a.$2);
+void nativeCancelDownload((NativeCachePtr, NativeKeyPtr) a) =>
+    _b.cancelDownload(a.$1, a.$2);
 
-void nativeCancelDownloadRequest((_Cache, _Key, int) a) =>
+void nativeCancelDownloadRequest((NativeCachePtr, NativeKeyPtr, int) a) =>
     _b.cancelDownloadRequest!(a.$1, a.$2, a.$3);
 
 // ── Streaming ─────────────────────────────────────────────────────────────
 
-Pointer<Void> nativeCreateSession((_Cache, _Key, Pointer<Utf8>, int) a) =>
-    _b.createSession(a.$1, a.$2, a.$3, a.$4, nullptr);
+Pointer<Void> nativeCreateSession(
+  (NativeCachePtr, NativeKeyPtr, Pointer<Utf8>, int) a,
+) => _b.createSession(a.$1, a.$2, a.$3, a.$4, nullptr);
 
-Pointer<Void> nativeCreateSessionOpts((_Cache, _Key, Pointer<Utf8>, int, Pointer<McGetOptions>) a) =>
-    _b.createSessionOpts(a.$1, a.$2, a.$3, a.$4, nullptr, a.$5);
+Pointer<Void> nativeCreateSessionOpts(
+  (NativeCachePtr, NativeKeyPtr, Pointer<Utf8>, int, Pointer<McGetOptions>) a,
+) => _b.createSessionOpts(a.$1, a.$2, a.$3, a.$4, nullptr, a.$5);
 
 void nativePrefetchStream(
-        (_Cache, _Key, Pointer<Utf8>, int, int, Pointer<McGetOptions>, int, int) a) =>
-    _b.prefetchStream(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6, a.$7, a.$8);
+  (
+    NativeCachePtr,
+    NativeKeyPtr,
+    Pointer<Utf8>,
+    int,
+    int,
+    Pointer<McGetOptions>,
+    int,
+    int,
+  )
+  a,
+) => _b.prefetchStream(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6, a.$7, a.$8);
 
-void nativeRequestRange((Pointer<Void>, int, int) a) => _b.requestRange(a.$1, a.$2, a.$3);
+void nativeRequestRange((Pointer<Void>, int, int) a) =>
+    _b.requestRange(a.$1, a.$2, a.$3);
 
-int nativeSessionReadBlocking((_Cache, Pointer<Void>, int, int, Pointer<Uint8>, int) a) =>
-    _b.sessionReadBlocking(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6);
+int nativeSessionReadBlocking(
+  (NativeCachePtr, Pointer<Void>, int, int, Pointer<Uint8>, int) a,
+) => _b.sessionReadBlocking(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6);
 
-int nativeSessionTotalSize(Pointer<Void> session) => _b.sessionTotalSize(session);
+int nativeSessionTotalSize(Pointer<Void> session) =>
+    _b.sessionTotalSize(session);
 
-void nativeSessionPlayerIdle(Pointer<Void> session) => _b.sessionPlayerIdle(session);
+void nativeSessionPlayerIdle(Pointer<Void> session) =>
+    _b.sessionPlayerIdle(session);
 
 void nativeDestroySession(Pointer<Void> session) => _b.destroySession(session);
 
 // ── Composite entries ─────────────────────────────────────────────────────
 
-void nativeCompositeWriteMember((_Cache, _Key, Pointer<Utf8>, Pointer<Uint8>, int, int) a) =>
-    _b.compositeWriteMember!(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6);
+void nativeCompositeWriteMember(
+  (NativeCachePtr, NativeKeyPtr, Pointer<Utf8>, Pointer<Uint8>, int, int) a,
+) => _b.compositeWriteMember!(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6);
 
-int nativeCompositeReadMember((_Cache, _Key, Pointer<Utf8>, Pointer<Uint8>, int) a) =>
-    _b.compositeReadMember!(a.$1, a.$2, a.$3, a.$4, a.$5);
+int nativeCompositeReadMember(
+  (NativeCachePtr, NativeKeyPtr, Pointer<Utf8>, Pointer<Uint8>, int) a,
+) => _b.compositeReadMember!(a.$1, a.$2, a.$3, a.$4, a.$5);
 
-bool nativeCompositeHasMember((_Cache, _Key, Pointer<Utf8>) a) =>
-    _b.compositeHasMember!(a.$1, a.$2, a.$3) != 0;
+bool nativeCompositeHasMember(
+  (NativeCachePtr, NativeKeyPtr, Pointer<Utf8>) a,
+) => _b.compositeHasMember!(a.$1, a.$2, a.$3) != 0;
 
-List<CompositeMemberInfo> nativeCompositeListMembers((_Cache, _Key, int) a) {
+List<CompositeMemberInfo> nativeCompositeListMembers(
+  (NativeCachePtr, NativeKeyPtr, int) a,
+) {
   final out = calloc<McMember>(a.$3);
   try {
     final count = _b.compositeListMembers!(a.$1, a.$2, out, a.$3);
@@ -343,49 +404,70 @@ List<CompositeMemberInfo> nativeCompositeListMembers((_Cache, _Key, int) a) {
   }
 }
 
-void nativeCompositeEvictMember((_Cache, _Key, Pointer<Utf8>) a) =>
-    _b.compositeEvictMember!(a.$1, a.$2, a.$3);
+void nativeCompositeEvictMember(
+  (NativeCachePtr, NativeKeyPtr, Pointer<Utf8>) a,
+) => _b.compositeEvictMember!(a.$1, a.$2, a.$3);
 
-void nativeCompositeWriteChunk((_Cache, _Key, int, Pointer<Uint8>, int) a) =>
-    _b.compositeWriteChunk!(a.$1, a.$2, a.$3, a.$4, a.$5);
+void nativeCompositeWriteChunk(
+  (NativeCachePtr, NativeKeyPtr, int, Pointer<Uint8>, int) a,
+) => _b.compositeWriteChunk!(a.$1, a.$2, a.$3, a.$4, a.$5);
 
-int nativeCompositeReadChunk((_Cache, _Key, int, int, Pointer<Uint8>, int) a) =>
-    _b.compositeReadChunk!(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6);
+int nativeCompositeReadChunk(
+  (NativeCachePtr, NativeKeyPtr, int, int, Pointer<Uint8>, int) a,
+) => _b.compositeReadChunk!(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6);
 
-int nativeCompositeGetRanges((_Cache, _Key, Pointer<Int64>, int) a) =>
-    _b.compositeGetRanges!(a.$1, a.$2, a.$3, a.$4);
+int nativeCompositeGetRanges(
+  (NativeCachePtr, NativeKeyPtr, Pointer<Int64>, int) a,
+) => _b.compositeGetRanges!(a.$1, a.$2, a.$3, a.$4);
 
-void nativeCompositeEvictChunk((_Cache, _Key, int, int) a) =>
+void nativeCompositeEvictChunk((NativeCachePtr, NativeKeyPtr, int, int) a) =>
     _b.compositeEvictChunk!(a.$1, a.$2, a.$3, a.$4);
 
 // ── Video member stores ───────────────────────────────────────────────────
 
-Pointer<Void> nativeVideoMemberCreate((_Cache, Pointer<McVideoMemberConfig>) a) =>
-    _b.videoMemberCreate!(a.$1, a.$2);
+Pointer<Void> nativeVideoMemberCreate(
+  (NativeCachePtr, Pointer<McVideoMemberConfig>) a,
+) => _b.videoMemberCreate!(a.$1, a.$2);
 
 void nativeVideoMemberNote((Pointer<Void>, Pointer<Utf8>, int) a) =>
     _b.videoMemberNote!(a.$1, a.$2, a.$3);
 
-String nativeVideoMemberParentCacheKey(Pointer<Void> store) =>
-    readNativeString((buf, cap) => _b.videoMemberParentCacheKey!(store, buf, cap));
+String nativeVideoMemberParentCacheKey(Pointer<Void> store) => readNativeString(
+  (buf, cap) => _b.videoMemberParentCacheKey!(store, buf, cap),
+);
 
 String nativeVideoMemberId((Pointer<Void>, Pointer<Utf8>, int, int) a) =>
-    readNativeString((buf, cap) => _b.videoMemberId!(a.$1, a.$2, a.$3, a.$4, buf, cap));
+    readNativeString(
+      (buf, cap) => _b.videoMemberId!(a.$1, a.$2, a.$3, a.$4, buf, cap),
+    );
 
 Uint8List? nativeVideoMemberRead((Pointer<Void>, Pointer<Utf8>, int, int) a) =>
-    readNativeBytes((buf, cap) => _b.videoMemberRead!(a.$1, a.$2, a.$3, a.$4, buf, cap));
+    readNativeBytes(
+      (buf, cap) => _b.videoMemberRead!(a.$1, a.$2, a.$3, a.$4, buf, cap),
+    );
 
-void nativeVideoMemberWrite((Pointer<Void>, Pointer<Utf8>, Pointer<Uint8>, int, int, int, int) a) =>
-    _b.videoMemberWrite!(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6, a.$7);
+void nativeVideoMemberWrite(
+  (Pointer<Void>, Pointer<Utf8>, Pointer<Uint8>, int, int, int, int) a,
+) => _b.videoMemberWrite!(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6, a.$7);
 
 /// The member's bytes, or null when the fetch failed. A body bigger than the
 /// first buffer is cached by then, so it is re-read rather than refetched.
-Uint8List? nativeVideoMemberFetchThrough((Pointer<Void>, Pointer<Utf8>, int, int, int) a) {
+Uint8List? nativeVideoMemberFetchThrough(
+  (Pointer<Void>, Pointer<Utf8>, int, int, int) a,
+) {
   final (store, url, kind, from, to) = a;
   var cap = 256 * 1024;
   var buf = calloc<Uint8>(cap);
   try {
-    var full = _b.videoMemberFetchThrough!(store, url, kind, from, to, buf, cap);
+    var full = _b.videoMemberFetchThrough!(
+      store,
+      url,
+      kind,
+      from,
+      to,
+      buf,
+      cap,
+    );
     if (full < 0) return null;
     final read = _b.videoMemberRead;
     if (full > cap && read != null) {
@@ -402,20 +484,34 @@ Uint8List? nativeVideoMemberFetchThrough((Pointer<Void>, Pointer<Utf8>, int, int
 }
 
 String nativeVideoMemberSignUrl((Pointer<Void>, Pointer<Utf8>, int) a) =>
-    readNativeString((buf, cap) => _b.videoMemberSignUrl!(a.$1, a.$2, a.$3, buf, cap));
+    readNativeString(
+      (buf, cap) => _b.videoMemberSignUrl!(a.$1, a.$2, a.$3, buf, cap),
+    );
 
 void nativeVideoMemberInvalidateSignedUrl((Pointer<Void>, Pointer<Utf8>) a) =>
     _b.videoMemberInvalidateSignedUrl!(a.$1, a.$2);
 
-void nativeVideoMemberDestroy(Pointer<Void> store) => _b.videoMemberDestroy!(store);
+void nativeVideoMemberDestroy(Pointer<Void> store) =>
+    _b.videoMemberDestroy!(store);
 
 /// `(written, failed)`, or null when the warm could not start.
 (int, int)? nativeWarmVideoSection(
-    (_Cache, Pointer<Void>, Pointer<Utf8>, double, double, int, int) a) {
+  (NativeCachePtr, Pointer<Void>, Pointer<Utf8>, double, double, int, int) a,
+) {
   final written = calloc<Int32>();
   final failed = calloc<Int32>();
   try {
-    final rc = _b.warmVideoSection!(a.$1, a.$2, a.$3, a.$4, a.$5, a.$6, a.$7, written, failed);
+    final rc = _b.warmVideoSection!(
+      a.$1,
+      a.$2,
+      a.$3,
+      a.$4,
+      a.$5,
+      a.$6,
+      a.$7,
+      written,
+      failed,
+    );
     return rc == 0 ? (written.value, failed.value) : null;
   } finally {
     calloc.free(written);

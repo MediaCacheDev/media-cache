@@ -79,7 +79,11 @@ void main() {
       );
 
       for (var i = 0; i < expected.length; i++) {
-        expect(actual[i].key, expected[i].key, reason: 'Name parity at index $i');
+        expect(
+          actual[i].key,
+          expected[i].key,
+          reason: 'Name parity at index $i',
+        );
         expect(
           actual[i].value,
           expected[i].value,
@@ -100,8 +104,11 @@ void main() {
       }
     });
 
-    test('EventType.values has exactly 21 entries (matches C++ enum count)', () {
-      expect(EventType.values.length, 21);
-    });
+    test(
+      'EventType.values has exactly 21 entries (matches C++ enum count)',
+      () {
+        expect(EventType.values.length, 21);
+      },
+    );
   });
 }

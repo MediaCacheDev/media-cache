@@ -99,7 +99,9 @@ void main() {
 
     test('item timeouts win per field; unset fields come from shared', () {
       final merged = mergePrefetchOptions(
-        const GetOptions(timeouts: TransportTimeouts(connectMs: 1000, stallMs: 2000)),
+        const GetOptions(
+          timeouts: TransportTimeouts(connectMs: 1000, stallMs: 2000),
+        ),
         const GetOptions(timeouts: TransportTimeouts(stallMs: 3000)),
       );
       expect(merged.timeouts?.connectMs, 1000);
@@ -115,8 +117,10 @@ void main() {
         2000,
       );
       expect(
-        mergePrefetchOptions(const GetOptions(maxInMemoryBodyBytes: 1000), const GetOptions())
-            .maxInMemoryBodyBytes,
+        mergePrefetchOptions(
+          const GetOptions(maxInMemoryBodyBytes: 1000),
+          const GetOptions(),
+        ).maxInMemoryBodyBytes,
         1000,
       );
     });
@@ -132,8 +136,10 @@ void main() {
         same(item),
       );
       expect(
-        mergePrefetchOptions(const GetOptions(negativeCache: shared), const GetOptions())
-            .negativeCache,
+        mergePrefetchOptions(
+          const GetOptions(negativeCache: shared),
+          const GetOptions(),
+        ).negativeCache,
         same(shared),
       );
     });

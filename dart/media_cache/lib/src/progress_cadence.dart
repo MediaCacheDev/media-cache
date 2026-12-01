@@ -13,7 +13,8 @@
 
 /// Push a resolved interval for `(kind, key)` to native. `cacheKey` is a cache key
 /// or `"*"` for a global floor.
-typedef ProgressCadencePush = void Function(int kind, String cacheKey, int intervalMs);
+typedef ProgressCadencePush =
+    void Function(int kind, String cacheKey, int intervalMs);
 
 /// Relax a `(kind, key)` cadence override back to the configured default.
 typedef ProgressCadenceClear = void Function(int kind, String cacheKey);
@@ -49,7 +50,9 @@ class ProgressCadence {
   /// and relaxes the producer if it was the finest.
   void Function() register(int kind, String? cacheKey, int everyMs) {
     if (everyMs <= 0) return () {};
-    final arr = cacheKey == null ? _globalBucket(kind) : _perCacheKeyBucket(kind, cacheKey);
+    final arr = cacheKey == null
+        ? _globalBucket(kind)
+        : _perCacheKeyBucket(kind, cacheKey);
     arr.add(everyMs);
     _recompute(kind);
     var disposed = false;
@@ -64,8 +67,9 @@ class ProgressCadence {
 
   List<int> _globalBucket(int kind) => _global.putIfAbsent(kind, () => <int>[]);
 
-  List<int> _perCacheKeyBucket(int kind, String cacheKey) =>
-      _perCacheKey.putIfAbsent(kind, () => {}).putIfAbsent(cacheKey, () => <int>[]);
+  List<int> _perCacheKeyBucket(int kind, String cacheKey) => _perCacheKey
+      .putIfAbsent(kind, () => {})
+      .putIfAbsent(cacheKey, () => <int>[]);
 
   /// Recompute the desired per-key resolved intervals for [kind] and push only
   /// the diffs. A per-key interval is the min of that key's own subscribers and

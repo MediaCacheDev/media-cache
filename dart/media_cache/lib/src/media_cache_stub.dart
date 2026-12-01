@@ -40,27 +40,39 @@ class MediaCache {
       throw UnsupportedError(_kUnsupported);
   Handle getHandle(String url, {GetOptions? options}) =>
       getLive(url, options: options);
-  Future<String> put(String? url, Uint8List data, {PutOptions? options}) async =>
-      throw UnsupportedError(_kUnsupported);
-  Future<String> putFromPath(String? url, String srcPath,
-          {bool move = false, PutOptions? options}) async =>
-      throw UnsupportedError(_kUnsupported);
+  Future<String> put(
+    String? url,
+    Uint8List data, {
+    PutOptions? options,
+  }) async => throw UnsupportedError(_kUnsupported);
+  Future<String> putFromPath(
+    String? url,
+    String srcPath, {
+    bool move = false,
+    PutOptions? options,
+  }) async => throw UnsupportedError(_kUnsupported);
   Future<bool> has(String urlOrCacheKey) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<void> invalidate(String cacheKey,
-          {InvalidationMode mode = InvalidationMode.hard}) async =>
+  Future<void> invalidate(
+    String cacheKey, {
+    InvalidationMode mode = InvalidationMode.hard,
+  }) async => throw UnsupportedError(_kUnsupported);
+  Future<void> pin(String cacheKey) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<void> pin(String cacheKey) async => throw UnsupportedError(_kUnsupported);
   Future<void> unpin(String cacheKey) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<int> invalidateMany(List<String> cacheKeys,
-          {InvalidationMode mode = InvalidationMode.hard}) async =>
-      throw UnsupportedError(_kUnsupported);
-  Future<int> invalidateByTag(String tag,
-          {InvalidationMode mode = InvalidationMode.hard}) async =>
-      throw UnsupportedError(_kUnsupported);
-  Future<RevalidateResult> revalidate(String cacheKey, {bool force = false}) async =>
-      throw UnsupportedError(_kUnsupported);
+  Future<int> invalidateMany(
+    List<String> cacheKeys, {
+    InvalidationMode mode = InvalidationMode.hard,
+  }) async => throw UnsupportedError(_kUnsupported);
+  Future<int> invalidateByTag(
+    String tag, {
+    InvalidationMode mode = InvalidationMode.hard,
+  }) async => throw UnsupportedError(_kUnsupported);
+  Future<RevalidateResult> revalidate(
+    String cacheKey, {
+    bool force = false,
+  }) async => throw UnsupportedError(_kUnsupported);
   Future<void> clear() async => throw UnsupportedError(_kUnsupported);
   Future<CacheStats> stats() async => throw UnsupportedError(_kUnsupported);
   Future<CacheMetrics> metrics() async => throw UnsupportedError(_kUnsupported);
@@ -75,8 +87,7 @@ class MediaCache {
   Future<int> checkStoragePressure({
     int deviceFreeBytes = -1,
     bool signalled = false,
-  }) async =>
-      throw UnsupportedError(_kUnsupported);
+  }) async => throw UnsupportedError(_kUnsupported);
   Future<void> cancelAllDownloads() async =>
       throw UnsupportedError(_kUnsupported);
   Future<int> runProactiveSweep() async =>
@@ -94,44 +105,55 @@ class MediaCache {
       throw UnsupportedError(_kUnsupported);
   Future<SyncResult> sync({bool? removeOrphans}) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<void> enqueueDownload(String cacheKey, String url,
-          {int fromBytes = -1,
-          int toBytes = -1,
-          DownloadPriority priority = DownloadPriority.normal}) async =>
-      throw UnsupportedError(_kUnsupported);
+  Future<void> enqueueDownload(
+    String cacheKey,
+    String url, {
+    int fromBytes = -1,
+    int toBytes = -1,
+    DownloadPriority priority = DownloadPriority.normal,
+  }) async => throw UnsupportedError(_kUnsupported);
   Future<void> cancelDownload(String cacheKey) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<StreamingSession> createStreamingSession(String cacheKey, String url,
-          {StreamingSessionOptions? options}) async =>
-      throw UnsupportedError(_kUnsupported);
-  Future<StreamingSession> stream(String cacheKey, String url,
-          {StreamingSessionOptions? options}) async =>
-      throw UnsupportedError(_kUnsupported);
-  Future<void> prefetchStream(String url,
-          {StreamingSessionOptions? options}) async =>
-      throw UnsupportedError(_kUnsupported);
-  Future<WarmSectionResult> warmVideoSection(String url,
-          {WarmVideoSectionOptions options =
-              const WarmVideoSectionOptions()}) async =>
-      throw UnsupportedError(_kUnsupported);
+  Future<StreamingSession> createStreamingSession(
+    String cacheKey,
+    String url, {
+    StreamingSessionOptions? options,
+  }) async => throw UnsupportedError(_kUnsupported);
+  Future<StreamingSession> stream(
+    String cacheKey,
+    String url, {
+    StreamingSessionOptions? options,
+  }) async => throw UnsupportedError(_kUnsupported);
+  Future<void> prefetchStream(
+    String url, {
+    StreamingSessionOptions? options,
+  }) async => throw UnsupportedError(_kUnsupported);
+  Future<WarmSectionResult> warmVideoSection(
+    String url, {
+    WarmVideoSectionOptions options = const WarmVideoSectionOptions(),
+  }) async => throw UnsupportedError(_kUnsupported);
   Future<void> prefetch(List<PrefetchItem> items, {GetOptions? shared}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> prefetchUrl(String url, {GetOptions? options}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> prefetchUrls(List<String> urls, {GetOptions? options}) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<Uint8List> readBlocking(String cacheKey, int fromBytes, int toBytes) async =>
-      throw UnsupportedError(_kUnsupported);
+  Future<Uint8List> readBlocking(
+    String cacheKey,
+    int fromBytes,
+    int toBytes,
+  ) async => throw UnsupportedError(_kUnsupported);
   Future<int> getTotalSize(String cacheKey) async =>
       throw UnsupportedError(_kUnsupported);
   Future<List<ByteRange>> bufferedRanges(String cacheKey) async =>
       throw UnsupportedError(_kUnsupported);
-  Stream<CacheEvent> eventStream(
-          {Duration interval = const Duration(milliseconds: 750)}) =>
-      throw UnsupportedError(_kUnsupported);
-  Stream<CacheProgress> cacheProgressStream(String cacheKey,
-          {Duration interval = const Duration(milliseconds: 250)}) =>
-      throw UnsupportedError(_kUnsupported);
+  Stream<CacheEvent> eventStream({
+    Duration interval = const Duration(milliseconds: 750),
+  }) => throw UnsupportedError(_kUnsupported);
+  Stream<CacheProgress> cacheProgressStream(
+    String cacheKey, {
+    Duration interval = const Duration(milliseconds: 250),
+  }) => throw UnsupportedError(_kUnsupported);
   Stream<CachedMediaState> watch(String url, {GetOptions? options}) =>
       throw UnsupportedError(_kUnsupported);
 
@@ -141,29 +163,47 @@ class MediaCache {
   // the `media_cache_io.dart` public surface so the stub (used on unsupported
   // platforms and by bare `dart analyze`) type-checks against the same API.
   Future<void> compositeWriteMember(
-          String parentCacheKey, String memberId, Uint8List data, int ttlSec) async =>
-      throw UnsupportedError(_kUnsupported);
+    String parentCacheKey,
+    String memberId,
+    Uint8List data,
+    int ttlSec,
+  ) async => throw UnsupportedError(_kUnsupported);
   Future<Uint8List?> compositeReadMember(
-          String parentCacheKey, String memberId) async =>
-      throw UnsupportedError(_kUnsupported);
-  Future<bool> compositeHasMember(String parentCacheKey, String memberId) async =>
-      throw UnsupportedError(_kUnsupported);
-  Future<List<CompositeMemberInfo>> compositeListMembers(String parentCacheKey) async =>
-      throw UnsupportedError(_kUnsupported);
-  Future<void> compositeEvictMember(String parentCacheKey, String memberId) async =>
-      throw UnsupportedError(_kUnsupported);
-  Future<void> compositeWriteChunk(String cacheKey, int offset, Uint8List data) async =>
-      throw UnsupportedError(_kUnsupported);
-  Future<Uint8List?> compositeReadChunk(String cacheKey, int offset, int length) async =>
-      throw UnsupportedError(_kUnsupported);
-  Future<VideoMemberStore> createVideoMemberStore(
-          {VideoMemberStoreConfig config = const VideoMemberStoreConfig()}) async =>
-      throw UnsupportedError(_kUnsupported);
+    String parentCacheKey,
+    String memberId,
+  ) async => throw UnsupportedError(_kUnsupported);
+  Future<bool> compositeHasMember(
+    String parentCacheKey,
+    String memberId,
+  ) async => throw UnsupportedError(_kUnsupported);
+  Future<List<CompositeMemberInfo>> compositeListMembers(
+    String parentCacheKey,
+  ) async => throw UnsupportedError(_kUnsupported);
+  Future<void> compositeEvictMember(
+    String parentCacheKey,
+    String memberId,
+  ) async => throw UnsupportedError(_kUnsupported);
+  Future<void> compositeWriteChunk(
+    String cacheKey,
+    int offset,
+    Uint8List data,
+  ) async => throw UnsupportedError(_kUnsupported);
+  Future<Uint8List?> compositeReadChunk(
+    String cacheKey,
+    int offset,
+    int length,
+  ) async => throw UnsupportedError(_kUnsupported);
+  Future<VideoMemberStore> createVideoMemberStore({
+    VideoMemberStoreConfig config = const VideoMemberStoreConfig(),
+  }) async => throw UnsupportedError(_kUnsupported);
 }
 
 class CompositeEntry {
-  Future<void> write(String memberId, Uint8List data, {int ttlSec = -1}) async =>
-      throw UnsupportedError(_kUnsupported);
+  Future<void> write(
+    String memberId,
+    Uint8List data, {
+    int ttlSec = -1,
+  }) async => throw UnsupportedError(_kUnsupported);
   Future<Uint8List?> read(String memberId) async =>
       throw UnsupportedError(_kUnsupported);
   Future<bool> has(String memberId) async =>
@@ -187,26 +227,33 @@ class CompositeEntry {
 class VideoMemberStore {
   Future<void> note(String url, {bool isManifest = false}) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<String> parentCacheKey() async => throw UnsupportedError(_kUnsupported);
+  Future<String> parentCacheKey() async =>
+      throw UnsupportedError(_kUnsupported);
   Future<String> memberId(String url, {ByteRange? range}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<Uint8List?> read(String url, {ByteRange? range}) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<void> write(String url, Uint8List data,
-          {MemberKind kind = MemberKind.segment, ByteRange? range}) async =>
-      throw UnsupportedError(_kUnsupported);
-  Future<Uint8List> fetchThrough(String url,
-          {MemberKind kind = MemberKind.segment, ByteRange? range}) async =>
-      throw UnsupportedError(_kUnsupported);
+  Future<void> write(
+    String url,
+    Uint8List data, {
+    MemberKind kind = MemberKind.segment,
+    ByteRange? range,
+  }) async => throw UnsupportedError(_kUnsupported);
+  Future<Uint8List> fetchThrough(
+    String url, {
+    MemberKind kind = MemberKind.segment,
+    ByteRange? range,
+  }) async => throw UnsupportedError(_kUnsupported);
   Future<String> signUrl(String url, {bool forceRefresh = false}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> invalidateSignedUrl(String url) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<WarmSectionResult> warmSection(String manifestUrl,
-          {double? fromSeconds,
-          double? toSeconds,
-          String bitrate = 'highest'}) async =>
-      throw UnsupportedError(_kUnsupported);
+  Future<WarmSectionResult> warmSection(
+    String manifestUrl, {
+    double? fromSeconds,
+    double? toSeconds,
+    String bitrate = 'highest',
+  }) async => throw UnsupportedError(_kUnsupported);
   Future<void> close() async => throw UnsupportedError(_kUnsupported);
 }
 
@@ -250,13 +297,11 @@ class Handle {
     EventType eventType,
     void Function(CacheEvent) listener, {
     SubscribeOptions? options,
-  }) =>
-      throw UnsupportedError(_kUnsupported);
+  }) => throw UnsupportedError(_kUnsupported);
   Future<CacheEvent> once(
     EventType eventType, {
     Duration timeout = Duration.zero,
-  }) =>
-      throw UnsupportedError(_kUnsupported);
+  }) => throw UnsupportedError(_kUnsupported);
 
   void setPriority(DownloadPriority priority) =>
       throw UnsupportedError(_kUnsupported);

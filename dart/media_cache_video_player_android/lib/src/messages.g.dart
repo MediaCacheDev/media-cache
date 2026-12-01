@@ -289,7 +289,17 @@ class CreationOptions {
   String? videoEvictionMode;
 
   List<Object?> _toList() {
-    return <Object?>[uri, formatHint, httpHeaders, userAgent, cachePtr, downloadMode, cacheStrategy, streamOptionsJson, videoEvictionMode];
+    return <Object?>[
+      uri,
+      formatHint,
+      httpHeaders,
+      userAgent,
+      cachePtr,
+      downloadMode,
+      cacheStrategy,
+      streamOptionsJson,
+      videoEvictionMode,
+    ];
   }
 
   Object encode() {

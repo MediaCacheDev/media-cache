@@ -3,6 +3,8 @@
 /// `RequestDefaults.retry` was declared here from the start and never once
 /// populated - there was no `fromJson` to populate it with, and a null that
 /// should have held a policy looks exactly like a policy that was never set.
+library;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_cache/media_cache.dart';
 
@@ -28,7 +30,11 @@ void main() {
           maxBackoffDelayMs: 800,
           backoffJitter: 0.1,
           perStatusCode: {
-            429: StatusCodeRetryConfig(retry: true, backoffMs: 2000, maxRetries: 4),
+            429: StatusCodeRetryConfig(
+              retry: true,
+              backoffMs: 2000,
+              maxRetries: 4,
+            ),
             503: StatusCodeRetryConfig(retry: false),
           },
         ),

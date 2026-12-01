@@ -66,5 +66,5 @@ abstract class MediaCacheCookies {
 
 /// Thrown when cookie sharing is asked for where it cannot be provided.
 class CookieSharingUnavailableError extends UnsupportedError {
-  CookieSharingUnavailableError(String message) : super(message);
+  CookieSharingUnavailableError(super.message);
 }

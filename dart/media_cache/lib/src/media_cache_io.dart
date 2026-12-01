@@ -27,10 +27,10 @@ import 'watch_stream.dart';
 /// calloc'd struct stays distinguishable from an explicit [VideoShape.whole],
 /// which is the only one that refuses chunk eviction instead of promoting.
 int _videoShapeAbi(VideoShape? shape) => switch (shape) {
-      null => 0,
-      VideoShape.whole => 1,
-      VideoShape.chunk => 2,
-    };
+  null => 0,
+  VideoShape.whole => 1,
+  VideoShape.chunk => 2,
+};
 
 class MediaCache {
   static MediaCacheBindings? _bindings;
@@ -83,8 +83,10 @@ class MediaCache {
   /// `Handle.on(…, everyMs: …)` for progress events; pushes resolved
   /// intervals to native and relaxes them as observers leave. See
   /// [registerProgressCadence].
-  late final ProgressCadence _cadence =
-      ProgressCadence(_pushProgressCadence, _clearProgressCadence);
+  late final ProgressCadence _cadence = ProgressCadence(
+    _pushProgressCadence,
+    _clearProgressCadence,
+  );
 
   MediaCache._();
 
@@ -138,10 +140,10 @@ class MediaCache {
   /// The SDK's own logger, built from the same config the native half gets so
   /// that both obey one level and reach one sink.
   static Log _logFor(CacheConfig config) => Log.forConfig(
-        level: config.logLevel,
-        logger: config.logger,
-        redactUrls: config.redactUrls,
-      );
+    level: config.logLevel,
+    logger: config.logger,
+    redactUrls: config.redactUrls,
+  );
 
   Future<void> _initNative(CacheConfig config) async {
     _bindings ??= mediaCacheBindings;
@@ -179,7 +181,8 @@ class MediaCache {
     configPtr.ref.ttl = config.ttl ?? -1;
     configPtr.ref.maxConcurrentDownloads = config.maxConcurrentDownloads;
     configPtr.ref.cleanupIntervalMs = config.cleanupIntervalMs;
-    configPtr.ref.downloadProgressIntervalMs = config.downloadProgressIntervalMs;
+    configPtr.ref.downloadProgressIntervalMs =
+        config.downloadProgressIntervalMs;
     configPtr.ref.downloadProgressMinBytes = config.downloadProgressMinBytes;
     configPtr.ref.cacheProgressIntervalMs = config.cacheProgressIntervalMs;
     configPtr.ref.cacheProgressMinBytes = config.cacheProgressMinBytes;
@@ -188,8 +191,8 @@ class MediaCache {
     // it runs at is exactly the level that reaches the isolate.
     configPtr.ref.logLevel =
         (config.logLevel == LogLevel.trace && !config.forwardTrace)
-            ? LogLevel.debug.value
-            : config.logLevel.value;
+        ? LogLevel.debug.value
+        : config.logLevel.value;
     configPtr.ref.logRawUrls = config.redactUrls ? 0 : 1;
     configPtr.ref.http = nullptr;
 
@@ -203,8 +206,9 @@ class MediaCache {
 
     Pointer<Utf8> negativeCacheJsonPtr = nullptr;
     if (config.negativeCache != null) {
-      negativeCacheJsonPtr =
-          jsonEncode(config.negativeCache!.toJson()).toNativeUtf8();
+      negativeCacheJsonPtr = jsonEncode(
+        config.negativeCache!.toJson(),
+      ).toNativeUtf8();
     }
     configPtr.ref.negativeCacheJson = negativeCacheJsonPtr;
 
@@ -253,27 +257,28 @@ class MediaCache {
     configPtr.ref.fetchAheadSeconds = prefetch?.fetchAheadSeconds ?? 0;
     configPtr.ref.downloadMode =
         (prefetch?.downloadMode ?? VideoDownloadMode.progressive) ==
-                VideoDownloadMode.full
-            ? 1
-            : 0;
+            VideoDownloadMode.full
+        ? 1
+        : 0;
 
     // Pluggable storage/index backends (design §11). Only a type name + a
     // scalar JSON object string cross the FFI boundary; the core injects
     // base_path and builds the adapter ("sqlite" or an app-registered factory).
-    final storageAdapterTypePtr = (config.storageAdapterType?.isNotEmpty ?? false)
-            ? config.storageAdapterType!.toNativeUtf8()
-            : nullptr;
+    final storageAdapterTypePtr =
+        (config.storageAdapterType?.isNotEmpty ?? false)
+        ? config.storageAdapterType!.toNativeUtf8()
+        : nullptr;
     final storageAdapterConfigPtr =
         (config.storageAdapterConfig?.isNotEmpty ?? false)
-            ? jsonEncode(config.storageAdapterConfig).toNativeUtf8()
-            : nullptr;
+        ? jsonEncode(config.storageAdapterConfig).toNativeUtf8()
+        : nullptr;
     final indexAdapterTypePtr = (config.indexAdapterType?.isNotEmpty ?? false)
-            ? config.indexAdapterType!.toNativeUtf8()
-            : nullptr;
+        ? config.indexAdapterType!.toNativeUtf8()
+        : nullptr;
     final indexAdapterConfigPtr =
         (config.indexAdapterConfig?.isNotEmpty ?? false)
-            ? jsonEncode(config.indexAdapterConfig).toNativeUtf8()
-            : nullptr;
+        ? jsonEncode(config.indexAdapterConfig).toNativeUtf8()
+        : nullptr;
     configPtr.ref.storageAdapterType = storageAdapterTypePtr;
     configPtr.ref.storageAdapterConfigJson = storageAdapterConfigPtr;
     configPtr.ref.indexAdapterType = indexAdapterTypePtr;
@@ -287,11 +292,13 @@ class MediaCache {
       EvictionPolicyType(:final value) => value,
       _ => policy.toString(),
     };
-    final policyParams =
-        policy is EvictionPolicyWithConfig ? policy.config : const <String, Object>{};
+    final policyParams = policy is EvictionPolicyWithConfig
+        ? policy.config
+        : const <String, Object>{};
     final evictionPolicyTypePtr = policyType.toNativeUtf8();
-    final evictionPolicyConfigPtr =
-        policyParams.isNotEmpty ? jsonEncode(policyParams).toNativeUtf8() : nullptr;
+    final evictionPolicyConfigPtr = policyParams.isNotEmpty
+        ? jsonEncode(policyParams).toNativeUtf8()
+        : nullptr;
     configPtr.ref.evictionPolicyType = evictionPolicyTypePtr;
     configPtr.ref.evictionPolicyConfigJson = evictionPolicyConfigPtr;
     configPtr.ref.decayHalfLifeMs = config.decayHalfLifeMs;
@@ -313,8 +320,9 @@ class MediaCache {
       // turned it off.
       'sync': config.sync.toJson(),
     };
-    final indexTuningPtr =
-        indexTuning.isNotEmpty ? jsonEncode(indexTuning).toNativeUtf8() : nullptr;
+    final indexTuningPtr = indexTuning.isNotEmpty
+        ? jsonEncode(indexTuning).toNativeUtf8()
+        : nullptr;
     configPtr.ref.indexTuningJson = indexTuningPtr;
 
     // Each plugin is built by name through the registry. A name nothing is
@@ -326,7 +334,9 @@ class MediaCache {
           ? (plugin.type, plugin.config)
           : (plugin.toString(), const <String, Object>{});
       final typePtr = type.toNativeUtf8();
-      final paramsPtr = params.isNotEmpty ? jsonEncode(params).toNativeUtf8() : nullptr;
+      final paramsPtr = params.isNotEmpty
+          ? jsonEncode(params).toNativeUtf8()
+          : nullptr;
       final handle = b.cachePluginCreate(typePtr, paramsPtr);
       calloc.free(typePtr);
       if (paramsPtr != nullptr) calloc.free(paramsPtr);
@@ -360,30 +370,40 @@ class MediaCache {
     if (negativeCacheJsonPtr != nullptr) calloc.free(negativeCacheJsonPtr);
     calloc.free(namingPtr);
     if (storageAdapterTypePtr != nullptr) calloc.free(storageAdapterTypePtr);
-    if (storageAdapterConfigPtr != nullptr) calloc.free(storageAdapterConfigPtr);
+    if (storageAdapterConfigPtr != nullptr) {
+      calloc.free(storageAdapterConfigPtr);
+    }
     if (indexAdapterTypePtr != nullptr) calloc.free(indexAdapterTypePtr);
     if (indexAdapterConfigPtr != nullptr) calloc.free(indexAdapterConfigPtr);
     calloc.free(evictionPolicyTypePtr);
-    if (evictionPolicyConfigPtr != nullptr) calloc.free(evictionPolicyConfigPtr);
+    if (evictionPolicyConfigPtr != nullptr) {
+      calloc.free(evictionPolicyConfigPtr);
+    }
     if (indexTuningPtr != nullptr) calloc.free(indexTuningPtr);
     if (pluginsPtr != nullptr) calloc.free(pluginsPtr);
     calloc.free(configPtr);
 
     if (_native == nullptr) {
-      throw StateError(createError.isEmpty
-          ? 'Failed to create MediaCache'
-          : 'Failed to create MediaCache: $createError');
+      throw StateError(
+        createError.isEmpty
+            ? 'Failed to create MediaCache'
+            : 'Failed to create MediaCache: $createError',
+      );
     }
     _strategy = CacheStrategy.fromType(
-        readNativeString((buf, cap) => b.getStrategy(_native, buf, cap)));
+      readNativeString((buf, cap) => b.getStrategy(_native, buf, cap)),
+    );
 
     _installNativeLogBridge(config);
     for (final type in unregisteredPlugins) {
-      _log.warn(LogEvents.configOptionDowngraded, () => {
-            LogFields.field: 'plugins',
-            LogFields.plugin: type,
-            LogFields.reason: 'factory_not_registered',
-          });
+      _log.warn(
+        LogEvents.configOptionDowngraded,
+        () => {
+          LogFields.field: 'plugins',
+          LogFields.plugin: type,
+          LogFields.reason: 'factory_not_registered',
+        },
+      );
     }
   }
 
@@ -400,43 +420,48 @@ class MediaCache {
     final install = b.setCacheLogCallbackOwned;
     final free = b.logRecordFree;
     if (install == null || free == null) {
-      _log.debug(LogEvents.configOptionDowngraded, () => {
-            LogFields.field: 'logger',
-            LogFields.reason: 'native-log-bridge-unavailable',
-          });
+      _log.debug(
+        LogEvents.configOptionDowngraded,
+        () => {
+          LogFields.field: 'logger',
+          LogFields.reason: 'native-log-bridge-unavailable',
+        },
+      );
       return;
     }
 
     final log = _log;
-    final callback = NativeCallable<McLogRecordCallbackNative>.listener(
-      (Pointer<McLogRecord> record, Pointer<Void> _) {
-        try {
-          final rec = record.ref;
-          log.deliver(
-            LogLevel.fromValue(rec.level) ?? LogLevel.info,
-            rec.event == nullptr ? '' : rec.event.toDartString(),
-            _decodeLogFields(rec.fields, rec.fieldCount),
-          );
-        } finally {
-          // Owned memory: the core hands it over and never looks at it again.
-          free(record);
-        }
-      },
-    );
+    final callback = NativeCallable<McLogRecordCallbackNative>.listener((
+      Pointer<McLogRecord> record,
+      Pointer<Void> _,
+    ) {
+      try {
+        final rec = record.ref;
+        log.deliver(
+          LogLevel.fromValue(rec.level) ?? LogLevel.info,
+          rec.event == nullptr ? '' : rec.event.toDartString(),
+          _decodeLogFields(rec.fields, rec.fieldCount),
+        );
+      } finally {
+        // Owned memory: the core hands it over and never looks at it again.
+        free(record);
+      }
+    });
     _logCallback = callback;
     install(_native, callback.nativeFunction, nullptr);
   }
 
   static Map<String, Object?> _decodeLogFields(
-      Pointer<McLogField> fields, int count) {
+    Pointer<McLogField> fields,
+    int count,
+  ) {
     if (fields == nullptr || count <= 0) return const {};
     final out = <String, Object?>{};
     for (var i = 0; i < count; i++) {
       final field = fields[i];
       if (field.key == nullptr) continue;
       out[field.key.toDartString()] = switch (field.type) {
-        McFieldType.str =>
-          field.s == nullptr ? null : field.s.toDartString(),
+        McFieldType.str => field.s == nullptr ? null : field.s.toDartString(),
         McFieldType.i64 => field.i,
         McFieldType.f64 => field.d,
         McFieldType.boolean => field.i != 0,
@@ -523,7 +548,10 @@ class MediaCache {
   /// [get] or a [prefetch] passes: the fetch still holds the shared download up
   /// while it runs, it just cannot be withdrawn individually.
   Future<CachedMedia?> _getWithRequestId(
-      String url, GetOptions? options, int requestId) async {
+    String url,
+    GetOptions? options,
+    int requestId,
+  ) async {
     _checkDisposed();
     final opts = options ?? const GetOptions();
 
@@ -538,14 +566,19 @@ class MediaCache {
       }
     }
 
-    final effectiveOpts =
-        resolver != null ? resolvedGetOptions(opts, cacheKey) : opts;
+    final effectiveOpts = resolver != null
+        ? resolvedGetOptions(opts, cacheKey)
+        : opts;
 
     Future<CachedMedia?> callOnce(String u) async {
       try {
         final media = _useChannel
-            ? await _channel!.get(u, effectiveOpts,
-                requestId: requestId, onEmptySrcRead: _warnSrcUnavailable)
+            ? await _channel!.get(
+                u,
+                effectiveOpts,
+                requestId: requestId,
+                onEmptySrcRead: _warnSrcUnavailable,
+              )
             : await _getNative(u, effectiveOpts, requestId);
         return _withStoredBodyReader(media, effectiveOpts);
       } catch (e) {
@@ -555,10 +588,10 @@ class MediaCache {
           // Recovered, not swallowed: the caller sees a re-resolve attempt
           // below. Logged because a resolver that keeps handing back expired
           // URLs turns every request into two.
-          _log.info(LogEvents.signedUrlExpired, () => {
-                LogFields.cacheKey: cacheKey,
-                LogFields.error: msg,
-              });
+          _log.info(
+            LogEvents.signedUrlExpired,
+            () => {LogFields.cacheKey: cacheKey, LogFields.error: msg},
+          );
           return null;
         }
         rethrow;
@@ -577,7 +610,8 @@ class MediaCache {
     return result;
   }
 
-  Future<CachedMedia?> getAsync(String url, {GetOptions? options}) => get(url, options: options);
+  Future<CachedMedia?> getAsync(String url, {GetOptions? options}) =>
+      get(url, options: options);
 
   // Prefetch ────────────────────────────────────────────────────────────
 
@@ -628,8 +662,10 @@ class MediaCache {
     // we don't expose the cache-level value to Dart yet, so we treat
     // missing/null as "include query string" (the C++ default). Pass
     // an explicit `cacheKey` if you need a different behaviour.
-    return normalizeUrl(url,
-        includeQueryString: opts?.includeQueryString ?? true);
+    return normalizeUrl(
+      url,
+      includeQueryString: opts?.includeQueryString ?? true,
+    );
   }
 
   /// Returns a {@link Handle} with full event / state /
@@ -710,7 +746,10 @@ class MediaCache {
   /// Returns a disposer that relaxes the native producer once the finest
   /// observer of that rate unsubscribes. Used by [Handle.on].
   void Function() registerProgressCadence(
-      EventType eventType, String? cacheKey, int everyMs) {
+    EventType eventType,
+    String? cacheKey,
+    int everyMs,
+  ) {
     if (_disposed) return () {};
     final kind = _progressKind(eventType);
     if (kind == null) return () {};
@@ -725,7 +764,10 @@ class MediaCache {
     if (_disposed) return;
     if (_useChannel) {
       unawaited(
-          _channel!.setProgressCadence(kind, cacheKey, intervalMs, -1).catchError((_) {}));
+        _channel!
+            .setProgressCadence(kind, cacheKey, intervalMs, -1)
+            .catchError((_) {}),
+      );
       return;
     }
     final fn = _bindings?.setProgressCadence;
@@ -741,7 +783,9 @@ class MediaCache {
   void _clearProgressCadence(int kind, String cacheKey) {
     if (_disposed) return;
     if (_useChannel) {
-      unawaited(_channel!.clearProgressCadence(kind, cacheKey).catchError((_) {}));
+      unawaited(
+        _channel!.clearProgressCadence(kind, cacheKey).catchError((_) {}),
+      );
       return;
     }
     final fn = _bindings?.clearProgressCadence;
@@ -804,23 +848,31 @@ class MediaCache {
   void _warnSrcUnavailable(String cacheKey, {bool inMemory = true}) {
     if (_warnedSrcUnavailable) return;
     _warnedSrcUnavailable = true;
-    _log.warn(LogEvents.storageSrcUnavailable, () => {
-          LogFields.cacheKey: cacheKey,
-          LogFields.message: inMemory
-              ? 'src is empty: a network-only result is held in memory, not in '
+    _log.warn(
+      LogEvents.storageSrcUnavailable,
+      () => {
+        LogFields.cacheKey: cacheKey,
+        LogFields.message: inMemory
+            ? 'src is empty: a network-only result is held in memory, not in '
                   'a file, so no path points at it. Read it with data() / text() '
                   '/ json() - e.g. Image.memory(await media.data()). Warned once '
                   'per cache.'
-              : 'src is empty: the storage adapter keeps no files, so no path '
+            : 'src is empty: the storage adapter keeps no files, so no path '
                   'points at the bytes. Read them with data() / text() / json() - '
                   'e.g. Image.memory(await media.data()) - or configure a '
                   'file-backed adapter. Warned once per cache.',
-          LogFields.reason:
-              inMemory ? 'network_only_in_memory' : 'storage_not_file_backed',
-        });
+        LogFields.reason: inMemory
+            ? 'network_only_in_memory'
+            : 'storage_not_file_backed',
+      },
+    );
   }
 
-  Future<CachedMedia?> _getNative(String url, GetOptions opts, [int requestId = 0]) async {
+  Future<CachedMedia?> _getNative(
+    String url,
+    GetOptions opts, [
+    int requestId = 0,
+  ]) async {
     final urlPtr = url.toNativeUtf8();
     final optsPtr = calloc<McGetOptions>();
 
@@ -899,8 +951,9 @@ class MediaCache {
       optsPtr.ref.stallTimeoutMs = opts.timeouts?.stallMs ?? 0;
       optsPtr.ref.maxInMemoryBodyBytes = opts.maxInMemoryBodyBytes ?? 0;
       if (opts.negativeCache != null) {
-        optsPtr.ref.negativeCacheJson =
-            jsonEncode(opts.negativeCache!.toJson()).toNativeUtf8();
+        optsPtr.ref.negativeCacheJson = jsonEncode(
+          opts.negativeCache!.toJson(),
+        ).toNativeUtf8();
       }
       optsPtr.ref.priority = opts.priority.value;
       // Byte-range slice get(): -1/-1 = whole resource (calloc zero-inits the
@@ -957,10 +1010,16 @@ class MediaCache {
       calloc.free(urlPtr);
       if (cacheKeyPtr != null) calloc.free(cacheKeyPtr);
       if (versionPtr != null) calloc.free(versionPtr);
-      for (final p in tagPtrs) calloc.free(p);
+      for (final p in tagPtrs) {
+        calloc.free(p);
+      }
       if (tagsArray != null) calloc.free(tagsArray);
-      for (final p in hkPtrs) calloc.free(p);
-      for (final p in hvPtrs) calloc.free(p);
+      for (final p in hkPtrs) {
+        calloc.free(p);
+      }
+      for (final p in hvPtrs) {
+        calloc.free(p);
+      }
       if (hkArray != null) calloc.free(hkArray);
       if (hvArray != null) calloc.free(hvArray);
       if (optsPtr.ref.retryConfigJson != nullptr) {
@@ -984,17 +1043,14 @@ class MediaCache {
   /// URL-less entries are evicted on TTL expiry instead of refetched.
   ///
   /// Returns the resolved cache key on success.
-  Future<String> put(
-    String? url,
-    Uint8List data, {
-    PutOptions? options,
-  }) async {
+  Future<String> put(String? url, Uint8List data, {PutOptions? options}) async {
     _checkDisposed();
     final opts = options ?? const PutOptions();
     final hasUrl = url != null && url.isNotEmpty;
     if (!hasUrl && (opts.cacheKey == null || opts.cacheKey!.isEmpty)) {
       throw ArgumentError(
-          'MediaCache.put: cacheKey is required when url is null');
+        'MediaCache.put: cacheKey is required when url is null',
+      );
     }
     if (_useChannel) {
       return _channel!.put(url, data, opts);
@@ -1022,11 +1078,11 @@ class MediaCache {
     final hasUrl = url != null && url.isNotEmpty;
     if (!hasUrl && (opts.cacheKey == null || opts.cacheKey!.isEmpty)) {
       throw ArgumentError(
-          'MediaCache.putFromPath: cacheKey is required when url is null');
+        'MediaCache.putFromPath: cacheKey is required when url is null',
+      );
     }
     if (srcPath.isEmpty) {
-      throw ArgumentError(
-          'MediaCache.putFromPath: srcPath must not be empty');
+      throw ArgumentError('MediaCache.putFromPath: srcPath must not be empty');
     }
     if (_useChannel) {
       return _channel!.putFromPath(url, srcPath, move, opts);
@@ -1034,10 +1090,13 @@ class MediaCache {
     return _putFromPathNative(url, srcPath, move, opts);
   }
 
-  Future<String> _putNative(String? url, Uint8List data, PutOptions opts) async {
+  Future<String> _putNative(
+    String? url,
+    Uint8List data,
+    PutOptions opts,
+  ) async {
     if (_bindings!.put == null) {
-      throw StateError(
-          'mc_put is not available in the loaded native library');
+      throw StateError('mc_put is not available in the loaded native library');
     }
     final hasUrl = url != null && url.isNotEmpty;
     final urlPtr = hasUrl ? url.toNativeUtf8() : nullptr;
@@ -1171,10 +1230,16 @@ class MediaCache {
     } finally {
       if (urlPtr != nullptr) calloc.free(urlPtr);
       if (cacheKeyPtr != null) calloc.free(cacheKeyPtr);
-      for (final p in tagPtrs) calloc.free(p);
+      for (final p in tagPtrs) {
+        calloc.free(p);
+      }
       if (tagsArray != null) calloc.free(tagsArray);
-      for (final p in hkPtrs) calloc.free(p);
-      for (final p in hvPtrs) calloc.free(p);
+      for (final p in hkPtrs) {
+        calloc.free(p);
+      }
+      for (final p in hvPtrs) {
+        calloc.free(p);
+      }
       if (hkArray != null) calloc.free(hkArray);
       if (hvArray != null) calloc.free(hvArray);
       if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
@@ -1190,11 +1255,16 @@ class MediaCache {
   }
 
   Future<String> _putFromPathNative(
-      String? url, String srcPath, bool move, PutOptions opts) async {
+    String? url,
+    String srcPath,
+    bool move,
+    PutOptions opts,
+  ) async {
     if (_bindings!.putFromPath == null) {
       throw StateError(
-          'mc_put_from_path is not available in the loaded native library; '
-          'rebuild libmediacache or fall through to the MethodChannel path.');
+        'mc_put_from_path is not available in the loaded native library; '
+        'rebuild libmediacache or fall through to the MethodChannel path.',
+      );
     }
     final hasUrl = url != null && url.isNotEmpty;
     final urlPtr = hasUrl ? url.toNativeUtf8() : nullptr;
@@ -1319,10 +1389,16 @@ class MediaCache {
       if (urlPtr != nullptr) calloc.free(urlPtr);
       calloc.free(srcPtr);
       if (cacheKeyPtr != null) calloc.free(cacheKeyPtr);
-      for (final p in tagPtrs) calloc.free(p);
+      for (final p in tagPtrs) {
+        calloc.free(p);
+      }
       if (tagsArray != null) calloc.free(tagsArray);
-      for (final p in hkPtrs) calloc.free(p);
-      for (final p in hvPtrs) calloc.free(p);
+      for (final p in hkPtrs) {
+        calloc.free(p);
+      }
+      for (final p in hvPtrs) {
+        calloc.free(p);
+      }
       if (hkArray != null) calloc.free(hkArray);
       if (hvArray != null) calloc.free(hvArray);
       if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
@@ -1352,11 +1428,16 @@ class MediaCache {
     return _withKey(urlOrCacheKey, (key) => offload(nativeHas, (_native, key)));
   }
 
-  Future<void> invalidate(String cacheKey,
-      {InvalidationMode mode = InvalidationMode.hard}) async {
+  Future<void> invalidate(
+    String cacheKey, {
+    InvalidationMode mode = InvalidationMode.hard,
+  }) async {
     _checkDisposed();
     if (_useChannel) return _channel!.invalidate(cacheKey, mode: mode);
-    await _withKey(cacheKey, (key) => offload(nativeInvalidate, (_native, key, mode.value)));
+    await _withKey(
+      cacheKey,
+      (key) => offload(nativeInvalidate, (_native, key, mode.value)),
+    );
   }
 
   Future<void> pin(String cacheKey) async {
@@ -1372,7 +1453,10 @@ class MediaCache {
   }
 
   /// [text] as a native string for the length of [body].
-  static Future<R> _withKey<R>(String text, Future<R> Function(Pointer<Utf8>) body) async {
+  static Future<R> _withKey<R>(
+    String text,
+    Future<R> Function(Pointer<Utf8>) body,
+  ) async {
     final ptr = text.toNativeUtf8();
     try {
       return await body(ptr);
@@ -1384,8 +1468,10 @@ class MediaCache {
   /// Invalidate a known set of keys in one call, returning how many of them
   /// had an entry. The bytes go one file at a time, but the index rows drop
   /// together, so a reader never sees half a batch.
-  Future<int> invalidateMany(List<String> cacheKeys,
-      {InvalidationMode mode = InvalidationMode.hard}) async {
+  Future<int> invalidateMany(
+    List<String> cacheKeys, {
+    InvalidationMode mode = InvalidationMode.hard,
+  }) async {
     _checkDisposed();
     if (cacheKeys.isEmpty) return 0;
     if (_useChannel) return _channel!.invalidateMany(cacheKeys, mode: mode);
@@ -1397,8 +1483,12 @@ class MediaCache {
         cacheKeyPtrs.add(p);
         array[i] = p;
       }
-      return await offload(
-          nativeInvalidateMany, (_native, array, cacheKeys.length, mode.value));
+      return await offload(nativeInvalidateMany, (
+        _native,
+        array,
+        cacheKeys.length,
+        mode.value,
+      ));
     } finally {
       for (final p in cacheKeyPtrs) {
         calloc.free(p);
@@ -1407,12 +1497,16 @@ class MediaCache {
     }
   }
 
-  Future<int> invalidateByTag(String tag,
-      {InvalidationMode mode = InvalidationMode.hard}) async {
+  Future<int> invalidateByTag(
+    String tag, {
+    InvalidationMode mode = InvalidationMode.hard,
+  }) async {
     _checkDisposed();
     if (_useChannel) return _channel!.invalidateByTag(tag, mode: mode);
     return _withKey(
-        tag, (tagPtr) => offload(nativeInvalidateByTag, (_native, tagPtr, mode.value)));
+      tag,
+      (tagPtr) => offload(nativeInvalidateByTag, (_native, tagPtr, mode.value)),
+    );
   }
 
   /// Fetch the most recent version of a cached entry now, whatever its
@@ -1423,11 +1517,16 @@ class MediaCache {
   /// Never throws for a failed fetch: that is a [RevalidateStatus.failed]
   /// result. The old bytes are kept unless a new body broke off mid-download,
   /// which drops the entry as a failed `get()` refetch does.
-  Future<RevalidateResult> revalidate(String cacheKey, {bool force = false}) async {
+  Future<RevalidateResult> revalidate(
+    String cacheKey, {
+    bool force = false,
+  }) async {
     _checkDisposed();
     if (_useChannel) return _channel!.revalidate(cacheKey, force: force);
     final out = await _withKey(
-        cacheKey, (key) => offload(nativeRevalidate, (_native, key, force ? 1 : 0)));
+      cacheKey,
+      (key) => offload(nativeRevalidate, (_native, key, force ? 1 : 0)),
+    );
     final result = RevalidateResult(
       status: RevalidateStatus.fromNative(out.status),
       cacheKey: cacheKey,
@@ -1469,7 +1568,9 @@ class MediaCache {
     _checkDisposed();
     if (_useChannel) return _channel!.getFailure(urlOrCacheKey);
     final json = await _withKey(
-        urlOrCacheKey, (key) => offload(nativeGetFailureJson, (_native, key)));
+      urlOrCacheKey,
+      (key) => offload(nativeGetFailureJson, (_native, key)),
+    );
     if (json == null) return null;
     return FailureRecord.fromJson(jsonDecode(json) as Map<String, dynamic>);
   }
@@ -1482,7 +1583,10 @@ class MediaCache {
   Future<bool> clearFailure(String urlOrCacheKey) async {
     _checkDisposed();
     if (_useChannel) return _channel!.clearFailure(urlOrCacheKey);
-    return _withKey(urlOrCacheKey, (key) => offload(nativeClearFailure, (_native, key)));
+    return _withKey(
+      urlOrCacheKey,
+      (key) => offload(nativeClearFailure, (_native, key)),
+    );
   }
 
   /// Forget every failure record. Returns how many were dropped.
@@ -1536,8 +1640,11 @@ class MediaCache {
         signalled: signalled,
       );
     }
-    return offload(
-        nativeCheckStoragePressure, (_native, deviceFreeBytes, signalled ? 1 : 0));
+    return offload(nativeCheckStoragePressure, (
+      _native,
+      deviceFreeBytes,
+      signalled ? 1 : 0,
+    ));
   }
 
   /// Cancels every in-flight and queued download owned by this cache.
@@ -1547,7 +1654,8 @@ class MediaCache {
     if (_useChannel) return _channel!.cancelAllDownloads();
     if (_bindings!.cancelAllDownloads == null) {
       throw StateError(
-          'mc_cancel_all_downloads is not available in the loaded native library');
+        'mc_cancel_all_downloads is not available in the loaded native library',
+      );
     }
     await offload(nativeCancelAllDownloads, _native);
   }
@@ -1590,25 +1698,25 @@ class MediaCache {
   }
 
   CacheEntry _entryFromStruct(McEntry e) => CacheEntry(
-        cacheKey: e.cacheKey == nullptr ? '' : e.cacheKey.toDartString(),
-        url: e.url == nullptr ? '' : e.url.toDartString(),
-        totalSize: e.totalSize,
-        cachedBytes: e.cachedBytes,
-        complete: e.complete != 0,
-        createdAt: e.createdAt,
-        lastAccessedAt: e.lastAccessedAt,
-        expiresAt: e.expiresAt,
-        pinned: e.pinned != 0,
-        chunkIndex: e.chunkIndex,
-        chunkCount: e.chunkCount,
-        cachedChunkCount: e.cachedChunkCount,
-        videoEvictionMode: e.videoEvictionMode == nullptr
-            ? null
-            : VideoShape.fromWire(e.videoEvictionMode.toDartString()),
-        filename: e.filename == nullptr ? null : e.filename.toDartString(),
-        tags: _tagsFromStruct(e),
-        requestDefaults: _requestDefaultsFromStruct(e),
-      );
+    cacheKey: e.cacheKey == nullptr ? '' : e.cacheKey.toDartString(),
+    url: e.url == nullptr ? '' : e.url.toDartString(),
+    totalSize: e.totalSize,
+    cachedBytes: e.cachedBytes,
+    complete: e.complete != 0,
+    createdAt: e.createdAt,
+    lastAccessedAt: e.lastAccessedAt,
+    expiresAt: e.expiresAt,
+    pinned: e.pinned != 0,
+    chunkIndex: e.chunkIndex,
+    chunkCount: e.chunkCount,
+    cachedChunkCount: e.cachedChunkCount,
+    videoEvictionMode: e.videoEvictionMode == nullptr
+        ? null
+        : VideoShape.fromWire(e.videoEvictionMode.toDartString()),
+    filename: e.filename == nullptr ? null : e.filename.toDartString(),
+    tags: _tagsFromStruct(e),
+    requestDefaults: _requestDefaultsFromStruct(e),
+  );
 
   /// Decode the entry's tags from `mc_entry_t.tags_json`, which the C ABI has
   /// populated for every platform all along. Same tolerance as the headers
@@ -1620,10 +1728,10 @@ class MediaCache {
       final raw = jsonDecode(e.tagsJson.toDartString());
       if (raw is List) return raw.whereType<String>().toList(growable: false);
     } catch (err) {
-      _log.debug(LogEvents.storageCorrupt, () => {
-            LogFields.field: 'tags',
-            LogFields.error: err,
-          });
+      _log.debug(
+        LogEvents.storageCorrupt,
+        () => {LogFields.field: 'tags', LogFields.error: err},
+      );
     }
     return const [];
   }
@@ -1647,15 +1755,16 @@ class MediaCache {
       } catch (e) {
         // Persisted headers that no longer parse: the entry still refetches,
         // just without the auth/accept headers it was stored with.
-        _log.debug(LogEvents.storageCorrupt, () => {
-              LogFields.field: 'requestHeaders',
-              LogFields.error: e,
-            });
+        _log.debug(
+          LogEvents.storageCorrupt,
+          () => {LogFields.field: 'requestHeaders', LogFields.error: e},
+        );
       }
     }
     final strategyType = e.strategy == nullptr ? '' : e.strategy.toDartString();
-    final strategy =
-        strategyType.isEmpty ? null : CacheStrategy.fromType(strategyType);
+    final strategy = strategyType.isEmpty
+        ? null
+        : CacheStrategy.fromType(strategyType);
     DownloadPriority? priority;
     if (e.priorityDefault >= 0 &&
         e.priorityDefault < DownloadPriority.values.length) {
@@ -1667,8 +1776,9 @@ class MediaCache {
       priority: priority,
       ignoreServerHeaders: boolFromTri(e.ignoreServerHeaders),
       includeQueryString: boolFromTri(e.includeQueryString),
-      credentials:
-          e.credentials == nullptr ? null : e.credentials.toDartString(),
+      credentials: e.credentials == nullptr
+          ? null
+          : e.credentials.toDartString(),
       naming: e.naming == nullptr ? null : e.naming.toDartString(),
       version: e.version == nullptr ? null : e.version.toDartString(),
       headers: headers,
@@ -1683,12 +1793,14 @@ class MediaCache {
     if (ptr == nullptr) return null;
     try {
       final raw = jsonDecode(ptr.toDartString());
-      if (raw is Map) return RetryConfig.fromJson(Map<String, dynamic>.from(raw));
+      if (raw is Map) {
+        return RetryConfig.fromJson(Map<String, dynamic>.from(raw));
+      }
     } catch (err) {
-      _log.debug(LogEvents.storageCorrupt, () => {
-            LogFields.field: 'retry',
-            LogFields.error: err,
-          });
+      _log.debug(
+        LogEvents.storageCorrupt,
+        () => {LogFields.field: 'retry', LogFields.error: err},
+      );
     }
     return null;
   }
@@ -1700,7 +1812,9 @@ class MediaCache {
     final entryPtr = calloc<McEntry>(1);
     try {
       final found = await _withKey(
-          cacheKey, (key) => offload(nativeGetEntry, (_native, key, entryPtr)));
+        cacheKey,
+        (key) => offload(nativeGetEntry, (_native, key, entryPtr)),
+      );
       if (found == 0) return null;
       try {
         return _entryFromStruct(entryPtr.ref);
@@ -1719,17 +1833,23 @@ class MediaCache {
     if (_useChannel) return _channel!.listChunks(cacheKey);
     if (_bindings!.listChunks == null) {
       throw StateError(
-          'mc_list_chunks is not available in the loaded native library');
+        'mc_list_chunks is not available in the loaded native library',
+      );
     }
     // Video entries typically expose ≤ a few hundred chunks; 512 is a safe
     // upper bound that avoids a two-pass count+alloc.
     const maxEntries = 512;
     final entriesPtr = calloc<McEntry>(maxEntries);
     try {
-      final count = await _withKey(cacheKey,
-          (key) => offload(nativeListChunks, (_native, key, entriesPtr, maxEntries)));
+      final count = await _withKey(
+        cacheKey,
+        (key) =>
+            offload(nativeListChunks, (_native, key, entriesPtr, maxEntries)),
+      );
       try {
-        return [for (var i = 0; i < count; i++) _entryFromStruct(entriesPtr[i])];
+        return [
+          for (var i = 0; i < count; i++) _entryFromStruct(entriesPtr[i]),
+        ];
       } finally {
         freeEntryStrings(entriesPtr, count);
       }
@@ -1751,10 +1871,17 @@ class MediaCache {
     }
     if (_bindings!.setVideoEvictionMode == null) {
       throw StateError(
-          'mc_set_video_eviction_mode is not available in the loaded native library');
+        'mc_set_video_eviction_mode is not available in the loaded native library',
+      );
     }
-    final ok = await _withKey(cacheKey,
-        (key) => offload(nativeSetVideoEvictionMode, (_native, key, _videoShapeAbi(mode))));
+    final ok = await _withKey(
+      cacheKey,
+      (key) => offload(nativeSetVideoEvictionMode, (
+        _native,
+        key,
+        _videoShapeAbi(mode),
+      )),
+    );
     return ok != 0;
   }
 
@@ -1772,7 +1899,10 @@ class MediaCache {
     _checkDisposed();
     if (_useChannel) return _channel!.sync(removeOrphans: removeOrphans);
     // The C ABI reads a negative argument as "use the configured policy".
-    return offload(nativeSync, (_native, removeOrphans == null ? -1 : (removeOrphans ? 1 : 0)));
+    return offload(nativeSync, (
+      _native,
+      removeOrphans == null ? -1 : (removeOrphans ? 1 : 0),
+    ));
   }
 
   // ── Downloads ────────────────────────────────────────────────────────
@@ -1786,11 +1916,28 @@ class MediaCache {
   }) async {
     _checkDisposed();
     if (_useChannel) {
-      return _channel!.enqueueDownload(cacheKey, url,
-          fromBytes: fromBytes, toBytes: toBytes, priority: priority.value);
+      return _channel!.enqueueDownload(
+        cacheKey,
+        url,
+        fromBytes: fromBytes,
+        toBytes: toBytes,
+        priority: priority.value,
+      );
     }
-    await _withKey(cacheKey, (key) => _withKey(url, (urlPtr) =>
-        offload(nativeEnqueueDownload, (_native, key, urlPtr, fromBytes, toBytes, priority.value))));
+    await _withKey(
+      cacheKey,
+      (key) => _withKey(
+        url,
+        (urlPtr) => offload(nativeEnqueueDownload, (
+          _native,
+          key,
+          urlPtr,
+          fromBytes,
+          toBytes,
+          priority.value,
+        )),
+      ),
+    );
   }
 
   /// Stop the download for [cacheKey] outright. The transfer is aborted and its
@@ -1801,7 +1948,10 @@ class MediaCache {
   Future<void> cancelDownload(String cacheKey) async {
     _checkDisposed();
     if (_useChannel) return _channel!.cancelDownload(cacheKey);
-    await _withKey(cacheKey, (key) => offload(nativeCancelDownload, (_native, key)));
+    await _withKey(
+      cacheKey,
+      (key) => offload(nativeCancelDownload, (_native, key)),
+    );
   }
 
   /// Withdraw one caller's interest, identified by the [requestId] its `get()`
@@ -1815,9 +1965,13 @@ class MediaCache {
     }
     // An older embedded library without the symbol keeps the pre-refcount
     // behaviour rather than failing the cancel outright.
-    if (_bindings!.cancelDownloadRequest == null) return cancelDownload(cacheKey);
-    await _withKey(cacheKey,
-        (key) => offload(nativeCancelDownloadRequest, (_native, key, requestId)));
+    if (_bindings!.cancelDownloadRequest == null) {
+      return cancelDownload(cacheKey);
+    }
+    await _withKey(
+      cacheKey,
+      (key) => offload(nativeCancelDownloadRequest, (_native, key, requestId)),
+    );
   }
 
   // ── Streaming ────────────────────────────────────────────────────────
@@ -1834,12 +1988,27 @@ class MediaCache {
       const downloadMode = VideoDownloadMode.progressive;
       final cacheStrategy = _strategy;
       if (_useChannel) {
-        final sessionHandle = await _channel!.createSession(cacheKey, url, downloadMode.value, cacheStrategy);
+        final sessionHandle = await _channel!.createSession(
+          cacheKey,
+          url,
+          downloadMode.value,
+          cacheStrategy,
+        );
         return StreamingSession._channel(this, sessionHandle, cacheKey);
       }
       // A null strategy is the cache level, which is what `_strategy` holds.
-      final session = await _withKey(cacheKey, (key) => _withKey(url, (urlPtr) =>
-          offload(nativeCreateSession, (_native, key, urlPtr, downloadMode.value))));
+      final session = await _withKey(
+        cacheKey,
+        (key) => _withKey(
+          url,
+          (urlPtr) => offload(nativeCreateSession, (
+            _native,
+            key,
+            urlPtr,
+            downloadMode.value,
+          )),
+        ),
+      );
       return StreamingSession._native(this, session, cacheKey);
     }
 
@@ -1884,11 +2053,20 @@ class MediaCache {
 
     if (_useChannel) {
       final sessionHandle = await _channel!.createSessionWithOptions(
-        cacheKey, fetchUrl, downloadMode.value, cacheStrategy, effectiveOpts);
+        cacheKey,
+        fetchUrl,
+        downloadMode.value,
+        cacheStrategy,
+        effectiveOpts,
+      );
       return StreamingSession._channel(this, sessionHandle, cacheKey);
     }
-    final session =
-        await _createSessionNative(cacheKey, fetchUrl, downloadMode.value, effectiveOpts);
+    final session = await _createSessionNative(
+      cacheKey,
+      fetchUrl,
+      downloadMode.value,
+      effectiveOpts,
+    );
     return StreamingSession._native(this, session, cacheKey);
   }
 
@@ -1902,8 +2080,7 @@ class MediaCache {
     String cacheKey,
     String url, {
     StreamingSessionOptions? options,
-  }) =>
-      createStreamingSession(cacheKey, url, options: options);
+  }) => createStreamingSession(cacheKey, url, options: options);
 
   /// Feed-style stream prefetch - url-first: the cache key comes from
   /// `options.cacheKey` (falling back to the URL), matching `cache.get` and the
@@ -1954,11 +2131,29 @@ class MediaCache {
     await _prefetchStreamNative(cacheKey, fetchUrl, effectiveOpts);
   }
 
-  Future<Pointer<Void>> _createSessionNative(String cacheKey, String url, int downloadMode,
-      StreamingSessionOptions opts) {
+  Future<Pointer<Void>> _createSessionNative(
+    String cacheKey,
+    String url,
+    int downloadMode,
+    StreamingSessionOptions opts,
+  ) {
     // The strategy travels in the options, which win over the positional one.
-    return _withKey(cacheKey, (key) => _withKey(url, (urlPtr) => _withMarshalledOpts(opts,
-        (optsPtr) => offload(nativeCreateSessionOpts, (_native, key, urlPtr, downloadMode, optsPtr)))));
+    return _withKey(
+      cacheKey,
+      (key) => _withKey(
+        url,
+        (urlPtr) => _withMarshalledOpts(
+          opts,
+          (optsPtr) => offload(nativeCreateSessionOpts, (
+            _native,
+            key,
+            urlPtr,
+            downloadMode,
+            optsPtr,
+          )),
+        ),
+      ),
+    );
   }
 
   /// Detached feed-warm: registers the entry + warms the head
@@ -1966,28 +2161,41 @@ class MediaCache {
   /// `_createSessionNative`'s option marshalling but calls `mc_prefetch_stream`
   /// and returns nothing.
   Future<void> _prefetchStreamNative(
-      String cacheKey, String url, StreamingSessionOptions opts) {
+    String cacheKey,
+    String url,
+    StreamingSessionOptions opts,
+  ) {
     // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap selects -
     // parse `bitrate` to the native wire pair. No-op for progressive URLs.
     final bitrate = BitrateWire.parse(opts.bitrate);
-    return _withKey(cacheKey, (key) => _withKey(url, (urlPtr) => _withMarshalledOpts(opts,
-        (optsPtr) => offload(nativePrefetchStream, (
-              _native,
-              key,
-              urlPtr,
-              opts.prefetchBytes,
-              opts.prefetchSeconds,
-              optsPtr,
-              bitrate.preference,
-              bitrate.maxBitrate,
-            )))));
+    return _withKey(
+      cacheKey,
+      (key) => _withKey(
+        url,
+        (urlPtr) => _withMarshalledOpts(
+          opts,
+          (optsPtr) => offload(nativePrefetchStream, (
+            _native,
+            key,
+            urlPtr,
+            opts.prefetchBytes,
+            opts.prefetchSeconds,
+            optsPtr,
+            bitrate.preference,
+            bitrate.maxBitrate,
+          )),
+        ),
+      ),
+    );
   }
 
   /// Build a native `McGetOptions` from a Dart [StreamingSessionOptions],
   /// await [body], and free every allocation afterwards. Shared by the
   /// streaming-session and prefetch-stream FFI paths.
-  Future<T> _withMarshalledOpts<T>(StreamingSessionOptions opts,
-      Future<T> Function(Pointer<McGetOptions> optsPtr) body) async {
+  Future<T> _withMarshalledOpts<T>(
+    StreamingSessionOptions opts,
+    Future<T> Function(Pointer<McGetOptions> optsPtr) body,
+  ) async {
     final optsPtr = calloc<McGetOptions>();
 
     // Callers resolve an unset strategy to the cache default before reaching
@@ -2076,10 +2284,16 @@ class MediaCache {
       return await body(optsPtr);
     } finally {
       if (cacheKeyPtr != null) calloc.free(cacheKeyPtr);
-      for (final p in tagPtrs) calloc.free(p);
+      for (final p in tagPtrs) {
+        calloc.free(p);
+      }
       if (tagsArray != null) calloc.free(tagsArray);
-      for (final p in hkPtrs) calloc.free(p);
-      for (final p in hvPtrs) calloc.free(p);
+      for (final p in hkPtrs) {
+        calloc.free(p);
+      }
+      for (final p in hvPtrs) {
+        calloc.free(p);
+      }
       if (hkArray != null) calloc.free(hkArray);
       if (hvArray != null) calloc.free(hvArray);
       if (optsPtr.ref.retryConfigJson != nullptr) {
@@ -2090,16 +2304,31 @@ class MediaCache {
     }
   }
 
-  Future<Uint8List> readBlocking(String cacheKey, int fromBytes, int toBytes) async {
+  Future<Uint8List> readBlocking(
+    String cacheKey,
+    int fromBytes,
+    int toBytes,
+  ) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.readBlocking(cacheKey, fromBytes, toBytes);
+    if (_useChannel) {
+      return _channel!.readBlocking(cacheKey, fromBytes, toBytes);
+    }
 
     final size = toBytes - fromBytes;
     if (size <= 0) return Uint8List(0);
 
     final buffer = calloc<Uint8>(size);
-    final bytesRead = await _withKey(cacheKey,
-        (key) => offload(nativeReadBlocking, (_native, key, fromBytes, toBytes, buffer, size)));
+    final bytesRead = await _withKey(
+      cacheKey,
+      (key) => offload(nativeReadBlocking, (
+        _native,
+        key,
+        fromBytes,
+        toBytes,
+        buffer,
+        size,
+      )),
+    );
 
     if (bytesRead <= 0) {
       calloc.free(buffer);
@@ -2107,12 +2336,15 @@ class MediaCache {
       // there". Both return empty bytes, which a player reads as end-of-input,
       // so the distinction only survives if it is logged.
       if (bytesRead < 0) {
-        _log.warn(LogEvents.storageReadFailed, () => {
-              LogFields.cacheKey: cacheKey,
-              LogFields.fromBytes: fromBytes,
-              LogFields.rangeLength: size,
-              LogFields.reason: 'native-read-failed',
-            });
+        _log.warn(
+          LogEvents.storageReadFailed,
+          () => {
+            LogFields.cacheKey: cacheKey,
+            LogFields.fromBytes: fromBytes,
+            LogFields.rangeLength: size,
+            LogFields.reason: 'native-read-failed',
+          },
+        );
       }
       return Uint8List(0);
     }
@@ -2126,7 +2358,10 @@ class MediaCache {
   Future<int> getTotalSize(String cacheKey) async {
     _checkDisposed();
     if (_useChannel) return _channel!.getTotalSize(cacheKey);
-    return _withKey(cacheKey, (key) => offload(nativeGetTotalSize, (_native, key)));
+    return _withKey(
+      cacheKey,
+      (key) => offload(nativeGetTotalSize, (_native, key)),
+    );
   }
 
   Future<List<ByteRange>> bufferedRanges(String cacheKey) async {
@@ -2135,12 +2370,21 @@ class MediaCache {
 
     const maxRanges = 256;
     final rangesPtr = calloc<Int64>(maxRanges * 2);
-    final count = await _withKey(cacheKey,
-        (key) => offload(nativeGetBufferedRanges, (_native, key, rangesPtr, maxRanges)));
+    final count = await _withKey(
+      cacheKey,
+      (key) => offload(nativeGetBufferedRanges, (
+        _native,
+        key,
+        rangesPtr,
+        maxRanges,
+      )),
+    );
 
     final ranges = <ByteRange>[];
     for (int i = 0; i < count; i++) {
-      ranges.add(ByteRange(fromBytes: rangesPtr[i * 2], toBytes: rangesPtr[i * 2 + 1]));
+      ranges.add(
+        ByteRange(fromBytes: rangesPtr[i * 2], toBytes: rangesPtr[i * 2 + 1]),
+      );
     }
     calloc.free(rangesPtr);
     return ranges;
@@ -2154,7 +2398,8 @@ class MediaCache {
   /// Control-plane verbs (`has`/`list`/`evict`, and warming via `get(range:)`)
   /// keep bytes native-side; bytes only cross the bridge on explicit
   /// `read`/`write`/`readChunk`/`writeChunk`.
-  CompositeEntry composite(String parentCacheKey) => CompositeEntry._(this, parentCacheKey);
+  CompositeEntry composite(String parentCacheKey) =>
+      CompositeEntry._(this, parentCacheKey);
 
   /// Canonical (Phase 4) explicit-window adaptive warm on the **cache** - the
   /// member store is implicit (auto-created from [options], used, and closed
@@ -2164,8 +2409,10 @@ class MediaCache {
   /// and warms init/map + segments (+ HLS keys) - bytes never cross the bridge.
   /// To reuse a member store across sections/renditions, call
   /// [VideoMemberStore.warmSection] directly instead.
-  Future<WarmSectionResult> warmVideoSection(String url,
-      {WarmVideoSectionOptions options = const WarmVideoSectionOptions()}) async {
+  Future<WarmSectionResult> warmVideoSection(
+    String url, {
+    WarmVideoSectionOptions options = const WarmVideoSectionOptions(),
+  }) async {
     _checkDisposed();
     final req = options.request;
     final store = await createVideoMemberStore(
@@ -2186,8 +2433,12 @@ class MediaCache {
       ),
     );
     try {
-      return await store.warmSection(url,
-          fromSeconds: options.fromSeconds, toSeconds: options.toSeconds, bitrate: options.bitrate);
+      return await store.warmSection(
+        url,
+        fromSeconds: options.fromSeconds,
+        toSeconds: options.toSeconds,
+        bitrate: options.bitrate,
+      );
     } finally {
       await store.close();
     }
@@ -2198,8 +2449,9 @@ class MediaCache {
   /// client, so [VideoMemberStore.close] it BEFORE disposing this cache. The
   /// store inherits the cache-level signed-URL resolver (per-store resolvers
   /// are a documented follow-up on Flutter).
-  Future<VideoMemberStore> createVideoMemberStore(
-      {VideoMemberStoreConfig config = const VideoMemberStoreConfig()}) async {
+  Future<VideoMemberStore> createVideoMemberStore({
+    VideoMemberStoreConfig config = const VideoMemberStoreConfig(),
+  }) async {
     _checkDisposed();
     if (_useChannel) {
       final ptr = await _channel!.createVideoMemberStore(config);
@@ -2207,7 +2459,8 @@ class MediaCache {
     }
     if (_bindings!.videoMemberCreate == null) {
       throw StateError(
-          'VideoMemberStore requires a newer embedded libmediacache (composite C-API)');
+        'VideoMemberStore requires a newer embedded libmediacache (composite C-API)',
+      );
     }
     final cfgPtr = calloc<McVideoMemberConfig>();
     final hk = config.headers.keys.toList();
@@ -2249,7 +2502,9 @@ class MediaCache {
       // caller choice here, only the eviction unit and the chunk unit are.
       cfgPtr.ref.videoEvictionMode = _videoShapeAbi(config.videoEvictionMode);
       cfgPtr.ref.chunkSizeBytes = config.chunkSizeBytes;
-      formatPtr = config.format == null ? nullptr : config.format!.toNativeUtf8();
+      formatPtr = config.format == null
+          ? nullptr
+          : config.format!.toNativeUtf8();
       cfgPtr.ref.format = formatPtr;
       cfgPtr.ref.signUrl = nullptr; // inherit the cache-level signer
       cfgPtr.ref.signUrlCtx = nullptr;
@@ -2272,14 +2527,17 @@ class MediaCache {
       cfgPtr.ref.pinned = config.pinned ? 1 : 0;
       cfgPtr.ref.priority = config.priority?.value ?? -1;
       cfgPtr.ref.prioritySet = config.priority != null ? 1 : 0;
-      credentialsPtr =
-          config.credentials == null ? nullptr : config.credentials!.toNativeUtf8();
+      credentialsPtr = config.credentials == null
+          ? nullptr
+          : config.credentials!.toNativeUtf8();
       cfgPtr.ref.credentials = credentialsPtr;
-      versionPtr =
-          config.version == null ? nullptr : config.version!.toNativeUtf8();
+      versionPtr = config.version == null
+          ? nullptr
+          : config.version!.toNativeUtf8();
       cfgPtr.ref.version = versionPtr;
-      cfgPtr.ref.ignoreServerHeaders =
-          config.ignoreServerHeaders == true ? 1 : -1;
+      cfgPtr.ref.ignoreServerHeaders = config.ignoreServerHeaders == true
+          ? 1
+          : -1;
       retryJsonPtr = config.retry == null
           ? nullptr
           : jsonEncode(config.retry!.toJson()).toNativeUtf8();
@@ -2293,9 +2551,15 @@ class MediaCache {
       final vms = await offload(nativeVideoMemberCreate, (_native, cfgPtr));
       return VideoMemberStore.native(this, vms);
     } finally {
-      for (final p in hkPtrs) calloc.free(p);
-      for (final p in hvPtrs) calloc.free(p);
-      for (final p in tagPtrs) calloc.free(p);
+      for (final p in hkPtrs) {
+        calloc.free(p);
+      }
+      for (final p in hvPtrs) {
+        calloc.free(p);
+      }
+      for (final p in tagPtrs) {
+        calloc.free(p);
+      }
       if (hkArr != nullptr) calloc.free(hkArr);
       if (hvArr != nullptr) calloc.free(hvArr);
       if (tagArr != nullptr) calloc.free(tagArr);
@@ -2316,44 +2580,77 @@ class MediaCache {
   }
 
   StateError _needsNewerLib() => StateError(
-      'composite/VideoMemberStore requires a newer embedded libmediacache (composite C-API)');
+    'composite/VideoMemberStore requires a newer embedded libmediacache (composite C-API)',
+  );
 
   // ── Composite: Layer-2 members ─────────────────────────────────────────
 
   Future<void> compositeWriteMember(
-      String parentCacheKey, String memberId, Uint8List data, int ttlSec) async {
+    String parentCacheKey,
+    String memberId,
+    Uint8List data,
+    int ttlSec,
+  ) async {
     _checkDisposed();
     if (_useChannel) {
-      return _channel!.compositeWriteMember(parentCacheKey, memberId, data, ttlSec);
+      return _channel!.compositeWriteMember(
+        parentCacheKey,
+        memberId,
+        data,
+        ttlSec,
+      );
     }
     if (_b.compositeWriteMember == null) throw _needsNewerLib();
     final buf = calloc<Uint8>(data.isEmpty ? 1 : data.length);
     if (data.isNotEmpty) buf.asTypedList(data.length).setAll(0, data);
     try {
-      await _withKey(parentCacheKey, (pk) => _withKey(memberId, (mid) =>
-          offload(nativeCompositeWriteMember, (_native, pk, mid, buf, data.length, ttlSec))));
+      await _withKey(
+        parentCacheKey,
+        (pk) => _withKey(
+          memberId,
+          (mid) => offload(nativeCompositeWriteMember, (
+            _native,
+            pk,
+            mid,
+            buf,
+            data.length,
+            ttlSec,
+          )),
+        ),
+      );
     } finally {
       calloc.free(buf);
     }
   }
 
   Future<Uint8List?> compositeReadMember(
-      String parentCacheKey, String memberId) async {
+    String parentCacheKey,
+    String memberId,
+  ) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeReadMember(parentCacheKey, memberId);
+    if (_useChannel) {
+      return _channel!.compositeReadMember(parentCacheKey, memberId);
+    }
     if (_b.compositeReadMember == null) throw _needsNewerLib();
     // The C-API read_member returns bytes-copied (not full length), so size the
     // buffer from the member's recorded length via the listing.
     final members = await compositeListMembers(parentCacheKey);
-    final info = members.where((m) => m.id == memberId).cast<CompositeMemberInfo?>().firstWhere(
-        (m) => true,
-        orElse: () => null);
+    final info = members
+        .where((m) => m.id == memberId)
+        .cast<CompositeMemberInfo?>()
+        .firstWhere((m) => true, orElse: () => null);
     if (info == null || !info.present) return null;
     final cap = info.length <= 0 ? 1 : info.length;
     final buf = calloc<Uint8>(cap);
     try {
-      final n = await _withKey(parentCacheKey, (pk) => _withKey(memberId,
-          (mid) => offload(nativeCompositeReadMember, (_native, pk, mid, buf, cap))));
+      final n = await _withKey(
+        parentCacheKey,
+        (pk) => _withKey(
+          memberId,
+          (mid) =>
+              offload(nativeCompositeReadMember, (_native, pk, mid, buf, cap)),
+        ),
+      );
       if (n < 0) return null;
       return Uint8List(n)..setAll(0, buf.asTypedList(n));
     } finally {
@@ -2361,58 +2658,109 @@ class MediaCache {
     }
   }
 
-  Future<bool> compositeHasMember(String parentCacheKey, String memberId) async {
+  Future<bool> compositeHasMember(
+    String parentCacheKey,
+    String memberId,
+  ) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeHasMember(parentCacheKey, memberId);
+    if (_useChannel) {
+      return _channel!.compositeHasMember(parentCacheKey, memberId);
+    }
     if (_b.compositeHasMember == null) throw _needsNewerLib();
-    return _withKey(parentCacheKey, (pk) => _withKey(memberId,
-        (mid) => offload(nativeCompositeHasMember, (_native, pk, mid))));
+    return _withKey(
+      parentCacheKey,
+      (pk) => _withKey(
+        memberId,
+        (mid) => offload(nativeCompositeHasMember, (_native, pk, mid)),
+      ),
+    );
   }
 
-  Future<List<CompositeMemberInfo>> compositeListMembers(String parentCacheKey) async {
+  Future<List<CompositeMemberInfo>> compositeListMembers(
+    String parentCacheKey,
+  ) async {
     _checkDisposed();
     if (_useChannel) return _channel!.compositeListMembers(parentCacheKey);
     if (_b.compositeListMembers == null) throw _needsNewerLib();
     const maxMembers = 4096;
-    return _withKey(parentCacheKey,
-        (pk) => offload(nativeCompositeListMembers, (_native, pk, maxMembers)));
+    return _withKey(
+      parentCacheKey,
+      (pk) => offload(nativeCompositeListMembers, (_native, pk, maxMembers)),
+    );
   }
 
-  Future<void> compositeEvictMember(String parentCacheKey, String memberId) async {
+  Future<void> compositeEvictMember(
+    String parentCacheKey,
+    String memberId,
+  ) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeEvictMember(parentCacheKey, memberId);
+    if (_useChannel) {
+      return _channel!.compositeEvictMember(parentCacheKey, memberId);
+    }
     if (_b.compositeEvictMember == null) throw _needsNewerLib();
-    await _withKey(parentCacheKey, (pk) => _withKey(memberId,
-        (mid) => offload(nativeCompositeEvictMember, (_native, pk, mid))));
+    await _withKey(
+      parentCacheKey,
+      (pk) => _withKey(
+        memberId,
+        (mid) => offload(nativeCompositeEvictMember, (_native, pk, mid)),
+      ),
+    );
   }
 
   // ── Composite: Layer-1 offset chunks ───────────────────────────────────
 
   Future<void> compositeWriteChunk(
-      String cacheKey, int offset, Uint8List data) async {
+    String cacheKey,
+    int offset,
+    Uint8List data,
+  ) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeWriteChunk(cacheKey, offset, data);
+    if (_useChannel) {
+      return _channel!.compositeWriteChunk(cacheKey, offset, data);
+    }
     if (_b.compositeWriteChunk == null) throw _needsNewerLib();
     final buf = calloc<Uint8>(data.isEmpty ? 1 : data.length);
     if (data.isNotEmpty) buf.asTypedList(data.length).setAll(0, data);
     try {
-      await _withKey(cacheKey, (kp) =>
-          offload(nativeCompositeWriteChunk, (_native, kp, offset, buf, data.length)));
+      await _withKey(
+        cacheKey,
+        (kp) => offload(nativeCompositeWriteChunk, (
+          _native,
+          kp,
+          offset,
+          buf,
+          data.length,
+        )),
+      );
     } finally {
       calloc.free(buf);
     }
   }
 
   Future<Uint8List?> compositeReadChunk(
-      String cacheKey, int offset, int length) async {
+    String cacheKey,
+    int offset,
+    int length,
+  ) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeReadChunk(cacheKey, offset, length);
+    if (_useChannel) {
+      return _channel!.compositeReadChunk(cacheKey, offset, length);
+    }
     if (_b.compositeReadChunk == null) throw _needsNewerLib();
     if (length <= 0) return Uint8List(0);
     final buf = calloc<Uint8>(length);
     try {
-      final n = await _withKey(cacheKey, (kp) =>
-          offload(nativeCompositeReadChunk, (_native, kp, offset, length, buf, length)));
+      final n = await _withKey(
+        cacheKey,
+        (kp) => offload(nativeCompositeReadChunk, (
+          _native,
+          kp,
+          offset,
+          length,
+          buf,
+          length,
+        )),
+      );
       if (n < 0) return null;
       return Uint8List(n)..setAll(0, buf.asTypedList(n));
     } finally {
@@ -2427,8 +2775,15 @@ class MediaCache {
     const maxRanges = 256;
     final rangesPtr = calloc<Int64>(maxRanges * 2);
     try {
-      final count = await _withKey(cacheKey,
-          (kp) => offload(nativeCompositeGetRanges, (_native, kp, rangesPtr, maxRanges)));
+      final count = await _withKey(
+        cacheKey,
+        (kp) => offload(nativeCompositeGetRanges, (
+          _native,
+          kp,
+          rangesPtr,
+          maxRanges,
+        )),
+      );
       return [
         for (var i = 0; i < count; i++)
           ByteRange(fromBytes: rangesPtr[i * 2], toBytes: rangesPtr[i * 2 + 1]),
@@ -2438,12 +2793,20 @@ class MediaCache {
     }
   }
 
-  Future<void> compositeEvictChunk(String cacheKey, int offset, int length) async {
+  Future<void> compositeEvictChunk(
+    String cacheKey,
+    int offset,
+    int length,
+  ) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.compositeEvictChunk(cacheKey, offset, length);
+    if (_useChannel) {
+      return _channel!.compositeEvictChunk(cacheKey, offset, length);
+    }
     if (_b.compositeEvictChunk == null) throw _needsNewerLib();
     await _withKey(
-        cacheKey, (kp) => offload(nativeCompositeEvictChunk, (_native, kp, offset, length)));
+      cacheKey,
+      (kp) => offload(nativeCompositeEvictChunk, (_native, kp, offset, length)),
+    );
   }
 
   // ── VideoMemberStore internal ops (handle = channel storePtr or FFI addr) ──
@@ -2451,79 +2814,175 @@ class MediaCache {
   Future<void> vmsNote(int handle, String url, bool isManifest) async {
     if (_useChannel) return _channel!.videoMemberNote(handle, url, isManifest);
     if (_b.videoMemberNote == null) throw _needsNewerLib();
-    await _withKey(url, (up) =>
-        offload(nativeVideoMemberNote, (Pointer<Void>.fromAddress(handle), up, isManifest ? 1 : 0)));
+    await _withKey(
+      url,
+      (up) => offload(nativeVideoMemberNote, (
+        Pointer<Void>.fromAddress(handle),
+        up,
+        isManifest ? 1 : 0,
+      )),
+    );
   }
 
   Future<String> vmsParentCacheKey(int handle) async {
     if (_useChannel) return _channel!.videoMemberParentCacheKey(handle);
     if (_b.videoMemberParentCacheKey == null) throw _needsNewerLib();
-    return offload(nativeVideoMemberParentCacheKey, Pointer<Void>.fromAddress(handle));
+    return offload(
+      nativeVideoMemberParentCacheKey,
+      Pointer<Void>.fromAddress(handle),
+    );
   }
 
-  Future<String> vmsId(int handle, String url, int fromBytes, int toBytes) async {
-    if (_useChannel) return _channel!.videoMemberId(handle, url, fromBytes, toBytes);
-    if (_b.videoMemberId == null) throw _needsNewerLib();
-    return _withKey(url, (up) => offload(
-        nativeVideoMemberId, (Pointer<Void>.fromAddress(handle), up, fromBytes, toBytes)));
-  }
-
-  Future<Uint8List?> vmsRead(int handle, String url, int fromBytes, int toBytes) async {
-    if (_useChannel) return _channel!.videoMemberRead(handle, url, fromBytes, toBytes);
-    if (_b.videoMemberRead == null) throw _needsNewerLib();
-    return _withKey(url, (up) => offload(
-        nativeVideoMemberRead, (Pointer<Void>.fromAddress(handle), up, fromBytes, toBytes)));
-  }
-
-  Future<void> vmsWrite(int handle, String url, Uint8List data, int kind,
-      int fromBytes, int toBytes) async {
+  Future<String> vmsId(
+    int handle,
+    String url,
+    int fromBytes,
+    int toBytes,
+  ) async {
     if (_useChannel) {
-      return _channel!.videoMemberWrite(handle, url, data, kind, fromBytes, toBytes);
+      return _channel!.videoMemberId(handle, url, fromBytes, toBytes);
+    }
+    if (_b.videoMemberId == null) throw _needsNewerLib();
+    return _withKey(
+      url,
+      (up) => offload(nativeVideoMemberId, (
+        Pointer<Void>.fromAddress(handle),
+        up,
+        fromBytes,
+        toBytes,
+      )),
+    );
+  }
+
+  Future<Uint8List?> vmsRead(
+    int handle,
+    String url,
+    int fromBytes,
+    int toBytes,
+  ) async {
+    if (_useChannel) {
+      return _channel!.videoMemberRead(handle, url, fromBytes, toBytes);
+    }
+    if (_b.videoMemberRead == null) throw _needsNewerLib();
+    return _withKey(
+      url,
+      (up) => offload(nativeVideoMemberRead, (
+        Pointer<Void>.fromAddress(handle),
+        up,
+        fromBytes,
+        toBytes,
+      )),
+    );
+  }
+
+  Future<void> vmsWrite(
+    int handle,
+    String url,
+    Uint8List data,
+    int kind,
+    int fromBytes,
+    int toBytes,
+  ) async {
+    if (_useChannel) {
+      return _channel!.videoMemberWrite(
+        handle,
+        url,
+        data,
+        kind,
+        fromBytes,
+        toBytes,
+      );
     }
     if (_b.videoMemberWrite == null) throw _needsNewerLib();
     final buf = calloc<Uint8>(data.isEmpty ? 1 : data.length);
     if (data.isNotEmpty) buf.asTypedList(data.length).setAll(0, data);
     try {
-      await _withKey(url, (up) => offload(nativeVideoMemberWrite,
-          (Pointer<Void>.fromAddress(handle), up, buf, data.length, kind, fromBytes, toBytes)));
+      await _withKey(
+        url,
+        (up) => offload(nativeVideoMemberWrite, (
+          Pointer<Void>.fromAddress(handle),
+          up,
+          buf,
+          data.length,
+          kind,
+          fromBytes,
+          toBytes,
+        )),
+      );
     } finally {
       calloc.free(buf);
     }
   }
 
   Future<Uint8List> vmsFetchThrough(
-      int handle, String url, int kind, int fromBytes, int toBytes) async {
+    int handle,
+    String url,
+    int kind,
+    int fromBytes,
+    int toBytes,
+  ) async {
     if (_useChannel) {
-      final r = await _channel!.videoMemberFetchThrough(handle, url, kind, fromBytes, toBytes);
+      final r = await _channel!.videoMemberFetchThrough(
+        handle,
+        url,
+        kind,
+        fromBytes,
+        toBytes,
+      );
       if (r == null) {
         throw VideoMemberException(
-            'fetchThrough failed for "$url" (cache-only miss or network error)');
+          'fetchThrough failed for "$url" (cache-only miss or network error)',
+        );
       }
       return r;
     }
     if (_b.videoMemberFetchThrough == null) throw _needsNewerLib();
-    final out = await _withKey(url, (up) => offload(nativeVideoMemberFetchThrough,
-        (Pointer<Void>.fromAddress(handle), up, kind, fromBytes, toBytes)));
+    final out = await _withKey(
+      url,
+      (up) => offload(nativeVideoMemberFetchThrough, (
+        Pointer<Void>.fromAddress(handle),
+        up,
+        kind,
+        fromBytes,
+        toBytes,
+      )),
+    );
     if (out == null) {
       throw VideoMemberException(
-          'fetchThrough failed for "$url" (cache-only miss or network error)');
+        'fetchThrough failed for "$url" (cache-only miss or network error)',
+      );
     }
     return out;
   }
 
   Future<String> vmsSignUrl(int handle, String url, bool forceRefresh) async {
-    if (_useChannel) return _channel!.videoMemberSignUrl(handle, url, forceRefresh);
+    if (_useChannel) {
+      return _channel!.videoMemberSignUrl(handle, url, forceRefresh);
+    }
     if (_b.videoMemberSignUrl == null) throw _needsNewerLib();
-    final s = await _withKey(url, (up) => offload(nativeVideoMemberSignUrl,
-        (Pointer<Void>.fromAddress(handle), up, forceRefresh ? 1 : 0)));
+    final s = await _withKey(
+      url,
+      (up) => offload(nativeVideoMemberSignUrl, (
+        Pointer<Void>.fromAddress(handle),
+        up,
+        forceRefresh ? 1 : 0,
+      )),
+    );
     return s.isEmpty ? url : s;
   }
 
   Future<void> vmsInvalidateSignedUrl(int handle, String url) async {
-    if (_useChannel) return _channel!.videoMemberInvalidateSignedUrl(handle, url);
+    if (_useChannel) {
+      return _channel!.videoMemberInvalidateSignedUrl(handle, url);
+    }
     if (_b.videoMemberInvalidateSignedUrl == null) throw _needsNewerLib();
-    await _withKey(url, (up) => offload(
-        nativeVideoMemberInvalidateSignedUrl, (Pointer<Void>.fromAddress(handle), up)));
+    await _withKey(
+      url,
+      (up) => offload(nativeVideoMemberInvalidateSignedUrl, (
+        Pointer<Void>.fromAddress(handle),
+        up,
+      )),
+    );
   }
 
   Future<void> vmsDestroy(int handle) async {
@@ -2532,21 +2991,35 @@ class MediaCache {
     await offload(nativeVideoMemberDestroy, Pointer<Void>.fromAddress(handle));
   }
 
-  Future<WarmSectionResult> vmsWarmSection(int handle, String url,
-      double fromSeconds, double toSeconds, BitrateWire wire) async {
+  Future<WarmSectionResult> vmsWarmSection(
+    int handle,
+    String url,
+    double fromSeconds,
+    double toSeconds,
+    BitrateWire wire,
+  ) async {
     if (_useChannel) {
-      return _channel!.warmVideoSection(handle, url, fromSeconds, toSeconds, wire);
+      return _channel!.warmVideoSection(
+        handle,
+        url,
+        fromSeconds,
+        toSeconds,
+        wire,
+      );
     }
     if (_b.warmVideoSection == null) throw _needsNewerLib();
-    final counts = await _withKey(url, (up) => offload(nativeWarmVideoSection, (
-          _native,
-          Pointer<Void>.fromAddress(handle),
-          up,
-          fromSeconds,
-          toSeconds,
-          wire.preference,
-          wire.maxBitrate,
-        )));
+    final counts = await _withKey(
+      url,
+      (up) => offload(nativeWarmVideoSection, (
+        _native,
+        Pointer<Void>.fromAddress(handle),
+        up,
+        fromSeconds,
+        toSeconds,
+        wire.preference,
+        wire.maxBitrate,
+      )),
+    );
     return counts == null
         ? const WarmSectionResult(0, 0)
         : WarmSectionResult(counts.$1, counts.$2);
@@ -2599,18 +3072,20 @@ class MediaCache {
         if (!controller.isClosed &&
             typeIdx >= 0 &&
             typeIdx < EventType.values.length) {
-          controller.add(CacheEvent(
-            type: EventType.values[typeIdx],
-            cacheKey: e.cacheKey == nullptr ? '' : e.cacheKey.toDartString(),
-            sizeBytes: e.sizeBytes,
-            percent: e.percent,
-            bytesReceived: e.bytesReceived,
-            totalBytes: e.totalBytes,
-            reason: e.reason == nullptr ? null : e.reason.toDartString(),
-            httpStatus: e.httpStatus,
-            consecutiveFailures: e.consecutiveFailures,
-            suppressUntil: e.suppressUntil,
-          ));
+          controller.add(
+            CacheEvent(
+              type: EventType.values[typeIdx],
+              cacheKey: e.cacheKey == nullptr ? '' : e.cacheKey.toDartString(),
+              sizeBytes: e.sizeBytes,
+              percent: e.percent,
+              bytesReceived: e.bytesReceived,
+              totalBytes: e.totalBytes,
+              reason: e.reason == nullptr ? null : e.reason.toDartString(),
+              httpStatus: e.httpStatus,
+              consecutiveFailures: e.consecutiveFailures,
+              suppressUntil: e.suppressUntil,
+            ),
+          );
         }
       } finally {
         if (ev != nullptr) free(ev);
@@ -2670,12 +3145,16 @@ class MediaCache {
   }) {
     _checkDisposed();
     return eventStream(interval: interval)
-        .where((e) => e.type == EventType.cacheProgress && e.cacheKey == cacheKey)
+        .where(
+          (e) => e.type == EventType.cacheProgress && e.cacheKey == cacheKey,
+        )
         .asyncMap<CacheProgress>((e) async {
           // CacheProgress payload: bytesReceived = cachedBytes,
           // totalBytes = totalSize (0 = unknown → fall back to the entry).
           final cached = e.bytesReceived;
-          final total = e.totalBytes > 0 ? e.totalBytes : await getTotalSize(cacheKey);
+          final total = e.totalBytes > 0
+              ? e.totalBytes
+              : await getTotalSize(cacheKey);
           // Mobile plugins ride the merged ranges on the payload; only the
           // desktop FFI push path (which can't cheaply attach the full array
           // to the C ABI event) falls back to a lazy round-trip.
@@ -2716,7 +3195,10 @@ class MediaCache {
     );
   }
 
-  void _startEventPolling(Duration interval, StreamController<CacheEvent> controller) {
+  void _startEventPolling(
+    Duration interval,
+    StreamController<CacheEvent> controller,
+  ) {
     Timer? timer;
     CacheMetrics? prev;
 
@@ -2731,20 +3213,34 @@ class MediaCache {
         final m = await metrics();
         final p = prev!;
         if (m.cacheHits > p.cacheHits) {
-          controller.add(CacheEvent(
-            type: EventType.cacheHit, cacheKey: '', sizeBytes: 0, percent: 0,
-          ));
+          controller.add(
+            CacheEvent(
+              type: EventType.cacheHit,
+              cacheKey: '',
+              sizeBytes: 0,
+              percent: 0,
+            ),
+          );
         }
         if (m.cacheMisses > p.cacheMisses) {
-          controller.add(CacheEvent(
-            type: EventType.cacheMiss, cacheKey: '',
-            sizeBytes: m.totalBytesDownloaded - p.totalBytesDownloaded, percent: 0,
-          ));
+          controller.add(
+            CacheEvent(
+              type: EventType.cacheMiss,
+              cacheKey: '',
+              sizeBytes: m.totalBytesDownloaded - p.totalBytesDownloaded,
+              percent: 0,
+            ),
+          );
         }
         if (m.totalErrors > p.totalErrors) {
-          controller.add(CacheEvent(
-            type: EventType.error, cacheKey: '', sizeBytes: 0, percent: 0,
-          ));
+          controller.add(
+            CacheEvent(
+              type: EventType.error,
+              cacheKey: '',
+              sizeBytes: 0,
+              percent: 0,
+            ),
+          );
         }
         prev = m;
       });
@@ -2809,9 +3305,11 @@ class StreamingSession {
   final String cacheKey;
   bool _destroyed = false;
 
-  StreamingSession._native(this._cache, this._session, this.cacheKey) : _sessionHandle = 0;
+  StreamingSession._native(this._cache, this._session, this.cacheKey)
+    : _sessionHandle = 0;
 
-  StreamingSession._channel(this._cache, this._sessionHandle, this.cacheKey) : _session = null;
+  StreamingSession._channel(this._cache, this._sessionHandle, this.cacheKey)
+    : _session = null;
 
   Future<void> requestRange(int fromBytes, int toBytes) async {
     if (_destroyed) return;
@@ -2829,14 +3327,24 @@ class StreamingSession {
     if (_destroyed) return Uint8List(0);
     _cache._checkDisposed();
     if (MediaCache._useChannel) {
-      return _cache._channel!.sessionReadBlocking(_sessionHandle, fromBytes, toBytes);
+      return _cache._channel!.sessionReadBlocking(
+        _sessionHandle,
+        fromBytes,
+        toBytes,
+      );
     }
     final size = toBytes - fromBytes;
     if (size <= 0) return Uint8List(0);
     final buffer = calloc<Uint8>(size);
     try {
-      final bytesRead = await offload(nativeSessionReadBlocking,
-          (_cache._native, _session!, fromBytes, toBytes, buffer, size));
+      final bytesRead = await offload(nativeSessionReadBlocking, (
+        _cache._native,
+        _session!,
+        fromBytes,
+        toBytes,
+        buffer,
+        size,
+      ));
       if (bytesRead <= 0) return Uint8List(0);
       return Uint8List.fromList(buffer.asTypedList(bytesRead));
     } finally {
@@ -2999,14 +3507,12 @@ class Handle {
   final int _requestId;
 
   Handle._({
-    required MediaCache cache,
+    required this._cache,
     required this.url,
     required this.cacheKey,
-    required Future<CachedMedia?> future,
-    int requestId = 0,
-  })  : _cache = cache,
-        _requestId = requestId,
-        _future = future {
+    required this._future,
+    this._requestId = 0,
+  }) {
     _emit(_state);
 
     // No event subscription here. The initial state already reports
@@ -3017,33 +3523,37 @@ class Handle {
     // subscriber gate for `downloadProgress` on every handle ever created.
     // The byte counts are gone from `HandleState` (as on the JS core and
     // Swift); progress is an explicit `on()` subscription now.
-    _future.then((result) {
-      if (_cancelled) return;
-      if (result == null) {
-        // `null` is a SOFT miss only (e.g. an unresolvable seconds-range
-        // window) - hard failures, including cache-only misses, reject with
-        // the real native error and land in `onError` below. Mirrors the web
-        // core's handle null path (settles idle, no synthetic error).
-        _setState(_state.copyWith(
-          status: HandleStatus.idle,
-          loading: false,
-        ));
-      } else {
-        _setState(_state.copyWith(
-          src: rawSrcOf(result),
-          status: HandleStatus.cached,
-          loading: false,
-          entry: result,
-        ));
-      }
-    }, onError: (Object err) {
-      if (_cancelled) return;
-      _setState(_state.copyWith(
-        status: HandleStatus.error,
-        loading: false,
-        error: err.toString(),
-      ));
-    });
+    _future.then(
+      (result) {
+        if (_cancelled) return;
+        if (result == null) {
+          // `null` is a SOFT miss only (e.g. an unresolvable seconds-range
+          // window) - hard failures, including cache-only misses, reject with
+          // the real native error and land in `onError` below. Mirrors the web
+          // core's handle null path (settles idle, no synthetic error).
+          _setState(_state.copyWith(status: HandleStatus.idle, loading: false));
+        } else {
+          _setState(
+            _state.copyWith(
+              src: rawSrcOf(result),
+              status: HandleStatus.cached,
+              loading: false,
+              entry: result,
+            ),
+          );
+        }
+      },
+      onError: (Object err) {
+        if (_cancelled) return;
+        _setState(
+          _state.copyWith(
+            status: HandleStatus.error,
+            loading: false,
+            error: err.toString(),
+          ),
+        );
+      },
+    );
   }
 
   // ─── Awaitable surface ────────────────────────────────────────────────
@@ -3126,16 +3636,19 @@ class Handle {
   void cancel() {
     if (_cancelled) return;
     _cancelled = true;
-    _setState(_state.copyWith(
-      status: HandleStatus.cancelled,
-      loading: false,
-      error: 'cancelled',
-    ));
+    _setState(
+      _state.copyWith(
+        status: HandleStatus.cancelled,
+        loading: false,
+        error: 'cancelled',
+      ),
+    );
     // Best-effort: the channel call may reject if the native side has
     // already finalised the download. There's no useful action from
     // Dart so we swallow the error.
     unawaited(
-        _cache._cancelDownloadRequest(cacheKey, _requestId).catchError((_) {}));
+      _cache._cancelDownloadRequest(cacheKey, _requestId).catchError((_) {}),
+    );
   }
 
   /// Reprioritise the in-flight download. No-op when the engine has
@@ -3187,8 +3700,11 @@ class Handle {
     // (progress events only; no-op otherwise). `throttled` still filters this
     // view on top - the producer just emits at the finest rate any live
     // observer of the key wants, and relaxes when they leave (design §10).
-    final offCadence =
-        _cache.registerProgressCadence(eventType, cacheKey, options?.everyMs ?? 0);
+    final offCadence = _cache.registerProgressCadence(
+      eventType,
+      cacheKey,
+      options?.everyMs ?? 0,
+    );
     return () {
       offCadence();
       sub?.cancel();
@@ -3376,7 +3892,8 @@ class VideoMemberStore {
   bool _closed = false;
 
   VideoMemberStore.channel(this._cache, this._handle);
-  VideoMemberStore.native(this._cache, Pointer<Void> ptr) : _handle = ptr.address;
+  VideoMemberStore.native(this._cache, Pointer<Void> ptr)
+    : _handle = ptr.address;
 
   void _check() {
     if (_closed) throw StateError('VideoMemberStore is closed');
@@ -3397,31 +3914,59 @@ class VideoMemberStore {
   /// Member id for [url] (+ optional half-open byte [range]).
   Future<String> memberId(String url, {ByteRange? range}) {
     _check();
-    return _cache.vmsId(_handle, url, range?.fromBytes ?? -1, range?.toBytes ?? -1);
+    return _cache.vmsId(
+      _handle,
+      url,
+      range?.fromBytes ?? -1,
+      range?.toBytes ?? -1,
+    );
   }
 
   /// Cache read honouring strategy; `null` on miss / network-first|only gate.
   Future<Uint8List?> read(String url, {ByteRange? range}) {
     _check();
-    return _cache.vmsRead(_handle, url, range?.fromBytes ?? -1, range?.toBytes ?? -1);
+    return _cache.vmsRead(
+      _handle,
+      url,
+      range?.fromBytes ?? -1,
+      range?.toBytes ?? -1,
+    );
   }
 
   /// Persist a member (no-op for cache-only strategy).
-  Future<void> write(String url, Uint8List data,
-      {MemberKind kind = MemberKind.segment, ByteRange? range}) {
+  Future<void> write(
+    String url,
+    Uint8List data, {
+    MemberKind kind = MemberKind.segment,
+    ByteRange? range,
+  }) {
     _check();
     return _cache.vmsWrite(
-        _handle, url, data, kind.value, range?.fromBytes ?? -1, range?.toBytes ?? -1);
+      _handle,
+      url,
+      data,
+      kind.value,
+      range?.fromBytes ?? -1,
+      range?.toBytes ?? -1,
+    );
   }
 
   /// Read-or-fetch a member honouring strategy. Fetches over the network on a
   /// miss (re-signing + retrying once on 401/403, writing fetched bytes back).
   /// Throws [VideoMemberException] on a cache-only miss / network error.
-  Future<Uint8List> fetchThrough(String url,
-      {MemberKind kind = MemberKind.segment, ByteRange? range}) {
+  Future<Uint8List> fetchThrough(
+    String url, {
+    MemberKind kind = MemberKind.segment,
+    ByteRange? range,
+  }) {
     _check();
     return _cache.vmsFetchThrough(
-        _handle, url, kind.value, range?.fromBytes ?? -1, range?.toBytes ?? -1);
+      _handle,
+      url,
+      kind.value,
+      range?.fromBytes ?? -1,
+      range?.toBytes ?? -1,
+    );
   }
 
   /// Mint the network fetch URL via the resolver (reuse-until-expiry). Returns
@@ -3449,11 +3994,20 @@ class VideoMemberStore {
   /// [bitrate] is the same string form as [StreamingSessionOptions.bitrate]:
   /// `'highest'` (default) / `'lowest'` / `'auto'`, or a bits/sec cap
   /// (`'2500000'`/`'2500k'`/`'2.5M'`).
-  Future<WarmSectionResult> warmSection(String manifestUrl,
-      {double? fromSeconds, double? toSeconds, String bitrate = 'highest'}) {
+  Future<WarmSectionResult> warmSection(
+    String manifestUrl, {
+    double? fromSeconds,
+    double? toSeconds,
+    String bitrate = 'highest',
+  }) {
     _check();
-    return _cache.vmsWarmSection(_handle, manifestUrl, fromSeconds ?? -1.0,
-        toSeconds ?? -1.0, BitrateWire.parse(bitrate));
+    return _cache.vmsWarmSection(
+      _handle,
+      manifestUrl,
+      fromSeconds ?? -1.0,
+      toSeconds ?? -1.0,
+      BitrateWire.parse(bitrate),
+    );
   }
 
   /// Release the native store. MUST be called before disposing the cache.
@@ -3471,7 +4025,9 @@ void _setStrategy(Pointer<McGetOptions> optsPtr, CacheStrategy? strategy) {
   if (strategy == null) return;
   optsPtr.ref.strategy = strategy.type.toNativeUtf8();
   final configJson = strategyConfigJson(strategy);
-  if (configJson != null) optsPtr.ref.strategyConfigJson = configJson.toNativeUtf8();
+  if (configJson != null) {
+    optsPtr.ref.strategyConfigJson = configJson.toNativeUtf8();
+  }
 }
 
 void _freeStrategy(Pointer<McGetOptions> optsPtr) {

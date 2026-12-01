@@ -89,6 +89,8 @@ dart/media_cache_video_player/android/.cxx/
 dart/media_cache_video_player/android/.gradle/
 dart/media_cache_video_player/android/build/
 dart/media_cache_video_player/pubspec.lock
+# Written by `make test-dart` for the run; pub also skips git-ignored files.
+dart/media_cache_video_player/pubspec_overrides.yaml
 examples/flutter/.dart_tool/
 examples/flutter/build/
 examples/flutter/.flutter-plugins

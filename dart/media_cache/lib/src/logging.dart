@@ -27,11 +27,8 @@ import 'log_vocabulary.dart';
 /// that owns the cache - records forwarded from native threads are hopped onto
 /// the event loop first - so it needs no thread-safety of its own. It should
 /// still return promptly: a slow sink delays the isolate, not just the log.
-typedef MediaCacheLogger = void Function(
-  LogLevel level,
-  String event,
-  Map<String, Object?> context,
-);
+typedef MediaCacheLogger =
+    void Function(LogLevel level, String event, Map<String, Object?> context);
 
 /// Ready-made [MediaCacheLogger] sinks.
 class MediaCacheLoggers {
@@ -58,26 +55,29 @@ class MediaCacheLoggers {
       };
 
   /// Discards everything. The default when no [LogLevel] is configured.
-  static void none(LogLevel level, String event, Map<String, Object?> context) {}
+  static void none(
+    LogLevel level,
+    String event,
+    Map<String, Object?> context,
+  ) {}
 }
 
 // `dart:developer` levels follow package:logging's scale, not ours.
 int _developerLevel(LogLevel level) => switch (level) {
-      LogLevel.trace => 300,
-      LogLevel.debug => 500,
-      LogLevel.info => 800,
-      LogLevel.warn => 900,
-      LogLevel.error => 1000,
-      LogLevel.silent => 2000,
-    };
+  LogLevel.trace => 300,
+  LogLevel.debug => 500,
+  LogLevel.info => 800,
+  LogLevel.warn => 900,
+  LogLevel.error => 1000,
+  LogLevel.silent => 2000,
+};
 
 void _developerLog(
   String message, {
   required String name,
   required int level,
   Object? error,
-}) =>
-    developer.log(message, name: name, level: level, error: error);
+}) => developer.log(message, name: name, level: level, error: error);
 
 /// The SDK's own view of a logger: a level check that costs an int comparison,
 /// and lazily-built context so that a record nobody will see costs nothing to
@@ -90,10 +90,9 @@ class Log {
   const Log(
     this._sink,
     this._threshold, {
-    Map<String, Object?> bound = const {},
-    bool redactUrls = true,
-  })  : _bound = bound,
-        _redactUrls = redactUrls;
+    this._bound = const {},
+    this._redactUrls = true,
+  });
 
   final MediaCacheLogger _sink;
   final LogLevel _threshold;
@@ -115,20 +114,19 @@ class Log {
     required LogLevel level,
     MediaCacheLogger? logger,
     bool redactUrls = true,
-  }) =>
-      Log(
-        logger ?? MediaCacheLoggers.developer(),
-        level,
-        redactUrls: redactUrls,
-      );
+  }) => Log(
+    logger ?? MediaCacheLoggers.developer(),
+    level,
+    redactUrls: redactUrls,
+  );
 
   /// A logger that adds [fields] to every record - a session id, a cache key.
   Log withFields(Map<String, Object?> fields) => Log(
-        _sink,
-        _threshold,
-        bound: _bound.isEmpty ? fields : {..._bound, ...fields},
-        redactUrls: _redactUrls,
-      );
+    _sink,
+    _threshold,
+    bound: _bound.isEmpty ? fields : {..._bound, ...fields},
+    redactUrls: _redactUrls,
+  );
 
   bool isEnabled(LogLevel level) => level.value >= _threshold.value;
 

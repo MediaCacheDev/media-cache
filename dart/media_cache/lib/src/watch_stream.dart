@@ -51,10 +51,9 @@ Stream<CachedMediaState> buildWatchStream({
       if (cancelled || controller.isClosed) return;
 
       if (result == null) {
-        controller.add(const CachedMediaState(
-          loading: false,
-          status: HandleStatus.idle,
-        ));
+        controller.add(
+          const CachedMediaState(loading: false, status: HandleStatus.idle),
+        );
         return;
       }
 
@@ -70,10 +69,10 @@ Stream<CachedMediaState> buildWatchStream({
       } catch (e) {
         // Tolerated, but it downgrades the version stamp to size-only, which
         // makes a later revalidation look like "nothing changed".
-        log.debug(LogEvents.indexRefreshFailed, () => {
-              LogFields.cacheKey: result.cacheKey,
-              LogFields.error: e,
-            });
+        log.debug(
+          LogEvents.indexRefreshFailed,
+          () => {LogFields.cacheKey: result.cacheKey, LogFields.error: e},
+        );
         entry = null;
       }
       final version = entry != null
@@ -83,20 +82,24 @@ Stream<CachedMediaState> buildWatchStream({
       if (cancelled || controller.isClosed) return;
       lastVersion = version;
       lastEntry = result;
-      controller.add(CachedMediaState(
-        src: rawSrcOf(result),
-        version: version,
-        loading: false,
-        status: HandleStatus.cached,
-        entry: result,
-      ));
+      controller.add(
+        CachedMediaState(
+          src: rawSrcOf(result),
+          version: version,
+          loading: false,
+          status: HandleStatus.cached,
+          entry: result,
+        ),
+      );
     } catch (e) {
       if (cancelled || controller.isClosed) return;
-      controller.add(CachedMediaState(
-        loading: false,
-        status: HandleStatus.error,
-        error: e.toString(),
-      ));
+      controller.add(
+        CachedMediaState(
+          loading: false,
+          status: HandleStatus.error,
+          error: e.toString(),
+        ),
+      );
     } finally {
       emitting = false;
     }
@@ -124,13 +127,15 @@ Stream<CachedMediaState> buildWatchStream({
       // file), so `entry.data()` / `entry.text()` will read whatever
       // bytes are currently on disk. Mirrors the web `Handle`
       // contract.
-      controller.add(CachedMediaState(
-        src: lastSrc,
-        version: lastVersion,
-        loading: true,
-        status: HandleStatus.revalidating,
-        entry: lastEntry,
-      ));
+      controller.add(
+        CachedMediaState(
+          src: lastSrc,
+          version: lastVersion,
+          loading: true,
+          status: HandleStatus.revalidating,
+          entry: lastEntry,
+        ),
+      );
 
       CacheEntry? entry;
       try {
@@ -139,10 +144,10 @@ Stream<CachedMediaState> buildWatchStream({
         // Here the cost is higher than above: a null entry is reported to the
         // consumer as "gone", so a metadata read that merely failed presents as
         // an invalidation.
-        log.warn(LogEvents.indexRefreshFailed, () => {
-              LogFields.cacheKey: observedCacheKey,
-              LogFields.error: e,
-            });
+        log.warn(
+          LogEvents.indexRefreshFailed,
+          () => {LogFields.cacheKey: observedCacheKey, LogFields.error: e},
+        );
         entry = null;
       }
       if (cancelled || controller.isClosed) return;
@@ -152,10 +157,9 @@ Stream<CachedMediaState> buildWatchStream({
       if (entry == null) {
         lastVersion = null;
         lastEntry = null;
-        controller.add(const CachedMediaState(
-          loading: false,
-          status: HandleStatus.idle,
-        ));
+        controller.add(
+          const CachedMediaState(loading: false, status: HandleStatus.idle),
+        );
         return;
       }
 
@@ -180,13 +184,15 @@ Stream<CachedMediaState> buildWatchStream({
         cacheKey: observedCacheKey!,
         readStored: previous == null ? null : storedBodyReaderOf(previous),
       );
-      controller.add(CachedMediaState(
-        src: lastSrc,
-        version: newVersion,
-        loading: false,
-        status: fresh ? HandleStatus.revalidated : HandleStatus.cached,
-        entry: lastEntry,
-      ));
+      controller.add(
+        CachedMediaState(
+          src: lastSrc,
+          version: newVersion,
+          loading: false,
+          status: fresh ? HandleStatus.revalidated : HandleStatus.cached,
+          entry: lastEntry,
+        ),
+      );
     } finally {
       emitting = false;
     }
@@ -194,23 +200,24 @@ Stream<CachedMediaState> buildWatchStream({
 
   controller = StreamController<CachedMediaState>(
     onListen: () {
-      controller.add(const CachedMediaState(
-        loading: true,
-        status: HandleStatus.downloading,
-      ));
+      controller.add(
+        const CachedMediaState(loading: true, status: HandleStatus.downloading),
+      );
       // Kick off resolution + subscribe to revalidation events. The
       // subscribe happens after the initial fetch resolves so observedKey
       // is populated before any event filtering runs.
       emitInitial().then((_) {
         if (cancelled || controller.isClosed) return;
         eventSub = eventStreamFn()
-            .where((e) =>
-                e.type == EventType.entryRevalidated &&
-                observedCacheKey != null &&
-                e.cacheKey == observedCacheKey)
+            .where(
+              (e) =>
+                  e.type == EventType.entryRevalidated &&
+                  observedCacheKey != null &&
+                  e.cacheKey == observedCacheKey,
+            )
             .listen((_) {
-          emitRevalidated();
-        });
+              emitRevalidated();
+            });
       });
     },
     onCancel: () async {
