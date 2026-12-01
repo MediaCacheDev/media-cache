@@ -108,3 +108,5 @@ sections explain the suites and the tester apps, and
 5. Open a pull request that says what changed and why, and what you couldn't test.
 
 Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+
+Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
