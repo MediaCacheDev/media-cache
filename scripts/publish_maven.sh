@@ -34,22 +34,9 @@
 #    OSSRH (oss.sonatype.org) was retired in mid-2025. This script
 #    targets Central Portal exclusively.
 #
-# 2. Verify ownership of the `dev.mediacache` namespace. Two paths:
-#
-#    (a) DNS verification on `mediacache.com`. In the Central Portal:
-#        Account → Namespaces → Add Namespace → "dev.mediacache" →
-#        copy the verification key → add a TXT record on `mediacache.com`:
-#          Type: TXT
-#          Name: @
-#          Value: <verification-key>
-#        Click Verify in the portal. Typical propagation 30 min.
-#
-#    (b) Switch to a `io.github.danielkpl2` namespace (no DNS
-#        verification needed - Sonatype just confirms you own the
-#        GitHub username `danielkpl2`). If choosing this path, edit
-#        android/media-cache/build.gradle to change the coordinates +
-#        update the package coordinates in README.md and dependent
-#        projects' `implementation '…'` lines.
+# 2. The `dev.mediacache` namespace. Already verified, and
+#    `dev.mediacache:range-source` is published under it. Check it is listed
+#    for your account in the Central Portal: Account → Namespaces.
 #
 # 3. Generate user tokens. In the Central Portal: Account → User Tokens
 #    → Generate Token. Save the username + password - they are only
@@ -89,9 +76,9 @@
 #
 # Usage
 # ─────
-#    scripts/publish_maven.sh 1.0.0
-#    scripts/publish_maven.sh 1.0.0 --dry-run     # build + sign, no upload
-#    scripts/publish_maven.sh 1.0.0 --no-wait     # don't poll Central index after publish
+#    scripts/publish_maven.sh
+#    scripts/publish_maven.sh --dry-run     # build + sign, no upload
+#    scripts/publish_maven.sh --no-wait     # don't poll Central index after publish
 #
 # Exit codes
 # ──────────
@@ -180,7 +167,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo ""
   echo "🟡  --dry-run: building, signing, but NOT uploading."
   echo "   This catches POM/sources/javadoc/signature issues before they hit Sonatype."
-  ./gradlew :media-cache:publishAllPublicationsToMavenLocal --console=plain
+  ./gradlew :media-cache:publishToMavenLocal --console=plain
   echo ""
   echo "🟡  Artifacts in ~/.m2/repository/dev/mediacache/media-cache/$VERSION/:"
   ls -la "$HOME/.m2/repository/dev/mediacache/media-cache/$VERSION/" 2>/dev/null || true
@@ -216,13 +203,13 @@ if [ "$WAIT_FOR_INDEX" -eq 0 ]; then
   echo ""
   echo "🟡  --no-wait: skipping search-index poll. The artifact is live in"
   echo "   the Maven repo immediately - only the search index lags."
-  echo "   Verify with:  curl -fI https://repo.maven.apache.org/maven2/dev/mediacache/media-cache/$VERSION/media-cache-.aar"
+  echo "   Verify with:  curl -fI https://repo.maven.apache.org/maven2/dev/mediacache/media-cache/$VERSION/media-cache-$VERSION.aar"
   exit 0
 fi
 
 echo ""
 echo "⏳  Polling Maven Central repo for the new version (typically <2 min after release)..."
-ARTIFACT_URL="https://repo.maven.apache.org/maven2/dev/mediacache/media-cache/$VERSION/media-cache-.aar"
+ARTIFACT_URL="https://repo.maven.apache.org/maven2/dev/mediacache/media-cache/$VERSION/media-cache-$VERSION.aar"
 attempt=1
 max_attempts=30   # 30 × 10 s = 5 min
 while [ "$attempt" -le "$max_attempts" ]; do

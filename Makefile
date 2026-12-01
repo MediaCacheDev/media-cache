@@ -1003,32 +1003,32 @@ build-bridges-web:
 
 # ── Publish to public registries ──────────────────────────────
 #
-# The full v<X> ship is a 4-step orchestration. Each registry can also
-# be driven independently if a single channel needs to be republished:
+# The full release publishes to five registries in order. Each registry can
+# also be driven on its own if a single channel needs to be republished:
 #
-#   make publish        VERSION=1.0.0    # all four (recommended path)
-#   make publish-spm    VERSION=1.0.0    # SwiftPM only - bumps versions, tags, GH Release
-#   make publish-pods   VERSION=1.0.0    # CocoaPods Trunk - 5 podspecs in dep order
-#   make publish-maven  VERSION=1.0.0    # Maven Central via Vanniktech plugin
-#   make publish-npm    VERSION=1.0.0    # npm - 3 packages in dep order
+#   make publish          # all five (recommended path)
+#   make publish-spm      # tags, pushes, GitHub Release, Package.swift checksums
+#   make publish-pods     # CocoaPods Trunk - CMediaCache, then MediaCacheKit
+#   make publish-maven    # Maven Central via the Vanniktech plugin
+#   make publish-npm      # npm - 3 packages in dep order
+#   make publish-pub      # pub.dev - 4 packages in dep order
 #
-# Each script reads $VERSION from the same source of truth
-# (`scripts/bump_versions.sh` writes it across ~10 files). Re-running
-# any sub-target is idempotent: existing-version conflicts are
-# treated as success, so partial-failure recovery is just "fix the
-# error, re-run the same `make publish-*` target".
+# Versions come from versions.env; each script runs `scripts/bump_versions.sh`
+# to apply them. Re-running any sub-target is idempotent: existing-version
+# conflicts are treated as success, so partial-failure recovery is just "fix
+# the error, re-run the same `make publish-*` target".
 #
 # Pass extra script flags via ARGS:
-#   make publish-spm   VERSION=1.0.0 ARGS=--dry-run
-#   make publish-pods  VERSION=1.0.0 ARGS="--skip media_cache"
-#   make publish-maven VERSION=1.0.0 ARGS=--no-wait
-#   make publish-npm   VERSION=1.0.0 ARGS="--tag next"
+#   make publish-spm   ARGS=--dry-run
+#   make publish-pods  ARGS="--skip CMediaCache"
+#   make publish-maven ARGS=--no-wait
+#   make publish-npm   ARGS="--tag next"
 #
 # The full `make publish` target sequences these because:
 #   1. SwiftPM has to go FIRST - it tags the commit + pushes it +
 #      creates the GitHub Release. Both publish_pods.sh and
 #      publish_maven.sh assume the tag already exists on origin
-#      (CocoaPods Trunk fetches source-form pods via `:tag => s.version`,
+#      (the binary podspecs download their zips from the GitHub Release,
 #      and Maven Central's "scm" POM links resolve to the tag).
 #   2. CocoaPods + Maven are next, in either order - they're independent.
 #   3. npm is last because the Capacitor / RN packages reference the

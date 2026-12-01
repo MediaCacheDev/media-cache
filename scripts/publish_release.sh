@@ -31,17 +31,17 @@
 #
 # Usage
 # ─────
-#    scripts/publish_release.sh 1.0.0
-#    scripts/publish_release.sh 1.0.0 --rebuild     # force xcframework rebuild
-#    scripts/publish_release.sh 1.0.0 --no-push     # write + commit + tag locally only
-#    scripts/publish_release.sh 1.0.0 --dry-run     # template + describe, no commit/tag/push
+#    scripts/publish_release.sh
+#    scripts/publish_release.sh --rebuild     # force xcframework rebuild
+#    scripts/publish_release.sh --no-push     # write + commit + tag locally only
+#    scripts/publish_release.sh --dry-run     # template + describe, no commit/tag/push
 #
 # Environment variables
 # ─────────────────────
 #    GITHUB_REPO_URL   Defaults to https://github.com/MediaCacheDev/media-cache
 #    GH_RELEASE_NOTES  Path to a Markdown file with release notes (else
-#                      auto-extracted from CHANGELOG.md if present, else
-#                      a one-line "Release v<X>" placeholder).
+#                      assembled from each package's CHANGELOG.md section
+#                      for its version, else a one-line placeholder).
 #
 # Pre-flight checklist (script verifies these in order)
 # ─────────────────────────────────────────────────────
@@ -49,7 +49,7 @@
 #    ✓ Currently on the branch you intend to ship from (default: main)
 #    ✓ swift CLI present (Xcode 14+ ships it)
 #    ✓ gh CLI present + authenticated (unless --no-push)
-#    ✓ The version arg is a SemVer triple (e.g. 1.0.0, 1.2.3-beta.1)
+#    ✓ MEDIA_CACHE_NATIVE_VERSION in versions.env is a SemVer version
 #    ✓ No tag named v<version> already exists locally or remotely
 #    ✓ dist/{CMediaCache,MediaCacheKit}.xcframework.zip both exist
 
@@ -313,19 +313,42 @@ echo "🚀  Pushing branch + tag to origin..."
 git push origin "$RELEASE_BRANCH"
 git push origin "v$VERSION"
 
-# Release notes - auto-extract from CHANGELOG.md if present, else
-# fall back to a minimal placeholder. The script intentionally does
-# NOT block on missing notes; a CHANGELOG-less release still ships.
+# Release notes - one section per package, each taken from that package's own
+# CHANGELOG.md (the `## [<version>]` or `## <version>` heading for the version
+# versions.env names, up to the next `## ` heading). Packages without a matching
+# section are left out; with none at all, a one-line placeholder is used. The
+# script does NOT block on missing notes.
 NOTES_FILE="${GH_RELEASE_NOTES:-}"
-if [ -z "$NOTES_FILE" ] && [ -f "$REPO_ROOT/CHANGELOG.md" ]; then
-  # Pull everything between `## v$VERSION` and the next `## ` heading.
-  awk -v ver="v$VERSION" '
-    $0 ~ "^## " ver { capture = 1; next }
-    capture && /^## / { exit }
-    capture { print }
-  ' "$REPO_ROOT/CHANGELOG.md" > "/tmp/media-cache-release-notes-$$.md"
-  if [ -s "/tmp/media-cache-release-notes-$$.md" ]; then
-    NOTES_FILE="/tmp/media-cache-release-notes-$$.md"
+if [ -z "$NOTES_FILE" ]; then
+  ASSEMBLED="/tmp/media-cache-release-notes-$$.md"
+  : > "$ASSEMBLED"
+  while IFS='|' read -r label changelog ver; do
+    [ -f "$REPO_ROOT/$changelog" ] || continue
+    section="$(awk -v ver="$ver" '
+      /^## / {
+        if (capture) exit
+        h = $0; sub(/^## \[?/, "", h); sub(/\]?( .*)?$/, "", h)
+        if (h == ver) { capture = 1; next }
+      }
+      capture { print }
+    ' "$REPO_ROOT/$changelog")"
+    if [ -n "$(printf '%s' "$section" | tr -d '[:space:]')" ]; then
+      printf '## %s %s\n%s\n\n' "$label" "$ver" "$section" >> "$ASSEMBLED"
+    fi
+  done <<EOF_PACKAGES
+media-cache (npm)|js/core/CHANGELOG.md|$MEDIA_CACHE_JS_VERSION
+media-cache-react-native (npm)|js/react-native/CHANGELOG.md|$MEDIA_CACHE_RN_VERSION
+media-cache-capacitor (npm)|js/capacitor/CHANGELOG.md|$MEDIA_CACHE_CAPACITOR_VERSION
+libmediacache (C++ core)|cpp/libmediacache/CHANGELOG.md|$MEDIA_CACHE_NATIVE_VERSION
+MediaCacheKit (SwiftPM, CocoaPods)|apple/MediaCacheKit/CHANGELOG.md|$MEDIA_CACHE_NATIVE_VERSION
+dev.mediacache:media-cache (Maven Central)|android/media-cache/CHANGELOG.md|$MEDIA_CACHE_NATIVE_VERSION
+media_cache (pub.dev)|dart/media_cache/CHANGELOG.md|$MEDIA_CACHE_FLUTTER_VERSION
+media_cache_video_player (pub.dev)|dart/media_cache_video_player/CHANGELOG.md|$MEDIA_CACHE_VIDEO_PLAYER_VERSION
+media_cache_video_player_android (pub.dev)|dart/media_cache_video_player_android/CHANGELOG.md|$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
+media_cache_video_player_avfoundation (pub.dev)|dart/media_cache_video_player_avfoundation/CHANGELOG.md|$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
+EOF_PACKAGES
+  if [ -s "$ASSEMBLED" ]; then
+    NOTES_FILE="$ASSEMBLED"
   fi
 fi
 

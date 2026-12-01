@@ -212,7 +212,7 @@ write_inplace "Package.swift" \
 
 # ── 2. Source-form CocoaPods podspecs ─────────────────────────────────
 #
-# These are the podspecs we hand to `pod trunk push`. MediaCacheCapacitor.podspec
+# The bindings' podspecs ship inside their packages. MediaCacheCapacitor.podspec
 # reads version from package.json - bumped in step 5 below, no direct write here.
 
 write_inplace "apple/MediaCacheKit/MediaCacheKit.podspec" \

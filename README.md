@@ -15190,8 +15190,8 @@ At ship time, the same artifacts are pushed to public registries:
 | SDK | Public registry | Consumer-facing install |
 |-----|-----------------|-------------------------|
 | `media-cache` (JS core) | npm | `npm install media-cache` |
-| `media-cache-react-native` | npm + CocoaPods Trunk (iOS source-form podspec references `CMediaCache` + `MediaCacheKit`) + Maven Central (transitive `media-cache-android`) | `npm install media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively. Add `media-cache` only for the JS engine (React Native Web, or a web target alongside native) |
-| `media-cache-capacitor` | npm + CocoaPods Trunk + Maven Central | `npm install media-cache media-cache-capacitor && npx cap sync` |
+| `media-cache-react-native` | npm (the iOS podspec ships in the package and depends on `MediaCacheKit` from CocoaPods Trunk) + Maven Central (transitive `media-cache-android`) | `npm install media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively. Add `media-cache` only for the JS engine (React Native Web, or a web target alongside native) |
+| `media-cache-capacitor` | npm (the iOS podspec ships in the package and depends on `MediaCacheKit` from CocoaPods Trunk) + Maven Central (transitive) | `npm install media-cache media-cache-capacitor && npx cap sync` |
 | `media_cache` | pub.dev (metadata + iOS podspec embedded) + Maven Central (transitive) | `flutter pub add media_cache` |
 | `media_cache_video_player` (federated) | pub.dev - app-facing API + 2 implementation packages (`_android` + `_avfoundation`) | `flutter pub add media_cache_video_player` (impls pulled in transitively) |
 | `media-cache-android` | Maven Central (`dev.mediacache:media-cache`) | `implementation 'dev.mediacache:media-cache:<v>'` |
@@ -15351,17 +15351,17 @@ make publish-pub   ARGS=--dry-run    # validate every pubspec without uploading
 5. **Template** - rewrite the two checksum constants in `/Package.swift` in-place (the version was bumped in step 2).
 6. **Validate** - `swift package describe --type json` to confirm the manifest still parses.
 7. **Commit + tag** - `chore(release): v<X>` commit covering all bumped files; annotated tag (signed if `git config user.signingkey` is set, unsigned otherwise).
-8. **Push + Release** - `git push origin <branch>` + `git push origin v<X>`, then `gh release create v<X> dist/CMediaCache.xcframework.zip dist/MediaCacheKit.xcframework.zip`. Release notes are auto-extracted from `CHANGELOG.md` (the `## v<X>` block) if present, else fall back to a one-line placeholder; `GH_RELEASE_NOTES=path/to/notes.md` overrides.
+8. **Push + Release** - `git push origin <branch>` + `git push origin v<X>`, then `gh release create v<X> dist/CMediaCache.xcframework.zip dist/MediaCacheKit.xcframework.zip`. Release notes are assembled from each package's `CHANGELOG.md`, taking the section for the version `versions.env` gives that package, else a one-line placeholder; `GH_RELEASE_NOTES=path/to/notes.md` overrides.
 9. **Smoke test** - generate a throw-away SwiftPM consumer in `/tmp`, depend on `exact: "<X>"`, and run `swift package resolve`. Catches checksum drift between the in-tree checksum and the uploaded zip immediately.
 
 **`publish_pods.sh` (CocoaPods Trunk)** - pushes 4 podspecs:
 
 1. Verifies `pod trunk me` succeeds (one-time `pod trunk register` setup).
 2. Generates `dist/podspecs/{CMediaCache,MediaCacheKit}.podspec` from a template - these are the *trunk-shape* binary podspecs (`s.vendored_frameworks` + `s.source = { :http => 'https://github.com/.../v<X>/<artifact>.xcframework.zip', :sha256 => … }`). The source-form `MediaCacheKit/MediaCacheKit.podspec` is left untouched (still used by in-repo dev).
-3. `pod spec lint` against each podspec locally (best-effort - source-form pods that depend on `MediaCacheKit` will fail lint at this stage because Trunk doesn't have v$VERSION yet; that's expected).
-4. Pushes to Trunk in dep order with retry/backoff: `CMediaCache` → `MediaCacheKit` → `media-cache-react-native` / `MediaCacheCapacitor`. Trunk's CDN takes 30–120 s to propagate; the script polls between dependent pushes for the "Unable to find a specification for `<dep>`" error and retries.
+3. `pod spec lint` against each podspec locally (best-effort; the push validates against the live release).
+4. Pushes to Trunk with retry/backoff: `CMediaCache`, then `MediaCacheKit`. Trunk's CDN takes 30–120 s to propagate; the script polls for the "Unable to find a specification for `<dep>`" error and retries.
 
-`media_cache.podspec` is **not** pushed to Trunk - Flutter plugin podspecs ship inside the Dart package on pub.dev and are consumed by the Flutter plugin embedding mechanism (Flutter's `pub get` sets up a `:path` reference to the iOS bridge automatically when an iOS target builds). See `publish_pub.sh` for that path.
+The bindings' podspecs are **not** pushed to Trunk. `media-cache-react-native.podspec` and `MediaCacheCapacitor.podspec` ship inside their npm packages, where React Native autolinking and `npx cap sync` find them; `media_cache.podspec` ships inside the Dart package on pub.dev, where the Flutter plugin embedding finds it. All three depend on `MediaCacheKit` from Trunk.
 
 **`publish_maven.sh` (Maven Central via Sonatype Central Portal)** - single-artifact publish:
 

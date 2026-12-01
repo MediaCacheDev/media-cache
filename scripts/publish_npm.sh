@@ -44,11 +44,11 @@
 #
 # Usage
 # ─────
-#    scripts/publish_npm.sh 1.0.0
-#    scripts/publish_npm.sh 1.0.0 --dry-run         # `npm publish --dry-run` only
-#    scripts/publish_npm.sh 1.0.0 --skip <pkg>      # e.g. --skip media-cache-capacitor
-#    scripts/publish_npm.sh 1.0.0 --tag next        # publish under `next` dist-tag (default: latest)
-#    scripts/publish_npm.sh 1.0.0 --provenance      # add --provenance flag (only valid in GitHub Actions)
+#    scripts/publish_npm.sh
+#    scripts/publish_npm.sh --dry-run         # `npm publish --dry-run` only
+#    scripts/publish_npm.sh --skip <pkg>      # e.g. --skip media-cache-capacitor
+#    scripts/publish_npm.sh --tag next        # publish under `next` dist-tag (default: latest)
+#    scripts/publish_npm.sh --provenance      # add --provenance flag (only valid in GitHub Actions)
 #
 # Environment variables
 # ─────────────────────
