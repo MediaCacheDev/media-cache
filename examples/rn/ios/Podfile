@@ -29,11 +29,11 @@ prepare_react_native_project!
 # xcframework zips in dist/). media-cache-react-native.podspec
 # declares `s.dependency 'MediaCacheKit'` and CocoaPods resolves
 # it transitively through this repo - exactly mirroring what a
-# downstream user sees once the SDK is published to trunk.
+# downstream user does with the public spec repo (MediaCacheDev/Specs).
 #
-# Trunk is declared second for everything else (React, Expo,
-# Flutter etc.). Once any explicit `source` is present the
-# implicit trunk default is removed, so we have to list it here.
+# The CDN is declared too for everything else (React, Expo etc.).
+# Once any explicit `source` is present the implicit CDN default
+# is removed, so we have to list it here.
 source 'https://cdn.cocoapods.org/'
 source File.expand_path(ENV['COCOAPODS_LOCAL_REPO'] || '~/.cocoapods/repos/media-cache-local')
 

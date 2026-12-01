@@ -6,7 +6,6 @@
   <a href="https://www.npmjs.com/package/media-cache"><img src="https://img.shields.io/npm/v/media-cache?label=npm" alt="npm" /></a>
   <a href="https://pub.dev/packages/media_cache"><img src="https://img.shields.io/pub/v/media_cache?label=pub.dev" alt="pub.dev" /></a>
   <a href="https://central.sonatype.com/artifact/dev.mediacache/media-cache"><img src="https://img.shields.io/maven-central/v/dev.mediacache/media-cache?label=Maven%20Central" alt="Maven Central" /></a>
-  <a href="https://cocoapods.org/pods/MediaCacheKit"><img src="https://img.shields.io/cocoapods/v/MediaCacheKit?label=CocoaPods" alt="CocoaPods" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
 </p>
 <!-- docs:/skip -->
@@ -1360,9 +1359,37 @@ npm install media-cache-react-native
 npm install media-cache
 ```
 
-The C++ core arrives as a native dependency, so iOS needs a pod install after
-it (Android's Gradle sync pulls `media-cache-android` on the next build). The
-JS-core line needs neither:
+The C++ core arrives as a native dependency (Android's Gradle sync pulls
+`media-cache-android` on the next build). On iOS it comes from our own
+CocoaPods spec repo, `MediaCacheDev/Specs`, rather than CocoaPods Trunk, so the
+Podfile needs that repo's `source` line. With Expo, add the config plugin and
+every `expo prebuild` writes it:
+
+```json
+{
+  "expo": {
+    "plugins": ["media-cache-react-native"]
+  }
+}
+```
+
+Without Expo, or with an `ios/` folder you commit, run the setup command once.
+It adds the lines below to `ios/Podfile` and does nothing if they're already
+there:
+
+```bash
+npx media-cache-react-native setup-ios
+```
+
+```ruby
+source 'https://cdn.cocoapods.org/'
+source 'https://github.com/MediaCacheDev/Specs.git'
+```
+
+The CDN line keeps every other pod resolving: a Podfile with any `source` line
+no longer uses CocoaPods' default. If your Podfile already lists sources, the
+command keeps them and adds only ours. Then install the pods (the JS-core line
+needs none of this):
 
 ```bash
 cd ios && pod install && cd ..
@@ -1619,6 +1646,16 @@ package, and `path_provider` is what resolves the directory to cache into:
 flutter pub add media_cache media_cache_video_player path_provider
 ```
 
+On iOS, the native SDK comes from our own CocoaPods spec repo rather than
+CocoaPods Trunk. Add its `source` line, with the CDN's, at the top of
+`ios/Podfile` (a Podfile with any `source` line no longer uses CocoaPods'
+default):
+
+```ruby
+source 'https://cdn.cocoapods.org/'
+source 'https://github.com/MediaCacheDev/Specs.git'
+```
+
 ```dart
 import 'package:media_cache/media_cache.dart';
 import 'package:media_cache_video_player/media_cache_video_player.dart';
@@ -1748,7 +1785,12 @@ final cache = await MediaCache.create(CacheConfig(
 npm install media-cache media-cache-capacitor
 ```
 
+On iOS, the native SDK comes from our own CocoaPods spec repo rather than
+CocoaPods Trunk. Run the setup command once to add its `source` line to
+`ios/App/Podfile` (it does nothing if the line is already there), then sync:
+
 ```bash
+npx media-cache-capacitor setup-ios
 npx cap sync
 ```
 
@@ -1839,10 +1881,14 @@ The Capacitor deep dives live in their own chapters:
 
 Install `MediaCacheKit` via **Swift Package Manager** - Xcode → File → Add
 Package Dependencies → `https://github.com/MediaCacheDev/media-cache` (or the
-equivalent `.package(url:…)` entry in `Package.swift`) - or via **CocoaPods**:
+equivalent `.package(url:…)` entry in `Package.swift`) - or via **CocoaPods**,
+from our own spec repo:
 
 ```ruby
 # Podfile
+source 'https://cdn.cocoapods.org/'
+source 'https://github.com/MediaCacheDev/Specs.git'
+
 pod 'MediaCacheKit', '~> 1.0'   # CMediaCache is pulled in transitively
 ```
 
@@ -15190,12 +15236,12 @@ At ship time, the same artifacts are pushed to public registries:
 | SDK | Public registry | Consumer-facing install |
 |-----|-----------------|-------------------------|
 | `media-cache` (JS core) | npm | `npm install media-cache` |
-| `media-cache-react-native` | npm (the iOS podspec ships in the package and depends on `MediaCacheKit` from CocoaPods Trunk) + Maven Central (transitive `media-cache-android`) | `npm install media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively. Add `media-cache` only for the JS engine (React Native Web, or a web target alongside native) |
-| `media-cache-capacitor` | npm (the iOS podspec ships in the package and depends on `MediaCacheKit` from CocoaPods Trunk) + Maven Central (transitive) | `npm install media-cache media-cache-capacitor && npx cap sync` |
+| `media-cache-react-native` | npm (the iOS podspec ships in the package and depends on `MediaCacheKit` from our spec repo) + Maven Central (transitive `media-cache-android`) | `npm install media-cache-react-native`, then the Expo config plugin or `npx media-cache-react-native setup-ios` → `pod install` + Gradle sync pull native SDKs transitively. Add `media-cache` only for the JS engine (React Native Web, or a web target alongside native) |
+| `media-cache-capacitor` | npm (the iOS podspec ships in the package and depends on `MediaCacheKit` from our spec repo) + Maven Central (transitive) | `npm install media-cache media-cache-capacitor && npx media-cache-capacitor setup-ios && npx cap sync` |
 | `media_cache` | pub.dev (metadata + iOS podspec embedded) + Maven Central (transitive) | `flutter pub add media_cache` |
 | `media_cache_video_player` (federated) | pub.dev - app-facing API + 2 implementation packages (`_android` + `_avfoundation`) | `flutter pub add media_cache_video_player` (impls pulled in transitively) |
 | `media-cache-android` | Maven Central (`dev.mediacache:media-cache`) | `implementation 'dev.mediacache:media-cache:<v>'` |
-| `CMediaCache` / `MediaCacheKit` | CocoaPods Trunk + SwiftPM (binaryTarget to GitHub Release zip) | `pod 'MediaCacheKit'` / SPM URL |
+| `CMediaCache` / `MediaCacheKit` | Our CocoaPods spec repo (`MediaCacheDev/Specs`) + SwiftPM (binaryTarget to GitHub Release zip) | `pod 'MediaCacheKit'` with the spec repo's `source` line / SPM URL |
 
 **The npm package never bundles the native SDKs.** The iOS / Android SDKs are resolved by CocoaPods / Gradle from their respective registries at install time. This keeps the JS package small, honours Apple / Google's guidance against redistributing prebuilt third-party binaries inside app bundles, and makes version upgrades work like every other hybrid framework the community is used to.
 
@@ -15226,10 +15272,13 @@ For in-repo development (and the `examples/ios` tester) the source-form manifest
 
 ### CocoaPods consumer install
 
-Public CocoaPods consumers add the pod the standard way - no `:path =>` or `:podspec =>` overrides, no extra source line. Trunk's central index resolves the spec on `pod install`:
+CocoaPods Trunk stopped accepting new pods on 2 December 2026, so `CMediaCache` and `MediaCacheKit` are published to our own spec repo, `MediaCacheDev/Specs`. Consumers add its `source` line, plus the CDN's, because a Podfile with any `source` line no longer uses CocoaPods' default:
 
 ```ruby
 # Podfile
+source 'https://cdn.cocoapods.org/'
+source 'https://github.com/MediaCacheDev/Specs.git'
+
 platform :ios, '15.0'
 target 'YourApp' do
   use_frameworks!
@@ -15248,7 +15297,7 @@ pod install
 open YourApp.xcworkspace
 ```
 
-Both `CMediaCache.podspec` and `MediaCacheKit.podspec` are pushed to CocoaPods Trunk by `make publish-pods` on every release. The trunk-shape podspecs (in `dist/podspecs/`) carry `s.vendored_frameworks` + `s.source = { :http => '…/v<X>/<artifact>.xcframework.zip', :sha256 => '…' }` - so consumers download the pre-built xcframework directly from the matching GitHub Release, identical artefact to what SwiftPM consumers receive. No source compilation, no Xcode workspace surgery.
+`make publish-pods` pushes `CMediaCache.podspec` and `MediaCacheKit.podspec` to the spec repo on every release. They carry `s.vendored_frameworks` + `s.source = { :http => '…/v<X>/<artifact>.xcframework.zip', :sha256 => '…' }`, so consumers download the pre-built xcframework directly from the matching GitHub Release, the same artefact SwiftPM consumers receive. No source compilation, no Xcode workspace surgery.
 
 ### SwiftPM vs CocoaPods: which should I use?
 
@@ -15258,18 +15307,18 @@ Both install paths resolve to the **same xcframework binaries** hosted on GitHub
 |---|---|---|
 | **Tooling** | Built into Xcode 11+ - no extra install | `gem install cocoapods` (Ruby) |
 | **Manifest** | `Package.swift` (Swift code) | `Podfile` + `*.podspec` (Ruby DSL) |
-| **Discovery** | Git URL (`https://github.com/MediaCacheDev/media-cache`) | Trunk index (`pod 'MediaCacheKit'`) |
+| **Discovery** | Git URL (`https://github.com/MediaCacheDev/media-cache`) | Our spec repo (`source 'https://github.com/MediaCacheDev/Specs.git'`) |
 | **Workspace** | None - adds to your `.xcodeproj` directly | Generates `*.xcworkspace` (you open this, not the `.xcodeproj`) |
 | **Hooks / install scripts** | Not supported | `prepare_command`, `script_phases` |
 | **Best fit** | New apps, all-Swift codebases, Xcode-first workflows | Legacy/mixed apps already using Pods, RN/Flutter/Capacitor wrappers |
 
 Modern greenfield projects tend to prefer SwiftPM (no extra tool, native Xcode integration). Existing apps with a Podfile usually stay on CocoaPods to keep one tool. We publish to **both** every release so neither half of the ecosystem is locked out - there's no preferred channel from media-cache's side.
 
-Cross-platform consumers don't see this choice: React Native, Capacitor, and Flutter all route their iOS dependency layer through CocoaPods (it integrates better with their generated Xcode projects), so installing `media-cache-react-native` / `media-cache-capacitor` / `media_cache` automatically pulls in the CocoaPods variant of `MediaCacheKit` + `CMediaCache`. Consumers writing pure-Swift iOS apps pick whichever channel they prefer.
+Cross-platform consumers don't see this choice: React Native, Capacitor, and Flutter all route their iOS dependency layer through CocoaPods (it integrates better with their generated Xcode projects), so installing `media-cache-react-native` / `media-cache-capacitor` / `media_cache` pulls in the CocoaPods variant of `MediaCacheKit` + `CMediaCache`, once the app's Podfile has the spec repo's `source` line. Consumers writing pure-Swift iOS apps pick whichever channel they prefer.
 
 ### Versioning model: `versions.env`
 
-A media-cache release pushes to **five public registries** (SwiftPM, CocoaPods Trunk, Maven Central, npm, pub.dev). Each registry reads its version from a different file (`Package.swift`, `*.podspec`, `build.gradle`, `package.json`, `pubspec.yaml`). To make per-package version control sane, the repo has **one source-of-truth file** at `/versions.env`:
+A media-cache release pushes to **five public registries** (SwiftPM, our CocoaPods spec repo, Maven Central, npm, pub.dev). Each registry reads its version from a different file (`Package.swift`, `*.podspec`, `build.gradle`, `package.json`, `pubspec.yaml`). To make per-package version control sane, the repo has **one source-of-truth file** at `/versions.env`:
 
 ```bash
 # versions.env
@@ -15300,8 +15349,8 @@ Three setup-once concerns govern who can publish:
 | Registry | One-time setup | Per-release auth |
 |----------|----------------|------------------|
 | **SwiftPM** | `gh auth login` (the GitHub CLI authenticates against your account; the SDK ships as a binary `.zip` attached to a tagged GitHub Release). | None - the `gh` session token covers the lifetime of the publish. |
-| **CocoaPods Trunk** | `pod trunk register your-email@example.com 'Your Name' --description=laptop` once; click the email confirmation link. Writes a session token to `~/.netrc`. | None - Trunk session is long-lived. Verify with `pod trunk me`. |
-| **Maven Central** | (1) Create a Sonatype Central Portal account at [central.sonatype.com](https://central.sonatype.com); (2) verify the `dev.mediacache` namespace via DNS TXT record on `mediacache.com`; (3) generate a User Token (publisher username/password); (4) generate a GPG key, upload to `keys.openpgp.org`, set `ORG_GRADLE_PROJECT_signingInMemoryKey` + …`Password`. Full walkthrough at the top of `scripts/publish_maven.sh`. | Env vars `ORG_GRADLE_PROJECT_mavenCentralUsername` + `…Password` + signing key in scope. |
+| **CocoaPods spec repo** | Push access to `MediaCacheDev/Specs` (public, with at least one commit). `publish_pods.sh` runs `pod repo add` the first time. | None - pushes use your git credentials. |
+| **Maven Central** | (1) Create a Sonatype Central Portal account at [central.sonatype.com](https://central.sonatype.com); (2) check the `dev.mediacache` namespace (already verified) is listed under Account → Namespaces; (3) generate a User Token (publisher username/password); (4) generate a GPG key, upload to `keys.openpgp.org`, set `ORG_GRADLE_PROJECT_signingInMemoryKey` + …`Password`. Full walkthrough at the top of `scripts/publish_maven.sh`. | Env vars `ORG_GRADLE_PROJECT_mavenCentralUsername` + `…Password` + signing key in scope. |
 | **npm** | `npm login` once on this machine (or set `NPM_TOKEN` env var with a granular automation token). Recommend enabling 2FA in `auth-only` mode so automation tokens skip OTP prompts. | None for `npm login`; for token, env var visible to the shell. |
 | **pub.dev** | `dart pub login` once - opens a browser, signs in via Google OAuth, writes a refresh token to `~/Library/Application Support/dart/pub-credentials.json`. The first publisher of a brand-new package becomes its owner. | None - refresh token is persistent. |
 
@@ -15322,7 +15371,7 @@ For partial republishes (a single registry failed, or you want to ship a JS-only
 
 ```bash
 make publish-spm     # SwiftPM only - bumps + tags + GH Release
-make publish-pods    # CocoaPods Trunk - 4 podspecs in dep order
+make publish-pods    # our CocoaPods spec repo - CMediaCache, then MediaCacheKit
 make publish-maven   # Maven Central - Vanniktech plugin
 make publish-npm     # npm - 3 packages in dep order
 make publish-pub     # pub.dev - 4 Flutter packages in dep order
@@ -15354,14 +15403,14 @@ make publish-pub   ARGS=--dry-run    # validate every pubspec without uploading
 8. **Push + Release** - `git push origin <branch>` + `git push origin v<X>`, then `gh release create v<X> dist/CMediaCache.xcframework.zip dist/MediaCacheKit.xcframework.zip`. Release notes are assembled from each package's `CHANGELOG.md`, taking the section for the version `versions.env` gives that package, else a one-line placeholder; `GH_RELEASE_NOTES=path/to/notes.md` overrides.
 9. **Smoke test** - generate a throw-away SwiftPM consumer in `/tmp`, depend on `exact: "<X>"`, and run `swift package resolve`. Catches checksum drift between the in-tree checksum and the uploaded zip immediately.
 
-**`publish_pods.sh` (CocoaPods Trunk)** - pushes 4 podspecs:
+**`publish_pods.sh` (our CocoaPods spec repo)** - pushes 2 podspecs:
 
-1. Verifies `pod trunk me` succeeds (one-time `pod trunk register` setup).
-2. Generates `dist/podspecs/{CMediaCache,MediaCacheKit}.podspec` from a template - these are the *trunk-shape* binary podspecs (`s.vendored_frameworks` + `s.source = { :http => 'https://github.com/.../v<X>/<artifact>.xcframework.zip', :sha256 => … }`). The source-form `MediaCacheKit/MediaCacheKit.podspec` is left untouched (still used by in-repo dev).
-3. `pod spec lint` against each podspec locally (best-effort; the push validates against the live release).
-4. Pushes to Trunk with retry/backoff: `CMediaCache`, then `MediaCacheKit`. Trunk's CDN takes 30–120 s to propagate; the script polls for the "Unable to find a specification for `<dep>`" error and retries.
+1. Adds the spec repo locally on first run (`pod repo add mediacache https://github.com/MediaCacheDev/Specs.git`).
+2. Generates `dist/podspecs/{CMediaCache,MediaCacheKit}.podspec` from a template - the binary podspecs (`s.vendored_frameworks` + `s.source = { :http => 'https://github.com/.../v<X>/<artifact>.xcframework.zip', :sha256 => … }`). The source-form `MediaCacheKit/MediaCacheKit.podspec` is left untouched (still used by in-repo dev).
+3. `pod spec lint --quick` against each podspec locally.
+4. `pod repo push`es `CMediaCache`, then `MediaCacheKit`. Each push validates the spec (downloading the zip from the release) and pushes a commit to the spec repo. A version already in the repo is skipped.
 
-The bindings' podspecs are **not** pushed to Trunk. `media-cache-react-native.podspec` and `MediaCacheCapacitor.podspec` ship inside their npm packages, where React Native autolinking and `npx cap sync` find them; `media_cache.podspec` ships inside the Dart package on pub.dev, where the Flutter plugin embedding finds it. All three depend on `MediaCacheKit` from Trunk.
+The bindings' podspecs are **not** pushed. `media-cache-react-native.podspec` and `MediaCacheCapacitor.podspec` ship inside their npm packages, where React Native autolinking and `npx cap sync` find them; `media_cache.podspec` ships inside the Dart package on pub.dev, where the Flutter plugin embedding finds it. All three depend on `MediaCacheKit` from the spec repo.
 
 **`publish_maven.sh` (Maven Central via Sonatype Central Portal)** - single-artifact publish:
 
@@ -15394,7 +15443,7 @@ Every public registry has a local-mirror counterpart so the dev loop can install
 | Public registry | Local mirror | Backing storage | Daemon |
 |-----------------|--------------|-----------------|--------|
 | **SwiftPM** | path-based `.binaryTarget` in `MediaCacheKit/Package.swift` | `dist/{CMediaCache,MediaCacheKit}.xcframework` | none (file-system) |
-| **CocoaPods Trunk** | local CocoaPods spec repo | `~/.cocoapods/repos/media-cache-local/` | none (file-system) |
+| **CocoaPods spec repo** | local CocoaPods spec repo | `~/.cocoapods/repos/media-cache-local/` | none (file-system) |
 | **Maven Central** | `mavenLocal()` | `~/.m2/repository/` | none (file-system) |
 | **npm** | **Verdaccio** (local npm registry) | `.local-registries/verdaccio/storage/` | `make verdaccio-{start,stop,status,restart,logs}` |
 | **pub.dev** | **unpub** (local pub registry) | `.local-registries/unpub/` (tarballs) + MongoDB `dart_pub.packages` (metadata) | `make unpub-{start,stop,status,restart,logs}` + `make mongo-status` |

@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Capacitor plugin for MediaCache - cross-platform streaming media cache powered by libmediacache C++ core",
   "main": "dist/plugin.cjs.js",
+  "bin": {
+    "media-cache-capacitor": "bin/cli.js"
+  },
   "module": "dist/esm/index.js",
   "types": "dist/esm/index.d.ts",
   "files": [
@@ -11,6 +14,7 @@
     "dist/",
     "ios/Plugin/",
     "MediaCacheCapacitor.podspec",
+    "bin/",
     "CHANGELOG.md"
   ],
   "author": {

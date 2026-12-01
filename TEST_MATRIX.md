@@ -1100,6 +1100,17 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | Flutter APK | `make build-test-app-flutter-android` | ours, `libtester_plugins.so`, Flutter engine, `libdartjni.so` |
 | React Native APK | `make build-test-app-rn-android` (`RN_ARCH`, `RN_JS_ENGINE`) | ours incl. the JSI library, `libtester_plugins.so`, React Native, Expo, alpha-video |
 
+### iOS CocoaPods setup (spec repo `source` line)
+
+The React Native and Capacitor packages add the spec repo to an app's Podfile through `bin/podfile-sources.js`, used by the `setup-ios` command and the RN package's Expo config plugin. Capacitor's copy is generated (`make check-ios-setup`).
+
+| Layer | Covered by | Gap |
+| --- | --- | --- |
+| Podfile transform | ✅ RN `podfile-sources.test.ts` (5: no sources, existing sources, idempotent, quoting variants, commented lines) | |
+| `setup-ios` command | Manual run against the RN, Ionic and a fresh Podfile (1 Dec 2026) | No automated test |
+| Expo config plugin | Manual run through `withPodfile` with the next mod stubbed | No `expo prebuild` run in a tester app |
+| Tester apps | Their Podfiles list the local spec repo by hand | They don't go through `setup-ios` or the plugin |
+
 ---
 
 ## 20. Server Simulator (test infra)

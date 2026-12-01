@@ -70,6 +70,8 @@ jobs:
         run: make check-api
       - name: React Native shared sources
         run: make check-rn-shared
+      - name: iOS setup command copy
+        run: make check-ios-setup
       - name: Entry field parity across the facades
         run: make check-entry-parity
       - name: React Native old-arch spec

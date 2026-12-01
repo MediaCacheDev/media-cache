@@ -1,63 +1,63 @@
 #!/usr/bin/env bash
 #
-# Push the two binary podspecs, CMediaCache and MediaCacheKit, to CocoaPods
-# Trunk in dependency order.
-# This is the analogue of `swift package resolve`-via-binaryTarget for
-# the CocoaPods consumer surface - and the *primary* iOS install path
-# for React Native, Flutter, and Capacitor consumers (SwiftPM users
-# can resolve via the root /Package.swift instead).
+# Push the two binary podspecs, CMediaCache and MediaCacheKit, to our own
+# CocoaPods spec repo (MediaCacheDev/Specs) in dependency order. CocoaPods
+# Trunk stopped accepting new pods on 2 December 2026, so this repo is
+# where CocoaPods users get them:
+#
+#   source 'https://cdn.cocoapods.org/'
+#   source 'https://github.com/MediaCacheDev/Specs.git'
+#   pod 'MediaCacheKit', '~> 1.0'
+#
+# SwiftPM users resolve the root /Package.swift instead.
 #
 # What this script does
 # ─────────────────────
 #  1. Verifies dist/{CMediaCache,MediaCacheKit}.xcframework.zip exist
-#     (these will be the GitHub Release assets that the trunk-shape
-#     CMediaCache + MediaCacheKit podspecs `:http`-source from).
-#  2. Generates dist/podspecs/{CMediaCache,MediaCacheKit}.podspec -
-#     the trunk-shape variants. They differ from the source-form
-#     `apple/MediaCacheKit/MediaCacheKit.podspec` (which compiles .cpp/.swift
-#     in-tree for dev) in that they:
+#     (the GitHub Release assets the podspecs download).
+#  2. Generates dist/podspecs/{CMediaCache,MediaCacheKit}.podspec. They differ
+#     from the source-form `apple/MediaCacheKit/MediaCacheKit.podspec` (which
+#     compiles .cpp/.swift in-tree for dev) in that they:
 #       • set `s.source = { :http => 'https://github.com/.../v<X>/<artifact>.xcframework.zip', :sha256 => '<hash>' }`
 #       • set `s.vendored_frameworks = '<artifact>.xcframework'`
 #       • have NO `s.source_files` (binary distribution, no compile)
 #     Same template the local-mirror writer in `build_xcframework.sh`
-#     already uses, but `:http` URL points at the public GitHub Release
+#     uses, but the `:http` URL points at the public GitHub Release
 #     instead of `file://`.
-#  3. Pushes CMediaCache, then MediaCacheKit (which depends on it), with
-#     retry/backoff between them: Trunk's CDN takes 30–120 s to propagate
-#     index entries, so the second push can fail with "Unable to find a
-#     specification for `CMediaCache`".
+#  3. `pod repo push`es CMediaCache, then MediaCacheKit (which depends on
+#     it). Each push validates the spec, downloading the zip, then commits
+#     and pushes to the spec repo.
 #
 # The bindings' podspecs are not pushed. They ship inside their own packages
-# and depend on MediaCacheKit from Trunk: React Native autolinking and
+# and depend on MediaCacheKit from the spec repo: React Native autolinking and
 # Capacitor read `media-cache-react-native.podspec` and
 # `MediaCacheCapacitor.podspec` from node_modules, and Flutter reads
-# `media_cache.podspec` from the pub package.
+# `media_cache.podspec` from the pub package. Apps add the two `source`
+# lines above (the React Native package's Expo config plugin and its
+# `setup-ios` command write them).
 #
 # Pre-requisites
 # ──────────────
-#   • The v<VERSION> GitHub Release exists: the binary podspecs download
-#     their zips from it. The umbrella `make publish` target runs
+#   • The v<VERSION> GitHub Release exists and is public: the podspecs
+#     download their zips from it. The umbrella `make publish` target runs
 #     publish_release.sh (which tags, pushes and creates the release)
 #     before publish_pods.sh.
-#   • dist/{CMediaCache,MediaCacheKit}.xcframework.zip exist and have
-#     been uploaded as assets on the v<VERSION> GitHub Release.
-#   • `pod trunk register <email> 'Your Name'` has been run on this
-#     machine at least once (creates `~/.netrc` session token). This
-#     is interactive (Trunk emails a confirmation link) and a one-time
-#     setup - not automatable. Verify with `pod trunk me`.
+#   • The spec repo exists on GitHub, is public, and has at least one
+#     commit (CocoaPods can't add an empty repo). You can push to it.
+#     The script runs `pod repo add` the first time.
 #
 # Usage
 # ─────
 #    scripts/publish_pods.sh
 #    scripts/publish_pods.sh --dry-run        # generate podspecs + lint, no push
 #    scripts/publish_pods.sh --skip <pod>     # skip e.g. --skip CMediaCache
-#    scripts/publish_pods.sh --only <pod>     # push only the named pod (still validates deps are live)
+#    scripts/publish_pods.sh --only <pod>     # push only the named pod
 #
 # Environment variables
 # ─────────────────────
 #    GITHUB_REPO_URL    https://github.com/MediaCacheDev/media-cache (default)
-#    POD_TRUNK_RETRIES  Times to retry "Unable to find a specification" errors (default: 8)
-#    POD_TRUNK_DELAY_S  Seconds between retries (default: 30)
+#    SPECS_REPO_URL     https://github.com/MediaCacheDev/Specs.git (default)
+#    SPECS_REPO_NAME    Local name for the spec repo (default: mediacache)
 
 set -euo pipefail
 
@@ -65,8 +65,9 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$REPO_ROOT/dist"
 PODSPECS_DIR="$DIST_DIR/podspecs"
 GITHUB_REPO_URL="${GITHUB_REPO_URL:-https://github.com/MediaCacheDev/media-cache}"
-POD_TRUNK_RETRIES="${POD_TRUNK_RETRIES:-8}"
-POD_TRUNK_DELAY_S="${POD_TRUNK_DELAY_S:-30}"
+SPECS_REPO_URL="${SPECS_REPO_URL:-https://github.com/MediaCacheDev/Specs.git}"
+SPECS_REPO_NAME="${SPECS_REPO_NAME:-mediacache}"
+CP_REPOS_DIR="${CP_REPOS_DIR:-$HOME/.cocoapods/repos}"
 
 # ── Args ──────────────────────────────────────────────────────────────
 
@@ -105,12 +106,14 @@ command -v pod >/dev/null 2>&1 || {
 }
 
 if [ "$DRY_RUN" -eq 0 ]; then
-  if ! pod trunk me >/dev/null 2>&1; then
-    echo "❌  Not authenticated with CocoaPods Trunk." >&2
-    echo "    Run once:  pod trunk register your-email@example.com 'Your Name' --description='laptop'" >&2
-    echo "    Trunk will email you a confirmation link; click it, then re-run this script." >&2
-    exit 1
+  if [ ! -d "$CP_REPOS_DIR/$SPECS_REPO_NAME" ]; then
+    echo "➕  Adding spec repo $SPECS_REPO_NAME → $SPECS_REPO_URL"
+    pod repo add "$SPECS_REPO_NAME" "$SPECS_REPO_URL" || {
+      echo "❌  pod repo add failed. Does $SPECS_REPO_URL exist, with at least one commit?" >&2
+      exit 1
+    }
   fi
+  pod repo update "$SPECS_REPO_NAME" >/dev/null
 fi
 
 CMC_ZIP="$DIST_DIR/CMediaCache.xcframework.zip"
@@ -138,7 +141,7 @@ MCK_SHA="$(shasum -a 256 "$MCK_ZIP" | awk '{print $1}')"
 echo "    CMediaCache.xcframework.zip   sha256: ${CMC_SHA:0:12}…"
 echo "    MediaCacheKit.xcframework.zip sha256: ${MCK_SHA:0:12}…"
 
-# ── Generate trunk-shape podspecs ───────────────────────────────────
+# ── Generate the binary podspecs ────────────────────────────────────
 
 mkdir -p "$PODSPECS_DIR"
 
@@ -151,7 +154,7 @@ cat > "$PODSPECS_DIR/CMediaCache.podspec" <<EOF
 # Source of truth for s.source URL + sha256: scripts/publish_pods.sh.
 # Hand-edit instead: apple/MediaCacheKit/MediaCacheKit.podspec (source-form,
 # used by in-repo dev) or scripts/build_xcframework.sh (local-mirror
-# variant). The *trunk*-shape spec lives only here.
+# variant). The published binary spec lives only here.
 
 Pod::Spec.new do |s|
   s.name             = 'CMediaCache'
@@ -218,35 +221,22 @@ EOF
 
 echo "📝  Wrote $PODSPECS_DIR/{CMediaCache,MediaCacheKit}.podspec"
 
-# ── Lint everything before pushing ───────────────────────────────────
+# ── Lint before pushing ──────────────────────────────────────────────
 #
-# `pod spec lint` against the LOCAL files validates structure, but
-# crucially does NOT verify the `:http` URL resolves - that has to wait
-# for the remote check at push time. We run lint with --skip-tests
-# --allow-warnings (the binary specs always warn about
-# "Vendored framework with no source files of its own", which is the
-# correct shape for a pre-built distribution).
-#
-LINT_SPECS=(
-  "$PODSPECS_DIR/CMediaCache.podspec"
-  "$PODSPECS_DIR/MediaCacheKit.podspec"
-)
+# `pod spec lint --quick` checks structure only; it doesn't download the
+# `:http` zip. `pod repo push` does the full validation below. The binary
+# specs always warn about a vendored framework with no source files of its
+# own, which is the right shape for a prebuilt distribution.
 
 echo ""
-echo "🔍  Linting podspecs locally (pod spec lint)..."
-for spec in "${LINT_SPECS[@]}"; do
+echo "🔍  Linting podspecs locally (pod spec lint --quick)..."
+for spec in "$PODSPECS_DIR/CMediaCache.podspec" "$PODSPECS_DIR/MediaCacheKit.podspec"; do
   echo "    • $(basename "$spec")"
-  # Note: lint is best-effort - for the source-form specs that depend
-  # on `MediaCacheKit`, lint *will* fail at this stage because trunk
-  # doesn't have v$VERSION published yet. We suppress that specific
-  # failure and rely on `pod trunk push` to do the canonical
-  # validation against the live repo.
-  pod spec lint "$spec" \
-    --skip-tests \
-    --allow-warnings \
-    --quick \
-    >/tmp/pod-lint-"$(basename "$spec")".log 2>&1 || \
-    echo "      (lint warnings/errors logged → /tmp/pod-lint-$(basename "$spec").log; will validate at push time)"
+  pod spec lint "$spec" --quick --allow-warnings \
+    >/tmp/pod-lint-"$(basename "$spec")".log 2>&1 || {
+    echo "❌  Lint failed - see /tmp/pod-lint-$(basename "$spec").log" >&2
+    exit 1
+  }
 done
 
 # ── Dry-run exit ─────────────────────────────────────────────────────
@@ -255,53 +245,26 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo ""
   echo "🟡  --dry-run: stopping after lint. Generated podspecs:"
   ls -la "$PODSPECS_DIR/"*.podspec
-  echo ""
-  echo "  Manually push when ready:"
-  echo "    pod trunk push $PODSPECS_DIR/CMediaCache.podspec --allow-warnings --synchronous"
-  echo "    pod trunk push $PODSPECS_DIR/MediaCacheKit.podspec --allow-warnings --synchronous"
   exit 0
 fi
 
-# ── Push helper with retry ──────────────────────────────────────────
+# ── Push ─────────────────────────────────────────────────────────────
 #
-# Trunk push is eventually-consistent: the response "Successfully
-# published <pod>" means trunk *accepted* the push, but the spec mirror
-# CocoaPods consumers actually resolve from is updated 30–120 s later.
-# A `pod trunk push <dependent>` issued immediately afterwards can fail
-# with `Unable to find a specification for `<dependency> (= <version>)`.
-# We poll-and-retry around that one specific failure mode; everything
-# else (validation errors, network failures, auth rejections) bails
-# immediately so a real bug doesn't get hidden.
+# Validation resolves MediaCacheKit's dependency on CMediaCache from the
+# spec repo itself, which already holds it after the first push.
 
-push_pod_retrying() {
+push_pod() {
   local spec="$1"
-  shift
   local pod_name; pod_name="$(basename "$spec" .podspec)"
-  local attempt=1
-  local out
-  while [ "$attempt" -le "$POD_TRUNK_RETRIES" ]; do
-    echo "🚀  pod trunk push $pod_name (attempt $attempt/$POD_TRUNK_RETRIES)..."
-    if out="$(pod trunk push "$spec" --allow-warnings --synchronous "$@" 2>&1)"; then
-      echo "$out" | tail -3
-      echo "    ✅ Trunk accepted $pod_name@$VERSION"
-      return 0
-    fi
-    if echo "$out" | grep -q "Unable to find a specification for"; then
-      echo "    ⏳ Trunk hasn't propagated a dependency yet, sleeping ${POD_TRUNK_DELAY_S}s and retrying..."
-      sleep "$POD_TRUNK_DELAY_S"
-      attempt=$((attempt + 1))
-      continue
-    fi
-    if echo "$out" | grep -q "is already up-to-date\|already exists\|version already exists"; then
-      echo "    ↪️  $pod_name@$VERSION is already on Trunk - skipping (idempotent)."
-      return 0
-    fi
-    echo "❌  pod trunk push $pod_name failed:" >&2
-    echo "$out" >&2
-    return 1
-  done
-  echo "❌  Gave up after $POD_TRUNK_RETRIES attempts - trunk never saw the dependency for $pod_name@$VERSION." >&2
-  return 1
+  if [ -d "$CP_REPOS_DIR/$SPECS_REPO_NAME/$pod_name/$VERSION" ]; then
+    echo "↪️  $pod_name@$VERSION is already in $SPECS_REPO_NAME - skipping."
+    return 0
+  fi
+  echo "🚀  pod repo push $SPECS_REPO_NAME $pod_name@$VERSION..."
+  pod repo push "$SPECS_REPO_NAME" "$spec" \
+    --sources="$SPECS_REPO_NAME,https://cdn.cocoapods.org/" \
+    --allow-warnings --skip-tests
+  echo "    ✅ $pod_name@$VERSION pushed"
 }
 
 skip() {
@@ -313,32 +276,25 @@ skip() {
   return 1
 }
 
-# ── Push in dependency order ────────────────────────────────────────
-
 echo ""
-echo "🚀  Pushing to CocoaPods Trunk in dependency order..."
-echo ""
-
 if skip CMediaCache; then echo "↪️  skip CMediaCache"
-else push_pod_retrying "$PODSPECS_DIR/CMediaCache.podspec"
+else push_pod "$PODSPECS_DIR/CMediaCache.podspec"
 fi
 
 if skip MediaCacheKit; then echo "↪️  skip MediaCacheKit"
-else push_pod_retrying "$PODSPECS_DIR/MediaCacheKit.podspec"
+else push_pod "$PODSPECS_DIR/MediaCacheKit.podspec"
 fi
 
 # ── Summary ─────────────────────────────────────────────────────────
 
 echo ""
 echo "══════════════════════════════════════════════════════════════"
-echo "  Trunk pushes complete (native xcframeworks v$VERSION)"
+echo "  Pods pushed to $SPECS_REPO_URL (native v$VERSION)"
 echo "──────────────────────────────────────────────────────────────"
-echo "  Verify with:"
-echo "    pod trunk info CMediaCache"
-echo "    pod trunk info MediaCacheKit"
-echo ""
-echo "  Consumer install (after trunk index propagates ~1–2 minutes):"
-echo "    pod 'MediaCacheKit', '$VERSION'   # pulls CMediaCache transitively"
+echo "  Consumer Podfile:"
+echo "    source 'https://cdn.cocoapods.org/'"
+echo "    source '$SPECS_REPO_URL'"
+echo "    pod 'MediaCacheKit', '~> $VERSION'   # pulls CMediaCache transitively"
 echo ""
 echo "  The React Native, Capacitor and Flutter podspecs ship inside their"
 echo "  npm and pub packages (make publish-npm, make publish-pub)."

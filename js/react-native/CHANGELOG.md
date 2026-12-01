@@ -11,6 +11,9 @@ Initial release: the C++ engine of [MediaCache](https://mediacache.dev) for Reac
 
 - Native caching on iOS and Android through the same SDKs as the standalone
   apps, on the New and Old Architectures, with Hermes or JavaScriptCore.
+- iOS setup for our CocoaPods spec repo: an Expo config plugin that writes its
+  `source` line on prebuild, and `npx media-cache-react-native setup-ios` for
+  apps without Expo.
 - `<StreamingVideo>` (stream-while-caching through AVPlayer / ExoPlayer) and
   `<CachedVideo>` (download-then-play). The reactive hooks (`useCachedMedia`
   and friends) come from `media-cache/react-native`.

@@ -28,6 +28,9 @@
     "images"
   ],
   "main": "src/index.ts",
+  "bin": {
+    "media-cache-react-native": "bin/cli.js"
+  },
   "types": "src/index.ts",
   "react-native": "src/index.ts",
   "browser": "src/index.web.ts",
@@ -40,6 +43,8 @@
     "ios/",
     "media-cache-react-native.podspec",
     "react-native.config.js",
+    "bin/",
+    "app.plugin.js",
     "CHANGELOG.md"
   ],
   "license": "MIT",
@@ -59,10 +64,14 @@
   "peerDependencies": {
     "media-cache": "^1.0.0",
     "react": ">=18.0.0",
-    "react-native": ">=0.71.0"
+    "react-native": ">=0.71.0",
+    "expo": ">=50.0.0"
   },
   "peerDependenciesMeta": {
     "media-cache": {
+      "optional": true
+    },
+    "expo": {
       "optional": true
     }
   },

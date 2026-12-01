@@ -58,7 +58,7 @@ Every public registry has a local-mirror counterpart so the dev loop can install
 | Public registry | Local mirror | Backing storage | Daemon |
 |-----------------|--------------|-----------------|--------|
 | **SwiftPM** | path-based `.binaryTarget` in `MediaCacheKit/Package.swift` | `dist/{CMediaCache,MediaCacheKit}.xcframework` | none (file-system) |
-| **CocoaPods Trunk** | local CocoaPods spec repo | `~/.cocoapods/repos/media-cache-local/` | none (file-system) |
+| **CocoaPods spec repo** | local CocoaPods spec repo | `~/.cocoapods/repos/media-cache-local/` | none (file-system) |
 | **Maven Central** | `mavenLocal()` | `~/.m2/repository/` | none (file-system) |
 | **npm** | **Verdaccio** (local npm registry) | `.local-registries/verdaccio/storage/` | `make verdaccio-{start,stop,status,restart,logs}` |
 | **pub.dev** | **unpub** (local pub registry) | `.local-registries/unpub/` (tarballs) + MongoDB `dart_pub.packages` (metadata) | `make unpub-{start,stop,status,restart,logs}` + `make mongo-status` |

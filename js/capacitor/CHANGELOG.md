@@ -17,5 +17,7 @@ Initial release: the Capacitor / Ionic plugin for [MediaCache](https://mediacach
   warming video without playing it.
 - The full cache on every platform: caching strategies, TTL, eviction,
   pinning, tag invalidation, negative caching, retry, events and metrics.
+- `npx media-cache-capacitor setup-ios` adds our CocoaPods spec repo to the
+  app's Podfile.
 
 [1.0.0]: https://github.com/MediaCacheDev/media-cache/releases/tag/v1.0.0

@@ -573,9 +573,37 @@ npm install media-cache-react-native
 npm install media-cache
 ```
 
-The C++ core arrives as a native dependency, so iOS needs a pod install after
-it (Android's Gradle sync pulls `media-cache-android` on the next build). The
-JS-core line needs neither:
+The C++ core arrives as a native dependency (Android's Gradle sync pulls
+`media-cache-android` on the next build). On iOS it comes from our own
+CocoaPods spec repo, `MediaCacheDev/Specs`, rather than CocoaPods Trunk, so the
+Podfile needs that repo's `source` line. With Expo, add the config plugin and
+every `expo prebuild` writes it:
+
+```json
+{
+  "expo": {
+    "plugins": ["media-cache-react-native"]
+  }
+}
+```
+
+Without Expo, or with an `ios/` folder you commit, run the setup command once.
+It adds the lines below to `ios/Podfile` and does nothing if they're already
+there:
+
+```bash
+npx media-cache-react-native setup-ios
+```
+
+```ruby
+source 'https://cdn.cocoapods.org/'
+source 'https://github.com/MediaCacheDev/Specs.git'
+```
+
+The CDN line keeps every other pod resolving: a Podfile with any `source` line
+no longer uses CocoaPods' default. If your Podfile already lists sources, the
+command keeps them and adds only ours. Then install the pods (the JS-core line
+needs none of this):
 
 ```bash
 cd ios && pod install && cd ..
@@ -833,6 +861,16 @@ package, and `path_provider` is what resolves the directory to cache into:
 flutter pub add media_cache media_cache_video_player path_provider
 ```
 
+On iOS, the native SDK comes from our own CocoaPods spec repo rather than
+CocoaPods Trunk. Add its `source` line, with the CDN's, at the top of
+`ios/Podfile` (a Podfile with any `source` line no longer uses CocoaPods'
+default):
+
+```ruby
+source 'https://cdn.cocoapods.org/'
+source 'https://github.com/MediaCacheDev/Specs.git'
+```
+
 ```dart
 import 'package:media_cache/media_cache.dart';
 import 'package:media_cache_video_player/media_cache_video_player.dart';
@@ -963,7 +1001,12 @@ final cache = await MediaCache.create(CacheConfig(
 npm install media-cache media-cache-capacitor
 ```
 
+On iOS, the native SDK comes from our own CocoaPods spec repo rather than
+CocoaPods Trunk. Run the setup command once to add its `source` line to
+`ios/App/Podfile` (it does nothing if the line is already there), then sync:
+
 ```bash
+npx media-cache-capacitor setup-ios
 npx cap sync
 ```
 
@@ -1055,10 +1098,14 @@ The Capacitor deep dives live in their own chapters:
 
 Install `MediaCacheKit` via **Swift Package Manager** - Xcode → File → Add
 Package Dependencies → `https://github.com/MediaCacheDev/media-cache` (or the
-equivalent `.package(url:…)` entry in `Package.swift`) - or via **CocoaPods**:
+equivalent `.package(url:…)` entry in `Package.swift`) - or via **CocoaPods**,
+from our own spec repo:
 
 ```ruby
 # Podfile
+source 'https://cdn.cocoapods.org/'
+source 'https://github.com/MediaCacheDev/Specs.git'
+
 pod 'MediaCacheKit', '~> 1.0'   # CMediaCache is pulled in transitively
 ```
 

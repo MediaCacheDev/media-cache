@@ -30,7 +30,7 @@ Pod::Spec.new do |s|
   # The `git+` prefix has to come off: npm requires it on `repository.url`,
   # git cannot clone a URL carrying it, and nothing in the normal Capacitor
   # flow would tell us - the pod resolves by path from `node_modules`, so this
-  # line is only exercised by `pod trunk push` and by anyone depending on the
+  # line is only exercised by `pod spec lint` and by anyone depending on the
   # pod by name.
   s.source       = {
     :git => package['repository']['url'].sub(/\Agit\+/, ''),

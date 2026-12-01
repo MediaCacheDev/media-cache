@@ -26,6 +26,20 @@ events and metrics.
 
 ```bash
 npm install media-cache-react-native
+```
+
+On iOS, the native SDK comes from our CocoaPods spec repo rather than CocoaPods
+Trunk, so the Podfile needs its `source` line. With Expo, add the config plugin
+to `app.json` and every prebuild writes it:
+
+```json
+{ "expo": { "plugins": ["media-cache-react-native"] } }
+```
+
+Without Expo, run the setup command once, then install the pods:
+
+```bash
+npx media-cache-react-native setup-ios
 cd ios && pod install && cd ..
 ```
 

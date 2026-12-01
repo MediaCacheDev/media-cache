@@ -28,6 +28,14 @@ For video playback through the cache, add
 flutter pub add media_cache path_provider
 ```
 
+On iOS, add our CocoaPods spec repo, with the CDN, at the top of `ios/Podfile`
+(the native SDK isn't on CocoaPods Trunk):
+
+```ruby
+source 'https://cdn.cocoapods.org/'
+source 'https://github.com/MediaCacheDev/Specs.git'
+```
+
 ## Usage
 
 ```dart

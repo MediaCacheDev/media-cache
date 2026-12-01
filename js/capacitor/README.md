@@ -26,6 +26,7 @@ configuration.
 
 ```bash
 npm install media-cache media-cache-capacitor
+npx media-cache-capacitor setup-ios   # once: adds our CocoaPods spec repo to ios/App/Podfile
 npx cap sync
 ```
 

@@ -6,11 +6,10 @@
 #
 #     .package(url: "https://github.com/MediaCacheDev/media-cache", from: "<X>")
 #
-# This is the SwiftPM analogue of `pod trunk push` - the "ship the
-# binary distribution to the public registry" step. CocoaPods publish
-# is handled separately (`pod trunk push CMediaCache.podspec` /
-# `pod trunk push MediaCacheKit.podspec` against the same `dist/*.zip`
-# artefacts).
+# This is the SwiftPM step - shipping the binary distribution. CocoaPods
+# is handled separately by publish_pods.sh, which pushes CMediaCache and
+# MediaCacheKit podspecs for the same `dist/*.zip` artefacts to our spec
+# repo.
 #
 # What this script does
 # ─────────────────────

@@ -3,7 +3,7 @@
 # Publish media-cache-android (the AAR + sources jar + javadoc jar) to
 # Maven Central via Sonatype's Central Portal API.
 #
-# This is the analogue of `pod trunk push` for the Android consumer
+# This is the analogue of publish_pods.sh for the Android consumer
 # surface - once it lands, downstream consumers resolve the SDK with
 # `implementation 'dev.mediacache:media-cache:<v>'` from
 # `mavenCentral()`, no extra repository declarations required.

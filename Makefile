@@ -17,6 +17,8 @@
 # React Native packaging:
 #   make gen-rn-shared             # copy what both RN packages need
 #   make check-rn-shared           # fail if a generated copy drifted
+#   make gen-ios-setup             # copy the setup-ios command into the Capacitor package
+#   make check-ios-setup           # fail if that copy drifted
 #   make check-entry-parity        # fail if a facade drops an entry/metrics field
 #   make verify-rn-standalone      # typecheck the binding from an app without media-cache
 #   make check-entry-graphs        # assert media-cache/react-native/hooks stays engine-free
@@ -213,6 +215,7 @@ QUIET := scripts/quiet-build.sh
         gen-log-vocabulary check-log-vocabulary check-log-sinks \
         check-default-cache-name \
         gen-rn-shared check-rn-shared check-entry-parity \
+        gen-ios-setup check-ios-setup \
         verify-rn-standalone check-entry-graphs \
         gen-rn-oldarch-spec check-rn-oldarch-spec \
         gen-subpath-stubs check-subpath-stubs \
@@ -665,6 +668,16 @@ gen-rn-shared:
 check-rn-shared:
 	@node scripts/gen-rn-shared.mjs --check
 
+# Apps on CocoaPods resolve MediaCacheKit from our spec repo. The RN package's
+# `setup-ios` command adds its source line to the Podfile; Capacitor ships the
+# same command, copied, because neither package depends on the other.
+
+gen-ios-setup:
+	@node scripts/gen-ios-setup.mjs
+
+check-ios-setup:
+	@node scripts/gen-ios-setup.mjs --check
+
 check-entry-parity:
 	@node scripts/check-entry-field-parity.mjs
 
@@ -879,11 +892,11 @@ check-16kb:
 # ~/.cocoapods/repos/media-cache-local/ - the iOS analog of `./gradlew
 # publishToMavenLocal`. Every e2e-*-ios target depends on this so iOS consumers
 # link against the same binary artifact (at a real ABI boundary) that downstream
-# users will install via CocoaPods trunk or SwiftPM .binaryTarget. Each test app
+# users will install via our CocoaPods spec repo or SwiftPM .binaryTarget. Each test app
 # Podfile adds `source 'file://~/.cocoapods/repos/media-cache-local'` and declares
 # NO explicit MediaCacheKit / CMediaCache pod lines - the hybrid SDK podspecs
 # (media-cache-react-native etc.) pull them transitively, exactly as they would
-# if MediaCacheKit were already on trunk. See scripts/build_xcframework.sh.
+# from the public spec repo (MediaCacheDev/Specs). See scripts/build_xcframework.sh.
 #
 # Incremental: re-runs only if any libmediacache or MediaCacheKit source file
 # (or the builder itself) is newer than the published CMediaCache.podspec.
@@ -1008,7 +1021,7 @@ build-bridges-web:
 #
 #   make publish          # all five (recommended path)
 #   make publish-spm      # tags, pushes, GitHub Release, Package.swift checksums
-#   make publish-pods     # CocoaPods Trunk - CMediaCache, then MediaCacheKit
+#   make publish-pods     # our CocoaPods spec repo - CMediaCache, then MediaCacheKit
 #   make publish-maven    # Maven Central via the Vanniktech plugin
 #   make publish-npm      # npm - 3 packages in dep order
 #   make publish-pub      # pub.dev - 4 packages in dep order
@@ -1057,7 +1070,7 @@ publish:
 	./scripts/publish_npm.sh     $(ARGS)
 	./scripts/publish_pub.sh     $(ARGS)
 	@echo ""
-	@echo "🎉  Release live on SwiftPM, CocoaPods Trunk, Maven Central, npm, and pub.dev."
+	@echo "🎉  Release live on SwiftPM, the CocoaPods spec repo, Maven Central, npm, and pub.dev."
 
 publish-spm:
 	./scripts/publish_release.sh $(ARGS)

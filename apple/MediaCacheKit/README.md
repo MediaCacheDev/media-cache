@@ -26,9 +26,12 @@ Ships as prebuilt xcframeworks: `MediaCacheKit` (the Swift API) and
 .package(url: "https://github.com/MediaCacheDev/media-cache", from: "1.0.0")
 ```
 
-**CocoaPods**:
+**CocoaPods**, from our spec repo (CocoaPods Trunk no longer accepts new pods):
 
 ```ruby
+source 'https://cdn.cocoapods.org/'
+source 'https://github.com/MediaCacheDev/Specs.git'
+
 pod 'MediaCacheKit', '~> 1.0'
 ```
 

@@ -252,11 +252,11 @@ echo "📄  Flat header copy → $HEADERS_OUT ($header_count headers)"
 #
 # This is the linchpin of the "transitive install" UX. The hybrid SDK
 # podspecs (media-cache-react-native, media_cache,
-# MediaCacheCapacitor) declare `s.dependency 'MediaCacheKit'` - same as
-# they'd do if MediaCacheKit were published on CocoaPods trunk. For
-# local dev we mirror trunk by running our own private spec repo at
-# ~/.cocoapods/repos/media-cache-local/ (a git-backed directory, just
-# like every trunk mirror). Each podspec in that repo has:
+# MediaCacheCapacitor) declare `s.dependency 'MediaCacheKit'`, which users
+# resolve from our public spec repo (MediaCacheDev/Specs). For local dev we
+# mirror it with a private spec repo at
+# ~/.cocoapods/repos/media-cache-local/ (a git-backed directory, like any
+# spec repo). Each podspec in that repo has:
 #
 #   s.source = { :http => 'file:///…/CMediaCache.xcframework.zip',
 #                :sha256 => '<zip hash>' }
@@ -271,7 +271,7 @@ echo "📄  Flat header copy → $HEADERS_OUT ($header_count headers)"
 #   source 'file://<SPEC_REPO_DIR>'
 #   source 'https://cdn.cocoapods.org/'  # for Expo / React / Flutter / Capacitor
 # …and then NO direct `pod 'MediaCacheKit'` / `pod 'CMediaCache'` lines -
-# exactly what a downstream user will see once we publish to trunk.
+# exactly what a downstream user does with the public spec repo.
 
 zip_xcframework() {
   local name="$1"
