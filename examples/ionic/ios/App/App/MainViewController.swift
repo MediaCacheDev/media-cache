@@ -10,7 +10,7 @@ import DemoPlugins
 // `cap sync ios` auto-generates `capacitor.config.json` → `packageClassList`
 // from the `@capacitor/*` entries in `package.json`, and CapacitorBridge only
 // instantiates plugins whose class name appears in that list. `DemoPlugins`
-// is a *local* Podfile pod (see `test-app-ionic/DemoPlugins.podspec`) and
+// is a *local* Podfile pod (see `examples/ionic/DemoPlugins.podspec`) and
 // never makes it into `node_modules`, so its `DemoPluginCountersPlugin`
 // class is linked into the app binary but never registered with the bridge -
 // JS calls land in `CapacitorException: "DemoPluginCounters" plugin is not

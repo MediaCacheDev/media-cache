@@ -1,7 +1,7 @@
 // JNI bridge used by the DemoPluginCountersModule native module
 // (see android/app/src/main/java/.../DemoPluginCountersModule.kt).
 //
-// Symmetric with test-app-android and test-app-ios - all three tester
+// Symmetric with examples/android and examples/ios - all three tester
 // apps expose the same three-method surface (pluginsLoaded, getCounter,
 // reset) so the e2e test matrices stay bit-identical across platforms.
 

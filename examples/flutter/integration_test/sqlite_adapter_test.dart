@@ -1,5 +1,5 @@
 /// End-to-end tests for the EXAMPLE SQLite storage/index backend in
-/// test-app-flutter.
+/// examples/flutter.
 ///
 /// Proves the Flutter app can drive a host-authored CUSTOM C++ backend: the
 /// `"sqlite"` storage + index adapters are NOT part of the cache core - they
@@ -10,8 +10,8 @@
 /// `CacheConfig(storageAdapterType: 'sqlite', indexAdapterType: 'sqlite')` -
 /// exactly the way a real consumer selects a custom backend.
 ///
-/// Mirrors test-app-ios SqliteAdapterE2ETests.swift, test-app-android
-/// SqliteAdapterE2ETest.kt and the test-app-rn `sqlite-*` Detox ops. Counters
+/// Mirrors examples/ios SqliteAdapterE2ETests.swift, examples/android
+/// SqliteAdapterE2ETest.kt and the examples/rn `sqlite-*` Detox ops. Counters
 /// are queried out-of-band via the demo plugin-counters channel.
 ///
 /// Run with:

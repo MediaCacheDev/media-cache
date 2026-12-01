@@ -1,4 +1,4 @@
-/// End-to-end custom eviction-policy tests for test-app-flutter.
+/// End-to-end custom eviction-policy tests for examples/flutter.
 ///
 /// Sibling to plugins_test.dart - exercises the `IEvictionPolicy`
 /// factory registry instead of the `CachePlugin` hook path, using the
@@ -6,8 +6,8 @@
 /// `EvictionPolicyWithConfig(type, config)`, a MethodChannel read-back
 /// of counter state, and no Dart-side policy logic.
 ///
-/// Matches test-app-ios DemoEvictionPoliciesE2ETests.swift and
-/// test-app-android EvictionPolicyE2ETest.kt - same three scenarios:
+/// Matches examples/ios DemoEvictionPoliciesE2ETests.swift and
+/// examples/android EvictionPolicyE2ETest.kt - same three scenarios:
 /// sanity / priority-prefix behavioral / evict-none behavioral.
 ///
 /// Run with:

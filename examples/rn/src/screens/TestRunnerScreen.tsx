@@ -3623,7 +3623,7 @@ export function TestRunnerScreen() {
     // hitting RN's RCTImageLoader cache for the original URI.
     //
     // The hook itself is unit-tested in
-    // `packages/media-cache/src/react-native/__tests__/use-cached-media.test.tsx`
+    // `js/core/src/react-native/__tests__/use-cached-media.test.tsx`
     // (10 cases covering stamping priority, fragment replacement, error
     // surfacing, refresh imperative). This op mirrors the same derivation
     // inline against the live store so we test the *integration* path -
@@ -5319,7 +5319,7 @@ export function TestRunnerScreen() {
     },
     // ── JSI binary-put fast path ───────────────────────────────────
     // Mirror of the write-side fast path documented in
-    // `media-cache-react-native/src/jsi-bridge.ts`. Verifies on a real
+    // `js/react-native/src/jsi-bridge.ts`. Verifies on a real
     // device that:
     //   1. The native `installJSI()` call actually installed
     //      `globalThis.__mc_writeBytes` (proves the JSI install

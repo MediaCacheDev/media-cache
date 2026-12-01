@@ -700,7 +700,7 @@ callable directly, and `cache instanceof NativeMediaCache` reaches the rest.
 > guarantees Metro / Hermes never attempt to evaluate browser modules on
 > iOS / Android, and that webpack / vite can split it cleanly on the web
 > side. If you'd rather use a static import, `import { CacheApiStorageAdapter } from "media-cache/web"` at the top of your file works on every
-> bundler we test against - see `test-app-rn` for the require-style
+> bundler we test against - see `examples/rn` for the require-style
 > reference implementation.
 
 > **Storage adapter choice on web.** `CacheApiStorageAdapter` (browser

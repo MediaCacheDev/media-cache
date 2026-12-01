@@ -1,4 +1,4 @@
-// End-to-end eviction-policy tests for test-app-ios.
+// End-to-end eviction-policy tests for examples/ios.
 //
 // Sibling to `DemoPluginsE2ETests.swift` - exercises the custom
 // `IEvictionPolicy` factory registry instead of the `CachePlugin` hook

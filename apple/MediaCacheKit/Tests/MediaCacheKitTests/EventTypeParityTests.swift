@@ -17,7 +17,7 @@ import XCTest
 ///
 /// Mirror tests:
 ///   - `media-cache-android/src/test/java/dev/mediacache/EventTypeMappingTest.kt`
-///   - `media-cache-react-native/src/__tests__/event-type-parity.test.ts`
+///   - `js/react-native/src/__tests__/event-type-parity.test.ts`
 ///   - `media_cache/test/event_type_parity_test.dart`
 final class EventTypeParityTests: XCTestCase {
 

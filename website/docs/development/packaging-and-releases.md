@@ -62,7 +62,7 @@ Or via Xcode → File → Add Package Dependencies → `https://github.com/Media
 
 The root `/Package.swift` exposes both xcframeworks as `.binaryTarget(url:, checksum:)` entries hosted on the matching `v<X>` GitHub Release. `MediaCacheKit` is the default consumer entry and pulls `CMediaCache` transitively; the standalone `CMediaCache` library is exposed for plugin authors writing C++ `IEvictionPolicy` / `CachePlugin` subclasses against `<CMediaCache/mediacache/*.h>`.
 
-For in-repo development (and the `test-app-ios` tester) the source-form manifest at `MediaCacheKit/Package.swift` is still the source of truth - that's where contributors run `swift test` and where the Swift API itself is defined. Only the *root* manifest does the binaryTarget redirect.
+For in-repo development (and the `examples/ios` tester) the source-form manifest at `MediaCacheKit/Package.swift` is still the source of truth - that's where contributors run `swift test` and where the Swift API itself is defined. Only the *root* manifest does the binaryTarget redirect.
 
 ## CocoaPods consumer install
 
@@ -213,7 +213,7 @@ make publish-pub   ARGS=--dry-run    # validate every pubspec without uploading
 **`publish_npm.sh` (npm)** - runs after the natives because the JS packages reference the iOS pods + Android AAR via runtime install hooks; if a user `npm install`s before the natives are live, `pod install` / Gradle sync will 404. Sequencing npm after natives keeps a clean install path from the moment npm is updated.
 
 1. Verifies `npm whoami` succeeds (skipped when targeting a custom registry like Verdaccio - local registries usually allow anonymous publishes).
-2. Runs `pnpm install --frozen-lockfile=false` to refresh the workspace, then `pnpm run build` in `packages/media-cache` and `media-cache-capacitor` (the RN package ships `src/` directly - no build step).
+2. Runs `pnpm install --frozen-lockfile=false` to refresh the workspace, then `pnpm run build` in `js/core` and `media-cache-capacitor` (the RN package ships `src/` directly - no build step).
 3. Publishes in dep order: `media-cache` (no deps) first, then waits for it to be visible on the npm index, then publishes `media-cache-react-native` and `media-cache-capacitor` (both peerDep `media-cache`). Re-published versions are silently treated as success - partial-failure recovery is just "fix it and re-run".
 
 The `--registry <url>` flag redirects the entire publish to a custom registry - used by `publish_local_npm.sh` to target Verdaccio, but you can also point it at any private npm registry your org runs.

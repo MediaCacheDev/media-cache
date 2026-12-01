@@ -22,7 +22,7 @@ import java.io.File
 import java.util.UUID
 
 /**
- * End-to-end tests for the EXAMPLE SQLite adapters in test-app-android.
+ * End-to-end tests for the EXAMPLE SQLite adapters in examples/android.
  *
  * Sibling to [PluginE2ETest] / [EvictionPolicyE2ETest] - exercises the SAME
  * shared tester-plugins library (libtester_plugins.so) but through the

@@ -111,7 +111,7 @@ StrategyEngine::StrategyEngine(CacheIndex& index, RangeStore& store,
 // ──────────────────────────────────────────────────────────────────────────
 // Filename derivation (download path)
 //
-// Mirrors `resolveFilename` in `packages/media-cache/src/cache-key.ts` so
+// Mirrors `resolveFilename` in `js/core/src/cache-key.ts` so
 // downloaded entries get the same on-disk name as the JS surface would
 // produce for the same URL/options. Set BEFORE the first chunk is written
 // so `RangeStore::dataPath` resolves to the correct file.

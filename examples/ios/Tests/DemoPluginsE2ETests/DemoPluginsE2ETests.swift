@@ -1,4 +1,4 @@
-// End-to-end plugin tests for test-app-ios.
+// End-to-end plugin tests for examples/ios.
 //
 // These tests verify that a user-authored C++ `CachePlugin` subclass -
 // dropped into the app target via the shared `tester-plugins/` source tree
@@ -9,7 +9,7 @@
 // from then on `NativeCustomCachePlugin(type: "size-guard", ...)` just
 // works.
 //
-// Importantly, test-app-ios depends on MediaCacheKit purely as an
+// Importantly, examples/ios depends on MediaCacheKit purely as an
 // external SwiftPM package. No private headers, no symlinks into the SDK,
 // no internal test helpers. This is the distribution-faithful integration
 // path.

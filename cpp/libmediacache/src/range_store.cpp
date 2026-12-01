@@ -126,7 +126,7 @@ size_t MappedFile::size() const {
 
 // Sanitise a single path segment so it is safe on every platform's
 // filesystem. Mirrors the JS `sanitizeKeySegment` in
-// `packages/media-cache/src/cache-key.ts` so the on-disk layout is
+// `js/core/src/cache-key.ts` so the on-disk layout is
 // byte-for-byte identical between the C++ engine and the JS Node adapter.
 static std::string sanitizeSegment(const std::string& seg) {
     if (seg.empty()) return "_";

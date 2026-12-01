@@ -1480,7 +1480,7 @@ callable directly, and `cache instanceof NativeMediaCache` reaches the rest.
 > guarantees Metro / Hermes never attempt to evaluate browser modules on
 > iOS / Android, and that webpack / vite can split it cleanly on the web
 > side. If you'd rather use a static import, `import { CacheApiStorageAdapter } from "media-cache/web"` at the top of your file works on every
-> bundler we test against - see `test-app-rn` for the require-style
+> bundler we test against - see `examples/rn` for the require-style
 > reference implementation.
 
 > **Storage adapter choice on web.** `CacheApiStorageAdapter` (browser
@@ -5907,7 +5907,7 @@ Derived metrics (`totalRequests`, `cacheHits`, `cacheMisses`) follow the per-cal
 
 > **Implementation status** (TEST_MATRIX §P1.5g): aligned.
 > - **Native C++** (`libmediacache`): `StrategyEngine::fetchAndStore` runs a shared-future leader gate per key - one HTTP fetch, one storage write, one `DownloadStarted`/`DownloadCompleted`/`CacheStored` event per real round-trip. `MediaRequested`, `CacheHit`, `CacheMiss` are emitted in the per-caller frame and stay K-counted.
-> - **JS core** (`packages/media-cache`): `MediaCache.get` emits `mediaRequested` before the queue, `resolveWithStrategy` runs per-caller for the cache-read / hit-miss decision, and `fetchAndStore` routes only its fetch-and-store body through `DownloadQueue.enqueue` for coalescing. K concurrent gets on a warm key emit K `cacheHit`. K concurrent gets on a cold key emit K `cacheMiss` + 1 `downloadStarted`/`downloadCompleted`/`cacheStored`.
+> - **JS core** (`js/core`): `MediaCache.get` emits `mediaRequested` before the queue, `resolveWithStrategy` runs per-caller for the cache-read / hit-miss decision, and `fetchAndStore` routes only its fetch-and-store body through `DownloadQueue.enqueue` for coalescing. K concurrent gets on a warm key emit K `cacheHit`. K concurrent gets on a cold key emit K `cacheMiss` + 1 `downloadStarted`/`downloadCompleted`/`cacheStored`.
 > - **Framework bridges** (React Native, Capacitor, Flutter) are thin pass-throughs - they surface whatever the native layer emits, refcounted so one native event delivers once per JS subscriber.
 
 <!-- docs:platforms react-native -->
@@ -9367,7 +9367,7 @@ indexing pays off, the filesystem where raw byte throughput matters.
 > | --- | --- |
 > | **Android** (RN / Flutter / Capacitor / native) | the app's `CMakeLists.txt` - `target_sources(... sqlite_adapters_example.cpp sqlite3.c)`, `-w` on the `.c`, defines `SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0 SQLITE_THREADSAFE=1`. |
 > | **iOS - CocoaPods** (RN / Flutter / Capacitor) | the demo Podspec `source_files` glob (add `c`) + `pod_target_xcconfig` defines. |
-> | **iOS - SwiftPM** (`test-app-ios`) | the C++ target's `cSettings`/`cxxSettings` (defines + header search path). |
+> | **iOS - SwiftPM** (`examples/ios`) | the C++ target's `cSettings`/`cxxSettings` (defines + header search path). |
 > | **Desktop tests** (gtest) | `-DMC_BUILD_SQLITE_EXAMPLE_TESTS=ON` compiles it into `mediacache_tests`. |
 >
 > If you'd rather not vendor at all on iOS, link the **system** `libsqlite3`
@@ -14125,11 +14125,11 @@ Reach-through integrations (all symlinked, never copied):
 
 | App | iOS path | Android path | Host-language binding | E2E runner |
 |-----|---------|--------------|-----------------------|------------|
-| [`test-app-ios`](test-app-ios/) | `DemoPlugins/` SPM target | - | Direct `@_silgen_name` to the C API | `DemoPluginsE2ETests.swift` (4 XCTest) |
-| [`test-app-android`](test-app-android/) | - | `app/src/main/cpp/` + CMake (prefab-linked to `:media-cache-android`) | `DemoPluginCounters.kt` over JNI | `PluginE2ETest.kt` (4 instrumented) |
-| [`test-app-rn`](test-app-rn/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCounters` RN native module | 4 Detox cases in `cache-integration.test.ts` |
-| [`test-app-flutter`](test-app-flutter/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCountersPlugin.kt` + `DemoPluginCountersChannel.mm` MethodChannel | `integration_test/plugins_test.dart` (4 cases) |
-| [`test-app-ionic`](test-app-ionic/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` (registers a Capacitor plugin) | `android/app/src/main/cpp/` + CMake (registers a Capacitor plugin) | `DemoPluginCounters` Capacitor plugin | 4 Maestro flows (`.maestro/45-48-plugins-*.yaml`) driving `TestRunnerPage` ops via deep-link |
+| [`examples/ios`](examples/ios/) | `DemoPlugins/` SPM target | - | Direct `@_silgen_name` to the C API | `DemoPluginsE2ETests.swift` (4 XCTest) |
+| [`examples/android`](examples/android/) | - | `app/src/main/cpp/` + CMake (prefab-linked to `:media-cache-android`) | `DemoPluginCounters.kt` over JNI | `PluginE2ETest.kt` (4 instrumented) |
+| [`examples/rn`](examples/rn/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCounters` RN native module | 4 Detox cases in `cache-integration.test.ts` |
+| [`examples/flutter`](examples/flutter/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCountersPlugin.kt` + `DemoPluginCountersChannel.mm` MethodChannel | `integration_test/plugins_test.dart` (4 cases) |
+| [`examples/ionic`](examples/ionic/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` (registers a Capacitor plugin) | `android/app/src/main/cpp/` + CMake (registers a Capacitor plugin) | `DemoPluginCounters` Capacitor plugin | 4 Maestro flows (`.maestro/45-48-plugins-*.yaml`) driving `TestRunnerPage` ops via deep-link |
 
 Run `make verify-tester-plugins` from the repo root to confirm all tester-plugin symlinks are intact (it's a prereq of every `e2e-*` target, so any drift fails fast).
 
@@ -14164,7 +14164,7 @@ const cache = MediaCache.create({
 
 1. **Drop the plugin source into the app's native targets.**
 
-   - iOS: add the `.cpp` to your app's Xcode target (or ship it via a local Podspec - see `test-app-rn/DemoPlugins.podspec` for the reference pattern, which declares `s.dependency "MediaCacheKit"` and compiles the `.cpp` directly into the app's static-lib graph).
+   - iOS: add the `.cpp` to your app's Xcode target (or ship it via a local Podspec - see `examples/rn/DemoPlugins.podspec` for the reference pattern, which declares `s.dependency "MediaCacheKit"` and compiles the `.cpp` directly into the app's static-lib graph).
    - Android: add the `.cpp` to a `CMakeLists.txt` under `android/app/src/main/cpp/` and link it against the `mediacache_jni` prefab module exposed by the `media-cache-android` AAR:
 
      ```cmake
@@ -14214,7 +14214,7 @@ const cache = MediaCache.create({
 
 #### Native C++ plugins on Flutter
 
-Same pattern, different build system - `test-app-flutter` is the reference:
+Same pattern, different build system - `examples/flutter` is the reference:
 
 - iOS: add a local `DemoPlugins.podspec` (or extend your existing Flutter plugin's podspec) that `s.dependency "MediaCacheKit"` and `s.source_files` points at your `.cpp`.
 - Android: add a module-level `CMakeLists.txt` under `android/app/src/main/cpp/` as above (the prefab consumer pattern is identical to RN).
@@ -14233,10 +14233,10 @@ Same pattern, different build system - `test-app-flutter` is the reference:
 
 #### Native C++ plugins on Capacitor / Ionic
 
-Same `.cpp` + `CMakeLists.txt` + `DemoPlugins.podspec` pattern as RN - see `test-app-ionic` for the reference. One extra detail unique to Capacitor if your plugin ships a *companion* Capacitor plugin (e.g. for reading back counters):
+Same `.cpp` + `CMakeLists.txt` + `DemoPlugins.podspec` pattern as RN - see `examples/ionic` for the reference. One extra detail unique to Capacitor if your plugin ships a *companion* Capacitor plugin (e.g. for reading back counters):
 
-- **iOS:** Capacitor only auto-registers plugins whose class name appears in the generated `capacitor.config.json` `packageClassList`, and local Podfile pods don't make it in there. Subclass `CAPBridgeViewController` and register your plugin in `capacitorDidLoad()` - there's a worked example at [`test-app-ionic/ios/App/App/MainViewController.swift`](test-app-ionic/ios/App/App/MainViewController.swift).
-- **Android:** mirror the same registration in `MainActivity.onCreate` via `registerPlugin(YourPlugin::class.java)` - see [`test-app-ionic/android/…/MainActivity.kt`](test-app-ionic/android/app/src/main/java/dev/mediacache/demo/ionic/android/MainActivity.kt).
+- **iOS:** Capacitor only auto-registers plugins whose class name appears in the generated `capacitor.config.json` `packageClassList`, and local Podfile pods don't make it in there. Subclass `CAPBridgeViewController` and register your plugin in `capacitorDidLoad()` - there's a worked example at [`examples/ionic/ios/App/App/MainViewController.swift`](examples/ionic/ios/App/App/MainViewController.swift).
+- **Android:** mirror the same registration in `MainActivity.onCreate` via `registerPlugin(YourPlugin::class.java)` - see [`examples/ionic/android/…/MainActivity.kt`](examples/ionic/android/app/src/main/java/dev/mediacache/demo/ionic/android/MainActivity.kt).
 
 The JS engine takes the plugin objects themselves - there is no registry in a JS runtime for a type name to resolve against (just as its `storage` takes an adapter and its `evictionPolicy` takes a policy object). So each engine's config says it its own way:
 
@@ -15096,7 +15096,7 @@ What you need depends on how deep into the matrix you go:
 | Fixtures / any e2e | ffmpeg + ffprobe (`brew install ffmpeg`) |
 | iOS / macOS | Xcode + an iPhone simulator; CocoaPods |
 | Android | Android SDK + NDK, `ANDROID_HOME`, an AVD named `Pixel_9_Pro` |
-| RN e2e | Detox (dev dependency of `test-app-rn`) + the platform toolchains |
+| RN e2e | Detox (dev dependency of `examples/rn`) + the platform toolchains |
 | Ionic e2e | Maestro CLI |
 | Flutter | Flutter SDK |
 | Coverage reports | lcov + genhtml (`brew install lcov`) |
@@ -15215,7 +15215,7 @@ Or via Xcode → File → Add Package Dependencies → `https://github.com/Media
 
 The root `/Package.swift` exposes both xcframeworks as `.binaryTarget(url:, checksum:)` entries hosted on the matching `v<X>` GitHub Release. `MediaCacheKit` is the default consumer entry and pulls `CMediaCache` transitively; the standalone `CMediaCache` library is exposed for plugin authors writing C++ `IEvictionPolicy` / `CachePlugin` subclasses against `<CMediaCache/mediacache/*.h>`.
 
-For in-repo development (and the `test-app-ios` tester) the source-form manifest at `MediaCacheKit/Package.swift` is still the source of truth - that's where contributors run `swift test` and where the Swift API itself is defined. Only the *root* manifest does the binaryTarget redirect.
+For in-repo development (and the `examples/ios` tester) the source-form manifest at `MediaCacheKit/Package.swift` is still the source of truth - that's where contributors run `swift test` and where the Swift API itself is defined. Only the *root* manifest does the binaryTarget redirect.
 
 ### CocoaPods consumer install
 
@@ -15366,7 +15366,7 @@ make publish-pub   ARGS=--dry-run    # validate every pubspec without uploading
 **`publish_npm.sh` (npm)** - runs after the natives because the JS packages reference the iOS pods + Android AAR via runtime install hooks; if a user `npm install`s before the natives are live, `pod install` / Gradle sync will 404. Sequencing npm after natives keeps a clean install path from the moment npm is updated.
 
 1. Verifies `npm whoami` succeeds (skipped when targeting a custom registry like Verdaccio - local registries usually allow anonymous publishes).
-2. Runs `pnpm install --frozen-lockfile=false` to refresh the workspace, then `pnpm run build` in `packages/media-cache` and `media-cache-capacitor` (the RN package ships `src/` directly - no build step).
+2. Runs `pnpm install --frozen-lockfile=false` to refresh the workspace, then `pnpm run build` in `js/core` and `media-cache-capacitor` (the RN package ships `src/` directly - no build step).
 3. Publishes in dep order: `media-cache` (no deps) first, then waits for it to be visible on the npm index, then publishes `media-cache-react-native` and `media-cache-capacitor` (both peerDep `media-cache`). Re-published versions are silently treated as success - partial-failure recovery is just "fix it and re-run".
 
 The `--registry <url>` flag redirects the entire publish to a custom registry - used by `publish_local_npm.sh` to target Verdaccio, but you can also point it at any private npm registry your org runs.
@@ -15474,7 +15474,7 @@ make install-test-apps
 The test apps' `package.json` / `pubspec.yaml` look exactly like a public consumer's:
 
 ```json
-// test-app-rn/package.json
+// examples/rn/package.json
 "dependencies": {
   "media-cache": "^1.0.0",
   "media-cache-react-native": "^1.0.0",
@@ -15483,7 +15483,7 @@ The test apps' `package.json` / `pubspec.yaml` look exactly like a public consum
 ```
 
 ```yaml
-# test-app-flutter/pubspec.yaml
+# examples/flutter/pubspec.yaml
 dependencies:
   media_cache: ^1.0.0
   media_cache_video_player: ^2.11.1

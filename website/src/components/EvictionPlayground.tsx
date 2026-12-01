@@ -19,7 +19,7 @@
  * no new accesses) provably preserves the ranking of *all three* policies - so
  * time travel only teaches something when files differ in ongoing activity.
  *
- * The scoring mirrors the real engine (`packages/media-cache/src/
+ * The scoring mirrors the real engine (`js/core/src/
  * eviction-policy.ts`): decay accumulates +1 per access with exponential
  * time-decay, then multiplies by optional size/age weight factors.
  */

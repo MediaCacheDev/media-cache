@@ -744,7 +744,7 @@ public:
     /**
      * Warm a **time section** of an HLS/DASH video into a single composite entry
      * via `store`. The native mirror of the web `get()/prefetch()` composite
-     * path (`packages/media-cache/src/video/manifest-plan.ts`):
+     * path (`js/core/src/video/manifest-plan.ts`):
      *
      *   1. fetch+cache the master manifest as a member (`note()`s the parent key);
      *   2. detect HLS vs DASH (content-type → extension);

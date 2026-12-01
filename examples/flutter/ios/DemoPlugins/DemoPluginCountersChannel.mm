@@ -1,9 +1,9 @@
-// Flutter MethodChannel bridge for the test-app-flutter demo plugin
+// Flutter MethodChannel bridge for the examples/flutter demo plugin
 // counters. Registered from AppDelegate.swift so it's active on every
 // implicit engine the app spawns.
 //
-// Symmetric with test-app-ios/DemoPluginsE2ETests + test-app-rn/Detox +
-// test-app-android/PluginE2ETest - the three methods (pluginsLoaded,
+// Symmetric with examples/ios/DemoPluginsE2ETests + examples/rn/Detox +
+// examples/android/PluginE2ETest - the three methods (pluginsLoaded,
 // getCounter, reset) are the public surface every tester app exposes on
 // top of the shared `tester-plugins/demo_plugins.cpp`.
 

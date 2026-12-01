@@ -2,8 +2,8 @@
 
 User-authored C++ cache plugins shared across every end-to-end tester
 suite: MediaCacheKit native iOS tests, media-cache-android instrumented
-tests, test-app-rn (Detox), test-app-flutter (integration_test), and
-test-app-ionic (Maestro).
+tests, examples/rn (Detox), examples/flutter (integration_test), and
+examples/ionic (Maestro).
 
 **These files are deliberately not part of any shipped SDK.** Each tester
 app compiles them into its *own* native target - exactly how a real
@@ -77,11 +77,11 @@ a real cipher. Besides the tester apps, it is compiled into the core
 | Tester                    | Build hook                                                                                                                       |
 |---------------------------|----------------------------------------------------------------------------------------------------------------------------------|
 | `MediaCacheKit` tests     | New SwiftPM `TesterPlugins` target compiles `demo_plugins.cpp` and is consumed by `MediaCacheKitTests`.                          |
-| `test-app-android`        | `app/src/main/cpp/CMakeLists.txt` builds `libtester_plugins.so`, links against the prebuilt `libmediacache_jni.so`.              |
-| `test-app-rn/android`     | Same CMake pattern scoped to the RN app target.                                                                                 |
-| `test-app-rn/ios`         | Sources added to the Xcode app target - rely on `MediaCacheKit` headers imported through the Pod.                                |
-| `test-app-flutter`        | Android: app-level CMake. iOS: sources added to `Runner` via Podfile `script_phase` / direct Xcode project edit.                  |
-| `test-app-ionic`          | Android: app-level CMake. iOS: sources added to the `App` target.                                                                |
+| `examples/android`        | `app/src/main/cpp/CMakeLists.txt` builds `libtester_plugins.so`, links against the prebuilt `libmediacache_jni.so`.              |
+| `examples/rn/android`     | Same CMake pattern scoped to the RN app target.                                                                                 |
+| `examples/rn/ios`         | Sources added to the Xcode app target - rely on `MediaCacheKit` headers imported through the Pod.                                |
+| `examples/flutter`        | Android: app-level CMake. iOS: sources added to `Runner` via Podfile `script_phase` / direct Xcode project edit.                  |
+| `examples/ionic`          | Android: app-level CMake. iOS: sources added to the `App` target.                                                                |
 
 See also: the README "Cache Plugins" section for the user-facing
 story and the "Custom C++ Eviction Policies" section for the parallel

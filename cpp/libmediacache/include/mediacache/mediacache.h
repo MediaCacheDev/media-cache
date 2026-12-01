@@ -1105,7 +1105,7 @@ void mc_composite_evict_chunk(mc_cache_t cache, const char* cache_key, int64_t o
 // ─────────────────── Layer-2 VideoMemberStore (per video) ──────────────────
 //
 // Stateful per-video helper over the composite primitives - the native mirror of
-// the web `VideoMemberStore` (packages/media-cache/src/video/video-member-store.ts).
+// the web `VideoMemberStore` (js/core/src/video/video-member-store.ts).
 // ONE handle per video (per manifest parent key): it captures the parent key from
 // the first manifest/segment request and serves / writes every other request as a
 // member under that single composite entry, so a section warmed by `get({range})`

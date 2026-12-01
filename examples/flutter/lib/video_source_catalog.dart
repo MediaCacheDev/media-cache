@@ -6,7 +6,7 @@
 /// from here so the fixture list never drifts.
 ///
 /// Ground-truth bytes / duration / codec come from the fixture `manifest.json`.
-/// Mirrors the React Native catalog (`test-app-rn/src/video-source-catalog.ts`).
+/// Mirrors the React Native catalog (`examples/rn/src/video-source-catalog.ts`).
 library;
 
 import 'dart:io' show Platform;

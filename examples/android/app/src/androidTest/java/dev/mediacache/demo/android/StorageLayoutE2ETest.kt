@@ -16,12 +16,12 @@ import java.io.File
 import java.util.UUID
 
 /**
- * End-to-end on-disk layout & filenaming tests for test-app-android.
+ * End-to-end on-disk layout & filenaming tests for examples/android.
  *
  * Pins the Mirror / Flat / Hashed contract one layer above the C++ unit
  * tests (`libmediacache/tests/test_storage_layout.cpp`) and the JS/Node
- * adapter tests (`packages/media-cache/src/__tests__/storage-layout.test.ts`,
- * `packages/media-cache/src/node/__tests__/filesystem-storage-layout.test.ts`)
+ * adapter tests (`js/core/src/__tests__/storage-layout.test.ts`,
+ * `js/core/src/node/__tests__/filesystem-storage-layout.test.ts`)
  * - these instrumented tests reach all the way through the real Kotlin
  * `MediaCache` wrapper, the JNI bridge, and the C++ `RangeStore` to walk
  * the actual on-disk tree the engine produces inside the app's cache dir.
@@ -33,8 +33,8 @@ import java.util.UUID
  *
  * Sibling suites (kept in lockstep so a contract change here flags
  * cross-platform):
- *   • iOS:     `test-app-ios/Tests/DemoPluginsE2ETests/StorageLayoutE2ETests.swift`
- *   • Flutter: `test-app-flutter/integration_test/storage_layout_test.dart`
+ *   • iOS:     `examples/ios/Tests/DemoPluginsE2ETests/StorageLayoutE2ETests.swift`
+ *   • Flutter: `examples/flutter/integration_test/storage_layout_test.dart`
  */
 @RunWith(AndroidJUnit4::class)
 class StorageLayoutE2ETest {

@@ -1,8 +1,8 @@
 // JNI bridge used by the DemoPluginCountersPlugin Capacitor plugin
 // (see android/app/src/main/java/.../DemoPluginCountersPlugin.kt).
 //
-// Symmetric with test-app-android, test-app-ios, test-app-rn, and
-// test-app-flutter - every tester app exposes the same three-method
+// Symmetric with examples/android, examples/ios, examples/rn, and
+// examples/flutter - every tester app exposes the same three-method
 // surface (pluginsLoaded, getCounter, reset) on top of the shared
 // `tester-plugins/demo_plugins.cpp` so the e2e matrices stay
 // bit-identical across platforms.

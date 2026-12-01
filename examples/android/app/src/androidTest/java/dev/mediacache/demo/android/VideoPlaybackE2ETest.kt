@@ -46,7 +46,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * Run: make e2e-android-playback
  *   (or: make build-aar start-test-server ensure-android-emulator &&
- *        cd test-app-android && ./gradlew :app:connectedDebugAndroidTest \
+ *        cd examples/android && ./gradlew :app:connectedDebugAndroidTest \
  *          -Pandroid.testInstrumentationRunnerArguments.class=dev.mediacache.demo.android.VideoPlaybackE2ETest)
  */
 @UnstableApi

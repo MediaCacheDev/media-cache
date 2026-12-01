@@ -10,8 +10,8 @@ import com.getcapacitor.annotation.CapacitorPlugin
  * Capacitor plugin that exposes the C++ demo-plugin counter API from
  * `tester-plugins/demo_plugins.cpp` to the Ionic web layer.
  *
- * Mirrors DemoPluginCounters on test-app-ios / test-app-android /
- * test-app-rn / test-app-flutter so the Maestro flows can stay
+ * Mirrors DemoPluginCounters on examples/ios / examples/android /
+ * examples/rn / examples/flutter so the Maestro flows can stay
  * bit-identical with the XCTest / Detox / integration_test matrices.
  *
  * Usage from JS:

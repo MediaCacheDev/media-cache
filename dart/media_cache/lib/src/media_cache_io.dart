@@ -2969,7 +2969,7 @@ void Function(CacheEvent) _makeThrottled(
 /// for live observation.
 ///
 /// Mirrors the canonical `Handle` shape from the JS package
-/// (`packages/media-cache/src/handle.ts`) and its Swift /
+/// (`js/core/src/handle.ts`) and its Swift /
 /// Kotlin / RN twins - same field names, same defaults, same
 /// terminal-event teardown rules so cross-platform tests can compare
 /// without translation.

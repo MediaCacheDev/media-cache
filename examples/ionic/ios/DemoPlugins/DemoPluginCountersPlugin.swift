@@ -3,8 +3,8 @@
 // `tester-plugins/demo_eviction_policies.cpp` and
 // `tester-plugins/demo_strategies.cpp`) to the Ionic web layer.
 //
-// Mirrors DemoPluginCounters on test-app-ios / test-app-android /
-// test-app-rn / test-app-flutter so the Maestro flows stay bit-identical
+// Mirrors DemoPluginCounters on examples/ios / examples/android /
+// examples/rn / examples/flutter so the Maestro flows stay bit-identical
 // with the XCTest / Detox / integration_test matrices.
 
 import Foundation

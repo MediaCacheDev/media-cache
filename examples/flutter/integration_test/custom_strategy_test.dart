@@ -1,4 +1,4 @@
-/// End-to-end custom cache-strategy tests for test-app-flutter.
+/// End-to-end custom cache-strategy tests for examples/flutter.
 ///
 /// Sibling to eviction_policy_test.dart - exercises the `ICacheStrategy`
 /// factory registry through Dart `CacheStrategy(type, config)`, reading

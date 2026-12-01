@@ -1,10 +1,10 @@
 Pod::Spec.new do |s|
   s.name         = "DemoPlugins"
   s.version      = "1.0.0"
-  s.summary      = "Tester-only C++ CachePlugin factories + JS counter bridge for test-app-rn"
+  s.summary      = "Tester-only C++ CachePlugin factories + JS counter bridge for examples/rn"
   s.description  = <<-DESC
     Compiles the shared `tester-plugins/demo_plugins.cpp` (symlinked from
-    `ios/DemoPlugins/`) into the test-app-rn iOS binary so the four demo
+    `ios/DemoPlugins/`) into the examples/rn iOS binary so the four demo
     plugin factories (size-guard / hook-counter / key-prefix / evict-veto)
     auto-register at process launch. Also ships a minimal React Native
     native module `DemoPluginCounters` that lets Detox tests query and

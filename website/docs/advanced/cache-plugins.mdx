@@ -234,11 +234,11 @@ Reach-through integrations (all symlinked, never copied):
 
 | App | iOS path | Android path | Host-language binding | E2E runner |
 |-----|---------|--------------|-----------------------|------------|
-| [`test-app-ios`](https://github.com/MediaCacheDev/media-cache/tree/main/test-app-ios/) | `DemoPlugins/` SPM target | - | Direct `@_silgen_name` to the C API | `DemoPluginsE2ETests.swift` (4 XCTest) |
-| [`test-app-android`](https://github.com/MediaCacheDev/media-cache/tree/main/test-app-android/) | - | `app/src/main/cpp/` + CMake (prefab-linked to `:media-cache-android`) | `DemoPluginCounters.kt` over JNI | `PluginE2ETest.kt` (4 instrumented) |
-| [`test-app-rn`](https://github.com/MediaCacheDev/media-cache/tree/main/test-app-rn/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCounters` RN native module | 4 Detox cases in `cache-integration.test.ts` |
-| [`test-app-flutter`](https://github.com/MediaCacheDev/media-cache/tree/main/test-app-flutter/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCountersPlugin.kt` + `DemoPluginCountersChannel.mm` MethodChannel | `integration_test/plugins_test.dart` (4 cases) |
-| [`test-app-ionic`](https://github.com/MediaCacheDev/media-cache/tree/main/test-app-ionic/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` (registers a Capacitor plugin) | `android/app/src/main/cpp/` + CMake (registers a Capacitor plugin) | `DemoPluginCounters` Capacitor plugin | 4 Maestro flows (`.maestro/45-48-plugins-*.yaml`) driving `TestRunnerPage` ops via deep-link |
+| [`examples/ios`](https://github.com/MediaCacheDev/media-cache/tree/main/examples/ios/) | `DemoPlugins/` SPM target | - | Direct `@_silgen_name` to the C API | `DemoPluginsE2ETests.swift` (4 XCTest) |
+| [`examples/android`](https://github.com/MediaCacheDev/media-cache/tree/main/examples/android/) | - | `app/src/main/cpp/` + CMake (prefab-linked to `:media-cache-android`) | `DemoPluginCounters.kt` over JNI | `PluginE2ETest.kt` (4 instrumented) |
+| [`examples/rn`](https://github.com/MediaCacheDev/media-cache/tree/main/examples/rn/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCounters` RN native module | 4 Detox cases in `cache-integration.test.ts` |
+| [`examples/flutter`](https://github.com/MediaCacheDev/media-cache/tree/main/examples/flutter/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCountersPlugin.kt` + `DemoPluginCountersChannel.mm` MethodChannel | `integration_test/plugins_test.dart` (4 cases) |
+| [`examples/ionic`](https://github.com/MediaCacheDev/media-cache/tree/main/examples/ionic/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` (registers a Capacitor plugin) | `android/app/src/main/cpp/` + CMake (registers a Capacitor plugin) | `DemoPluginCounters` Capacitor plugin | 4 Maestro flows (`.maestro/45-48-plugins-*.yaml`) driving `TestRunnerPage` ops via deep-link |
 
 Run `make verify-tester-plugins` from the repo root to confirm all tester-plugin symlinks are intact (it's a prereq of every `e2e-*` target, so any drift fails fast).
 
@@ -277,7 +277,7 @@ const cache = MediaCache.create({
 
 1. **Drop the plugin source into the app's native targets.**
 
-   - iOS: add the `.cpp` to your app's Xcode target (or ship it via a local Podspec - see `test-app-rn/DemoPlugins.podspec` for the reference pattern, which declares `s.dependency "MediaCacheKit"` and compiles the `.cpp` directly into the app's static-lib graph).
+   - iOS: add the `.cpp` to your app's Xcode target (or ship it via a local Podspec - see `examples/rn/DemoPlugins.podspec` for the reference pattern, which declares `s.dependency "MediaCacheKit"` and compiles the `.cpp` directly into the app's static-lib graph).
    - Android: add the `.cpp` to a `CMakeLists.txt` under `android/app/src/main/cpp/` and link it against the `mediacache_jni` prefab module exposed by the `media-cache-android` AAR:
 
      ```cmake
@@ -329,7 +329,7 @@ const cache = MediaCache.create({
 
 ### Native C++ plugins on Flutter
 
-Same pattern, different build system - `test-app-flutter` is the reference:
+Same pattern, different build system - `examples/flutter` is the reference:
 
 - iOS: add a local `DemoPlugins.podspec` (or extend your existing Flutter plugin's podspec) that `s.dependency "MediaCacheKit"` and `s.source_files` points at your `.cpp`.
 - Android: add a module-level `CMakeLists.txt` under `android/app/src/main/cpp/` as above (the prefab consumer pattern is identical to RN).
@@ -350,10 +350,10 @@ Same pattern, different build system - `test-app-flutter` is the reference:
 
 ### Native C++ plugins on Capacitor / Ionic
 
-Same `.cpp` + `CMakeLists.txt` + `DemoPlugins.podspec` pattern as RN - see `test-app-ionic` for the reference. One extra detail unique to Capacitor if your plugin ships a *companion* Capacitor plugin (e.g. for reading back counters):
+Same `.cpp` + `CMakeLists.txt` + `DemoPlugins.podspec` pattern as RN - see `examples/ionic` for the reference. One extra detail unique to Capacitor if your plugin ships a *companion* Capacitor plugin (e.g. for reading back counters):
 
-- **iOS:** Capacitor only auto-registers plugins whose class name appears in the generated `capacitor.config.json` `packageClassList`, and local Podfile pods don't make it in there. Subclass `CAPBridgeViewController` and register your plugin in `capacitorDidLoad()` - there's a worked example at [`test-app-ionic/ios/App/App/MainViewController.swift`](https://github.com/MediaCacheDev/media-cache/tree/main/test-app-ionic/ios/App/App/MainViewController.swift).
-- **Android:** mirror the same registration in `MainActivity.onCreate` via `registerPlugin(YourPlugin::class.java)` - see [`test-app-ionic/android/…/MainActivity.kt`](https://github.com/MediaCacheDev/media-cache/tree/main/test-app-ionic/android/app/src/main/java/dev/mediacache/demo/ionic/android/MainActivity.kt).
+- **iOS:** Capacitor only auto-registers plugins whose class name appears in the generated `capacitor.config.json` `packageClassList`, and local Podfile pods don't make it in there. Subclass `CAPBridgeViewController` and register your plugin in `capacitorDidLoad()` - there's a worked example at [`examples/ionic/ios/App/App/MainViewController.swift`](https://github.com/MediaCacheDev/media-cache/tree/main/examples/ionic/ios/App/App/MainViewController.swift).
+- **Android:** mirror the same registration in `MainActivity.onCreate` via `registerPlugin(YourPlugin::class.java)` - see [`examples/ionic/android/…/MainActivity.kt`](https://github.com/MediaCacheDev/media-cache/tree/main/examples/ionic/android/app/src/main/java/dev/mediacache/demo/ionic/android/MainActivity.kt).
 
 The JS engine takes the plugin objects themselves - there is no registry in a JS runtime for a type name to resolve against (just as its `storage` takes an adapter and its `evictionPolicy` takes a policy object). So each engine's config says it its own way:
 

@@ -21,7 +21,7 @@ import org.junit.Test
  *
  * Mirror tests:
  *   - `MediaCacheKit/Tests/MediaCacheKitTests/EventTypeParityTests.swift`
- *   - `media-cache-react-native/src/__tests__/event-type-parity.test.ts`
+ *   - `js/react-native/src/__tests__/event-type-parity.test.ts`
  *   - `media_cache/test/event_type_parity_test.dart`
  */
 class EventTypeMappingTest {

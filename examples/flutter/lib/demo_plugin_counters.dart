@@ -1,7 +1,7 @@
 /// Thin Dart wrapper around the native DemoPluginCounters MethodChannel.
 ///
 /// Mirrors the same three-method surface as DemoPluginCounters on
-/// test-app-ios / test-app-android / test-app-rn so the integration_test
+/// examples/ios / examples/android / examples/rn so the integration_test
 /// suite can stay bit-identical with the XCTest and Detox matrices.
 ///
 /// Backed by a single MethodChannel registered by the platform layer

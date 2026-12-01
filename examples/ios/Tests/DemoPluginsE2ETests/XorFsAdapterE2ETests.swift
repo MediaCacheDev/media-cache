@@ -1,5 +1,5 @@
 // End-to-end tests for the EXAMPLE "xor-fs" encrypting storage adapter in
-// test-app-ios. The adapter ships only as the copy-paste example at
+// examples/ios. The adapter ships only as the copy-paste example at
 // `tester-plugins/xor_fs_adapter_example.cpp`, compiled into the `DemoPlugins`
 // SwiftPM target here; `CacheConfig.storageAdapterType` selects it.
 //

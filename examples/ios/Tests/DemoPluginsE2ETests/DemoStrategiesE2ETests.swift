@@ -1,4 +1,4 @@
-// End-to-end custom cache-strategy tests for test-app-ios.
+// End-to-end custom cache-strategy tests for examples/ios.
 //
 // Sibling to `DemoEvictionPoliciesE2ETests.swift` - the same `DemoPlugins`
 // target, through the `ICacheStrategy` factory registry. The strategy is

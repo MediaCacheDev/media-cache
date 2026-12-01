@@ -416,7 +416,7 @@ indexing pays off, the filesystem where raw byte throughput matters.
 > | --- | --- |
 > | **Android** (RN / Flutter / Capacitor / native) | the app's `CMakeLists.txt` - `target_sources(... sqlite_adapters_example.cpp sqlite3.c)`, `-w` on the `.c`, defines `SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0 SQLITE_THREADSAFE=1`. |
 > | **iOS - CocoaPods** (RN / Flutter / Capacitor) | the demo Podspec `source_files` glob (add `c`) + `pod_target_xcconfig` defines. |
-> | **iOS - SwiftPM** (`test-app-ios`) | the C++ target's `cSettings`/`cxxSettings` (defines + header search path). |
+> | **iOS - SwiftPM** (`examples/ios`) | the C++ target's `cSettings`/`cxxSettings` (defines + header search path). |
 > | **Desktop tests** (gtest) | `-DMC_BUILD_SQLITE_EXAMPLE_TESTS=ON` compiles it into `mediacache_tests`. |
 >
 > If you'd rather not vendor at all on iOS, link the **system** `libsqlite3`

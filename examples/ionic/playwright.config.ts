@@ -1,5 +1,5 @@
 /**
- * Playwright config for `test-app-ionic` Web - exercises the Capacitor
+ * Playwright config for `examples/ionic` Web - exercises the Capacitor
  * MediaCache plugin against `vite preview` in a real Chromium browser.
  *
  * Maestro covers the **iOS / Android** WebView paths against the same

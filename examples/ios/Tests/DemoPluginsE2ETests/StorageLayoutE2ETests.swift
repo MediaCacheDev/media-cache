@@ -1,4 +1,4 @@
-// End-to-end on-disk layout & filenaming tests for test-app-ios.
+// End-to-end on-disk layout & filenaming tests for examples/ios.
 //
 // Pins the Mirror / Flat / Hashed contract one layer above the C++ unit
 // tests (`libmediacache/tests/test_storage_layout.cpp`) and the JS/Node
@@ -13,8 +13,8 @@
 //
 // Sibling suites (kept in lockstep so a contract change here flags
 // cross-platform):
-//   • Android: test-app-android/.../StorageLayoutE2ETest.kt
-//   • Flutter: test-app-flutter/integration_test/storage_layout_test.dart
+//   • Android: examples/android/.../StorageLayoutE2ETest.kt
+//   • Flutter: examples/flutter/integration_test/storage_layout_test.dart
 
 import XCTest
 import MediaCacheKit

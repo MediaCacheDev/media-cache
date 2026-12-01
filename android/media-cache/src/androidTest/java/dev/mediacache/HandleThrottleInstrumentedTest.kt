@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit
  *                 `testTerminalEventsBypassThrottle`)
  *   • Flutter:   `examples/flutter/integration_test/handle_test.dart`
  *                (`every:200 caps the rate of progress deliveries`)
- *   • JS:        `packages/media-cache/e2e/handle-events.spec.ts`
+ *   • JS:        `js/core/e2e/handle-events.spec.ts`
  *                (`every: ms coalesces rapid progress emissions`,
  *                 `terminal events bypass throttle`)
  *

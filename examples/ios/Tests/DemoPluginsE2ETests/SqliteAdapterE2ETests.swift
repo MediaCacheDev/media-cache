@@ -1,4 +1,4 @@
-// End-to-end tests for the EXAMPLE SQLite adapters in test-app-ios.
+// End-to-end tests for the EXAMPLE SQLite adapters in examples/ios.
 //
 // SQLite is NOT bundled in MediaCacheKit (design §11.4) - the "sqlite" storage +
 // index backend ships only as the copy-paste example at

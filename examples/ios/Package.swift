@@ -2,7 +2,7 @@
 import PackageDescription
 
 // ────────────────────────────────────────────────────────────────────
-//  test-app-ios - local SwiftPM consumer (LOCAL DEV ONLY)
+//  examples/ios - local SwiftPM consumer (LOCAL DEV ONLY)
 // ────────────────────────────────────────────────────────────────────
 //
 // This Package.swift exercises the SAME `.binaryTarget` ABI boundary
@@ -57,7 +57,7 @@ import PackageDescription
 // CocoaPods, and React Native / Capacitor / Flutter consumers
 // always go through CocoaPods (their iOS dep layer is Pods-based).
 //
-// ── Why test-app-ios stays on path: refs ───────────────────────────
+// ── Why examples/ios stays on path: refs ───────────────────────────
 //
 // The cross-platform test apps (test-app-{rn,ionic,flutter}) already
 // exercise the public CocoaPods install path 1:1 via their iOS

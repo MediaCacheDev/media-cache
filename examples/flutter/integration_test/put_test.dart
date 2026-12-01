@@ -1,13 +1,13 @@
-/// End-to-end `MediaCache.put()` parity tests for test-app-flutter.
+/// End-to-end `MediaCache.put()` parity tests for examples/flutter.
 ///
 /// These are the Flutter-side anchors for the cross-SDK `.put()` rollout
 /// (cross-sdk_put_method plan). Other SDKs' anchor suites:
-///   • JS       - packages/media-cache/test/put.test.ts
+///   • JS       - js/core/test/put.test.ts
 ///   • C++      - libmediacache/tests/put_test.cpp
 ///   • Swift    - MediaCacheKit/Tests/MediaCacheKitTests/MediaCachePutTests.swift
 ///   • Kotlin   - media-cache-android/.../MediaCachePutInstrumentedTest.kt
-///   • RN       - test-app-rn/.../TestRunnerScreen `put-*` ops + Detox cases
-///   • Capacitor - test-app-capacitor/.../TestRunnerPage `put-*` flows
+///   • RN       - examples/rn/.../TestRunnerScreen `put-*` ops + Detox cases
+///   • Capacitor - examples/ionic/.../TestRunnerPage `put-*` flows
 ///
 /// Run with:
 ///   flutter test integration_test/put_test.dart -d <device_id>

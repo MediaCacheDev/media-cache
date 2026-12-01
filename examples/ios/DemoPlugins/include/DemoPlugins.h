@@ -2,7 +2,7 @@
 #define DEMO_PLUGINS_H
 
 /*
- * Module umbrella for the DemoPlugins SwiftPM target inside test-app-ios.
+ * Module umbrella for the DemoPlugins SwiftPM target inside examples/ios.
  *
  * The implementation lives in `demo_plugins.cpp`,
  * `demo_eviction_policies.cpp` and `demo_strategies.cpp` - symlinks into the shared repo-root

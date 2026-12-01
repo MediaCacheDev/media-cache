@@ -18,7 +18,7 @@ namespace mediacache {
 
 /**
  * Per-video member store - the native mirror of the web `VideoMemberStore`
- * (`packages/media-cache/src/video/video-member-store.ts`). One per video: it
+ * (`js/core/src/video/video-member-store.ts`). One per video: it
  * captures the parent key from the first manifest/segment request and serves /
  * writes every other request as a **member** under that single composite entry
  * (design §3b, §4n), so a section warmed by `get({range})` and a section played

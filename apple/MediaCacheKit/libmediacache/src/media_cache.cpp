@@ -245,7 +245,7 @@ static std::string generateUuidV4() {
 }
 
 // Extract the URL basename + its extension. Mirrors the JS helpers
-// `extractFilename` / `getExtension` in `packages/media-cache/src/cache-key.ts`
+// `extractFilename` / `getExtension` in `js/core/src/cache-key.ts`
 // so the C++ engine and the JS surface produce byte-for-byte identical
 // filenames when both walk the same URL.
 static std::string extractUrlFilename(const std::string& url) {
@@ -273,7 +273,7 @@ static std::string urlExtension(const std::string& url) {
 //      per-call `naming` is empty.
 //   4. URL basename.
 //
-// Mirrors `resolveFilename()` in `packages/media-cache/src/cache-key.ts`.
+// Mirrors `resolveFilename()` in `js/core/src/cache-key.ts`.
 static std::string resolveFilenameForPut(const std::string& url,
                                          const GetOptions& opts,
                                          const std::string& cacheNaming) {

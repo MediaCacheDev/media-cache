@@ -21,9 +21,9 @@ import java.io.File
 import java.util.UUID
 
 /**
- * End-to-end plugin tests for test-app-android.
+ * End-to-end plugin tests for examples/android.
  *
- * Mirrors `test-app-ios/Tests/DemoPluginsE2ETests/DemoPluginsE2ETests.swift`
+ * Mirrors `examples/ios/Tests/DemoPluginsE2ETests/DemoPluginsE2ETests.swift`
  * so the same cases - sanity / size guard / key-prefix / eviction veto - run
  * bit-identically against the same shared C++ plugin sources
  * (`tester-plugins/demo_plugins.cpp`).

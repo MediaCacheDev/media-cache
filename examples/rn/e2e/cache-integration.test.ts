@@ -1068,8 +1068,8 @@ describe("MediaCache Integration", () => {
   // ── Plugin e2e: drives the four demo C++ `CachePlugin` factories from
   // `tester-plugins/demo_plugins.cpp`, compiled into the test app via
   // DemoPlugins.podspec (iOS) + app/src/main/cpp/CMakeLists.txt (Android).
-  // Parallels test-app-ios/Tests/DemoPluginsE2ETests and
-  // test-app-android/app/src/androidTest PluginE2ETest.kt so the exact
+  // Parallels examples/ios/Tests/DemoPluginsE2ETests and
+  // examples/android/app/src/androidTest PluginE2ETest.kt so the exact
   // same four scenarios run bit-identically on every platform.
 
   it("plugin: library loaded + 4 factories registered", async () => {
@@ -1152,8 +1152,8 @@ describe("MediaCache Integration", () => {
   // ── Custom eviction policy e2e: drives the three demo C++ `IEvictionPolicy`
   // factories from `tester-plugins/demo_eviction_policies.cpp`, compiled
   // alongside the plugin factories into the same tester-plugins target.
-  // Parallels test-app-ios/Tests/DemoPluginsE2ETests/DemoEvictionPoliciesE2ETests
-  // and test-app-android/app/src/androidTest EvictionPolicyE2ETest.kt.
+  // Parallels examples/ios/Tests/DemoPluginsE2ETests/DemoEvictionPoliciesE2ETests
+  // and examples/android/app/src/androidTest EvictionPolicyE2ETest.kt.
 
   it("policy: library loaded + 3 factories registered", async () => {
     const r = await tapAndWaitForResult("policy-loaded");
@@ -1192,8 +1192,8 @@ describe("MediaCache Integration", () => {
   // the app via DemoPlugins.podspec (iOS) + app/src/main/cpp/CMakeLists.txt
   // (Android) + a fetched amalgamation. Proves the RN app can run on a
   // host-authored native backend selected by `indexAdapterType` /
-  // `storageAdapterType`. Parallels test-app-ios SqliteAdapterE2ETests and
-  // test-app-android SqliteAdapterE2ETest.kt.
+  // `storageAdapterType`. Parallels examples/ios SqliteAdapterE2ETests and
+  // examples/android SqliteAdapterE2ETest.kt.
 
   it("sqlite: example linked + 'sqlite' factories registered", async () => {
     const r = await tapAndWaitForResult("sqlite-loaded");
@@ -1244,8 +1244,8 @@ describe("MediaCache Integration", () => {
   });
 
   // The EXAMPLE encrypting storage adapter from
-  // tester-plugins/xor_fs_adapter_example.cpp. Parallels test-app-ios
-  // XorFsAdapterE2ETests and test-app-android XorFsAdapterE2ETest.kt, which
+  // tester-plugins/xor_fs_adapter_example.cpp. Parallels examples/ios
+  // XorFsAdapterE2ETests and examples/android XorFsAdapterE2ETest.kt, which
   // also check the files on disk hold no plaintext.
   it("xor-fs: sealed bytes read back plain through the C++ storage adapter", async () => {
     const r = await tapAndWaitForResult("xor-fs-storage");
@@ -1776,7 +1776,7 @@ describe("MediaCache Video Playback", () => {
 
   // V7.7 - dual-core parity: the C++ core (this native run) must satisfy the
   // exact same cacheProgress push invariants that the RN-web run asserts against
-  // the JS core (see test-app-rn/e2e/web-runtime.spec.ts). Guards the original
+  // the JS core (see examples/rn/e2e/web-runtime.spec.ts). Guards the original
   // RN-Android regression (key mismatch → onCacheProgress never fired).
   it("V7.7 cacheProgress push parity (native C++ core)", async () => {
     const r = await tapAndWaitForResult("video-cache-progress-parity", VIDEO_TIMEOUT);

@@ -1,10 +1,10 @@
 /// End-to-end tests for the EXAMPLE `"xor-fs"` encrypting storage adapter in
-/// test-app-flutter. The adapter comes from the shared
+/// examples/flutter. The adapter comes from the shared
 /// `tester-plugins/xor_fs_adapter_example.cpp` compiled into the app target
 /// (DemoPlugins.podspec on iOS, app/src/main/cpp on Android); Dart selects it
 /// with `CacheConfig(storageAdapterType: 'xor-fs')`.
 ///
-/// Mirrors test-app-ios XorFsAdapterE2ETests.swift and test-app-android
+/// Mirrors examples/ios XorFsAdapterE2ETests.swift and examples/android
 /// XorFsAdapterE2ETest.kt.
 ///
 /// Run with:

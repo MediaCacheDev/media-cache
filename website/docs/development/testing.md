@@ -101,7 +101,7 @@ What you need depends on how deep into the matrix you go:
 | Fixtures / any e2e | ffmpeg + ffprobe (`brew install ffmpeg`) |
 | iOS / macOS | Xcode + an iPhone simulator; CocoaPods |
 | Android | Android SDK + NDK, `ANDROID_HOME`, an AVD named `Pixel_9_Pro` |
-| RN e2e | Detox (dev dependency of `test-app-rn`) + the platform toolchains |
+| RN e2e | Detox (dev dependency of `examples/rn`) + the platform toolchains |
 | Ionic e2e | Maestro CLI |
 | Flutter | Flutter SDK |
 | Coverage reports | lcov + genhtml (`brew install lcov`) |

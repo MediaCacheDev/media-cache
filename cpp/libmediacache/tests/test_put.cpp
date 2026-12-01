@@ -1,6 +1,6 @@
 // Tests for MediaCache::put - the cross-SDK "store an arbitrary blob"
 // counterpart to get(). Mirrors the JS vitest suite in
-// packages/media-cache/src/__tests__/media-cache.test.ts > describe("put").
+// js/core/src/__tests__/media-cache.test.ts > describe("put").
 //
 // Covers:
 // - put with URL: derives key, writes bytes, populates entry.

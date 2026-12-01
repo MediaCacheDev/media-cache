@@ -1,6 +1,6 @@
 /// Video playback integration tests for media_cache.
 ///
-/// Mirrors the RN (`test-app-rn`) and Capacitor (`test-app-ionic`) video op sets
+/// Mirrors the RN (`examples/rn`) and Capacitor (`examples/ionic`) video op sets
 /// so the same §V1/V2/V7 cases run through the Flutter stack:
 /// Dart `VideoPlayerController.cached` → MethodChannel → Kotlin/Swift plugin →
 /// native ExoPlayer / AVPlayer → C++ libmediacache.

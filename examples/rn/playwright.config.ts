@@ -1,5 +1,5 @@
 /**
- * Playwright config for `test-app-rn` Web - exercises the **RN Web**
+ * Playwright config for `examples/rn` Web - exercises the **RN Web**
  * (Expo Web / `react-native-web`) runtime in a real Chromium browser.
  *
  * Detox covers the iOS / Android RN runtimes against the same

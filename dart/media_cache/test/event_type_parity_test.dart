@@ -18,7 +18,7 @@ import 'package:media_cache/src/types.dart';
 /// Mirror tests:
 ///   - `media-cache-android/src/test/java/dev/mediacache/EventTypeMappingTest.kt`
 ///   - `MediaCacheKit/Tests/MediaCacheKitTests/EventTypeParityTests.swift`
-///   - `media-cache-react-native/src/__tests__/event-type-parity.test.ts`
+///   - `js/react-native/src/__tests__/event-type-parity.test.ts`
 void main() {
   group('EventType - C++ canonical-enum parity', () {
     // Source of truth: the C++ canonical enum order.

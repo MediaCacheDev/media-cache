@@ -1,10 +1,10 @@
 Pod::Spec.new do |s|
   s.name         = "DemoPlugins"
   s.version      = "1.0.0"
-  s.summary      = "Tester-only C++ CachePlugin factories + Flutter MethodChannel bridge for test-app-flutter"
+  s.summary      = "Tester-only C++ CachePlugin factories + Flutter MethodChannel bridge for examples/flutter"
   s.description  = <<-DESC
     Compiles the shared `tester-plugins/demo_plugins.cpp` (symlinked from
-    `ios/DemoPlugins/`) into the test-app-flutter iOS binary so the four
+    `ios/DemoPlugins/`) into the examples/flutter iOS binary so the four
     demo plugin factories (size-guard / hook-counter / key-prefix /
     evict-veto) auto-register at process launch. Also ships a minimal
     Flutter MethodChannel handler - `dev.mediacache.demo.flutter/plugin_counters`

@@ -14,8 +14,8 @@
  *     (custom cache-strategy factory counters, `tester-plugins/demo_strategies.cpp`)
  *
  * Used exclusively by the Maestro flows and the `TestRunnerPage` ops -
- * never by production code. Mirrors DemoPluginCounters on test-app-ios /
- * test-app-android / test-app-rn / test-app-flutter so the e2e matrices
+ * never by production code. Mirrors DemoPluginCounters on examples/ios /
+ * examples/android / examples/rn / examples/flutter so the e2e matrices
  * stay bit-identical across platforms.
  */
 import { registerPlugin } from '@capacitor/core';

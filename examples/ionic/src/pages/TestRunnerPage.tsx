@@ -2278,7 +2278,7 @@ const TestRunnerPage: React.FC = () => {
     //    app can select a host-authored native backend by type name -
     //    "sqlite" is NOT part of the cache core; it's compiled into the App
     //    binary by the DemoPlugins pod / CMake from the shared example + a
-    //    fetched amalgamation. Parallels test-app-ios/android/rn/flutter.
+    //    fetched amalgamation. Parallels examples/{ios,android,rn,flutter}.
     {
       id: 'sqlite-loaded',
       label: 'sqlite: example linked + "sqlite" factories registered',
@@ -2802,7 +2802,7 @@ const TestRunnerPage: React.FC = () => {
     // through the Capacitor bridge (JS proxy → native plugin → C++
     // engine on iOS/Android, JS engine on web). Matches the
     // `put-with-url`, `put-without-url` and `put-persists-defaults`
-    // ops in test-app-rn for cross-binding parity.
+    // ops in examples/rn for cross-binding parity.
     {
       id: 'put-with-url',
       label: 'put: stores entry against url and key is round-trippable',

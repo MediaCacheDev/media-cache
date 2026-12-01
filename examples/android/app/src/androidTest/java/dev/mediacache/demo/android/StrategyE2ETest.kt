@@ -20,7 +20,7 @@ import java.io.File
 import java.util.UUID
 
 /**
- * End-to-end custom cache-strategy tests for test-app-android.
+ * End-to-end custom cache-strategy tests for examples/android.
  *
  * Sibling to [EvictionPolicyE2ETest] - the same shared libtester_plugins.so,
  * through the `ICacheStrategy` factory registry. The strategy is

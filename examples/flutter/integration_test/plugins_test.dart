@@ -1,7 +1,7 @@
-/// End-to-end plugin tests for test-app-flutter.
+/// End-to-end plugin tests for examples/flutter.
 ///
-/// Mirrors test-app-ios (DemoPluginsE2ETests.swift), test-app-android
-/// (PluginE2ETest.kt) and test-app-rn (cache-integration.test.ts):
+/// Mirrors examples/ios (DemoPluginsE2ETests.swift), examples/android
+/// (PluginE2ETest.kt) and examples/rn (cache-integration.test.ts):
 /// a user-authored C++ `CachePlugin` subclass is dropped into the app
 /// target via the shared `tester-plugins/` source tree, its
 /// `__attribute__((constructor))` fires at process launch, and from

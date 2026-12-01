@@ -1,4 +1,4 @@
-/// End-to-end GetOptions field-set parity tests for test-app-flutter.
+/// End-to-end GetOptions field-set parity tests for examples/flutter.
 ///
 /// These are the Flutter-side anchors for the cross-SDK config + per-request
 /// shape alignment. That work added

@@ -21,7 +21,7 @@ namespace mediacache {
  * `download_manager.h` -> `range_store.h`).
  *
  * Mirrors the JS `StorageLayout` type in
- * `packages/media-cache/src/types.ts`:
+ * `js/core/src/types.ts`:
  *
  * - `Mirror` (default) - sanitised cacheKey path segments become folders.
  *   `https://example.com/company/team/img.png` ->

@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Discovers libmediacache_jni.so + `mediacache/*.h` headers via the prefab
 # metadata shipped inside the media-cache-android AAR. Requires:
 #   - media-cache-android/build.gradle   → buildFeatures { prefabPublishing true } + prefab { mediacache_jni { … } }
-#   - test-app-android/app/build.gradle.kts → buildFeatures { prefab = true }
+#   - examples/android/app/build.gradle.kts → buildFeatures { prefab = true }
 #
 # After find_package, the imported target `media-cache::mediacache_jni`
 # exposes include dirs + the .so to link against.

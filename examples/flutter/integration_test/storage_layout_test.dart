@@ -1,4 +1,4 @@
-/// End-to-end on-disk layout & filenaming tests for test-app-flutter.
+/// End-to-end on-disk layout & filenaming tests for examples/flutter.
 ///
 /// Pins the Mirror / Flat / Hashed contract one layer above the C++ unit
 /// tests (`libmediacache/tests/test_storage_layout.cpp`) and the JS/Node
@@ -14,8 +14,8 @@
 ///
 /// Sibling suites (kept in lockstep so a contract change here flags
 /// cross-platform):
-///   • Android: test-app-android/.../StorageLayoutE2ETest.kt
-///   • iOS:     test-app-ios/Tests/DemoPluginsE2ETests/StorageLayoutE2ETests.swift
+///   • Android: examples/android/.../StorageLayoutE2ETest.kt
+///   • iOS:     examples/ios/Tests/DemoPluginsE2ETests/StorageLayoutE2ETests.swift
 ///
 /// Run with:
 ///   flutter test integration_test/storage_layout_test.dart -d <device_id>

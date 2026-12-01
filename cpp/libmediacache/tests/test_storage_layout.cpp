@@ -2,11 +2,11 @@
 // (`Mirror`, `Flat`, `Hashed`) and pin the path-derivation invariants.
 //
 // The path-shape contract has to agree with the JS-side helpers in
-// `packages/media-cache/src/cache-key.ts` (mirrorPath/flatPath/hashedPath)
+// `js/core/src/cache-key.ts` (mirrorPath/flatPath/hashedPath)
 // so adapters built on libmediacache and the Node FS adapter produce
 // byte-for-byte identical on-disk trees for the same `(layout, key,
 // filename)` triple. The unit tests below pin the C++ side; the JS side
-// is pinned in `packages/media-cache/src/__tests__/storage-layout.test.ts`.
+// is pinned in `js/core/src/__tests__/storage-layout.test.ts`.
 
 #include <gtest/gtest.h>
 #include <cstdint>

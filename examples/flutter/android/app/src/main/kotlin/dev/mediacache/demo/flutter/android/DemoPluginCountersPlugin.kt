@@ -8,7 +8,7 @@ import io.flutter.plugin.common.MethodChannel
  * plugin library (libtester_plugins.so).
  *
  * Registered from [MainActivity.configureFlutterEngine]. Mirrors
- * DemoPluginCounters on test-app-ios / test-app-android / test-app-rn so
+ * DemoPluginCounters on examples/ios / examples/android / examples/rn so
  * the e2e tests can query + reset the per-hook counters that the shared
  * `tester-plugins/demo_plugins.cpp` maintains.
  */

@@ -241,7 +241,7 @@ test.describe('RN Web - video playback', () => {
 
   // V7.7 - dual-core parity: the JS core (this web run) must satisfy the exact
   // same cacheProgress push invariants the native C++ run asserts in
-  // test-app-rn/e2e/cache-integration.test.ts. Same op id, identical verdict
+  // examples/rn/e2e/cache-integration.test.ts. Same op id, identical verdict
   // shape → one push contract across both cores.
   test('V7.7 cacheProgress push parity (web JS core)', async ({ page }) => {
     const r = await run(page, 'video-cache-progress-parity');

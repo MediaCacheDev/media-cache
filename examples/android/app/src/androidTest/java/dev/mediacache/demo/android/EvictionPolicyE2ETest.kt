@@ -21,7 +21,7 @@ import java.io.File
 import java.util.UUID
 
 /**
- * End-to-end eviction-policy tests for test-app-android.
+ * End-to-end eviction-policy tests for examples/android.
  *
  * Sibling to [PluginE2ETest] - exercises the SAME shared tester-plugins
  * library (libtester_plugins.so) but through the custom

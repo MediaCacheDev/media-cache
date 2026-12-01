@@ -144,7 +144,7 @@ make install-test-apps
 The test apps' `package.json` / `pubspec.yaml` look exactly like a public consumer's:
 
 ```json
-// test-app-rn/package.json
+// examples/rn/package.json
 "dependencies": {
   "media-cache": "^1.0.0",
   "media-cache-react-native": "^1.0.0",
@@ -153,7 +153,7 @@ The test apps' `package.json` / `pubspec.yaml` look exactly like a public consum
 ```
 
 ```yaml
-# test-app-flutter/pubspec.yaml
+# examples/flutter/pubspec.yaml
 dependencies:
   media_cache: ^1.0.0
   media_cache_video_player: ^2.11.1

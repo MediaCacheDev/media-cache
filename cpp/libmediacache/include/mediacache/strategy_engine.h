@@ -516,7 +516,7 @@ private:
 
     /**
      * Derive the on-disk filename for a fetched entry. Mirrors
-     * `resolveFilename()` in `packages/media-cache/src/cache-key.ts`:
+     * `resolveFilename()` in `js/core/src/cache-key.ts`:
      * `opts.filename > opts.naming > config.naming > URL basename`.
      */
     std::string resolveDownloadFilename(const std::string& url,
