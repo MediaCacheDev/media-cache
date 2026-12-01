@@ -125,6 +125,7 @@ import {
   LuZap,
 } from "react-icons/lu";
 
+import { CURRENT_VERSIONS } from "../../versions.generated";
 import Colophon from "../Colophon";
 import { docsPath } from "./docsLinks";
 import { ConfiguratorHero } from "./Hero";
@@ -247,6 +248,19 @@ function isCppCore(ctx: ConfigContext): boolean {
   }
   return false;
 }
+
+/**
+ * The app runs the C++ core on iOS, so its Podfile needs our CocoaPods spec
+ * repo: MediaCacheKit isn't on CocoaPods Trunk, which stopped taking new pods.
+ */
+function iosOnCppCore(ctx: ConfigContext): boolean {
+  if (!ctx.targetPlatforms.includes("ios")) return false;
+  if (ctx.platform === "react-native" || ctx.platform === "ionic") return ctx.singleSelections.iosBackend !== "js";
+  return ctx.platform === "flutter";
+}
+
+const PODFILE_SOURCES = `source 'https://cdn.cocoapods.org/'
+source 'https://github.com/MediaCacheDev/podspecs.git'`;
 
 function isHybrid(ctx: ConfigContext): boolean {
   return ["react-native", "flutter", "ionic"].includes(ctx.platform);
@@ -5799,11 +5813,14 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     options: StreamingSessionOptions(prefetchSeconds: ${vnum.prefetch}, fetchAheadSeconds: ${vnum.fetchAhead})`
         : "";
     return {
-      install: `# CocoaPods - Podfile (CMediaCache comes in transitively)
-pod 'MediaCacheKit', '~> 1.0'
+      install: `# CocoaPods - Podfile. MediaCacheKit is in our spec repo, not on Trunk;
+# keep the CDN line too, or every other pod stops resolving.
+${PODFILE_SOURCES}
+
+pod 'MediaCacheKit', '~> 1.0'   # CMediaCache comes in transitively
 
 # Swift Package Manager - Package.swift, or Xcode > Add Package Dependencies
-# .package(url: "https://github.com/MediaCacheDev/media-cache", from: "1.0.0")`,
+# .package(url: "https://github.com/MediaCacheDev/media-cache", from: "${CURRENT_VERSIONS.MediaCacheKit}")`,
       init: `import MediaCacheKit
 ${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.swift.join("\n")}\n` : ""}${
         swiftLines.length === 0
@@ -6045,7 +6062,7 @@ ${ktLines.join("\n")}
 val cache = MediaCache.create(context, config)`
     }`;
     return {
-      install: '// Add to build.gradle.kts:\nimplementation("dev.mediacache:media-cache:1.0.0")',
+      install: `// Add to build.gradle.kts:\nimplementation("dev.mediacache:media-cache:${CURRENT_VERSIONS["media-cache-android"]}")`,
       init: `${kotlinImports(ktBody).join("\n")}\n${ktBody}`,
       usage: `// Image / file - cache.get returns a Handle: awaitable + observable.
 val handle = cache.get(${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}") // stable cache key - resolveSignedUrl mints the URL` : `"https://cdn.example.com/image.jpg")`}
@@ -6809,7 +6826,17 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     options: { prefetchSeconds: ${rnVnum.prefetch}, fetchAheadSeconds: ${rnVnum.fetchAhead} },`
         : "";
     return {
-      install: `npm install ${[...pkgs].join(" ")}`,
+      install: `npm install ${[...pkgs].join(" ")}${
+        iosOnCppCore(ctx)
+          ? `
+
+# iOS: add our CocoaPods spec repo to ios/Podfile once, then install pods.
+# Expo: list "media-cache-react-native" under "plugins" in app.json
+# instead, and every expo prebuild adds it.
+npx media-cache-react-native setup-ios
+cd ios && pod install && cd ..`
+          : ""
+      }`,
       init: initCode,
       usage: `${(() => {
         // Hook style (default) vs bare backend get() - mirrors the Hooks picker.
@@ -7068,12 +7095,19 @@ function Player({ url }) {
     // Android and iOS. Desktop still needs an absolute `basePath`, and that is
     // where the package belongs - in the app, not in this snippet.
     const flutterImports = ["import 'package:media_cache/media_cache.dart';"];
-    const flutterDeps = ["  media_cache: ^1.0.0"];
-    flutterDeps.push("  media_cache_video_player: ^1.0.0  # cache-backed video playback");
+    const flutterDeps = [`  media_cache: ^${CURRENT_VERSIONS.media_cache}`];
+    flutterDeps.push(`  media_cache_video_player: ^${CURRENT_VERSIONS.media_cache_video_player}  # cache-backed video playback`);
     return {
       install: `# pubspec.yaml
 dependencies:
-${flutterDeps.join("\n")}`,
+${flutterDeps.join("\n")}${
+        iosOnCppCore(ctx)
+          ? `
+
+# iOS: add our CocoaPods spec repo at the top of ios/Podfile:
+${PODFILE_SOURCES.split("\n").map((l) => `#   ${l}`).join("\n")}`
+          : ""
+      }`,
       init: `${flutterImports.join("\n")}
 ${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.dart.join("\n")}\n` : ""}
 // Flutter cache plugin targets iOS + Android only.
@@ -7408,7 +7442,12 @@ await controller.initialize();
       // as the React Native line above. `cap sync` is what copies the plugin's
       // native halves into the iOS / Android projects, so the snippet is only
       // copy-paste complete with it.
-      install: `npm install media-cache media-cache-capacitor${customLoggerOn(ctx) ? " pino" : ""}
+      install: `npm install media-cache media-cache-capacitor${customLoggerOn(ctx) ? " pino" : ""}${
+        iosOnCppCore(ctx)
+          ? `
+npx media-cache-capacitor setup-ios   # once: adds our CocoaPods spec repo to ios/App/Podfile`
+          : ""
+      }
 npx cap sync`,
       // `MediaCache.create` calls the factory for the running platform only:
       // `NativeMediaCache` drives the iOS / Android SDKs over the plugin
