@@ -264,8 +264,9 @@ write_inplace "android/media-cache/build.gradle" \
 #
 # React Native, Capacitor and both Flutter plugins pull in the AAR and
 # MediaCacheKit. The AAR reference is the exact native version (Gradle
-# resolves upward on conflict); the podspecs take any release of the same
-# major from it on, so an app can add a newer MediaCacheKit itself.
+# resolves upward on conflict); the podspecs and the Flutter plugins' Swift
+# packages take any release of the same major from it on, so an app can add
+# a newer MediaCacheKit itself.
 
 NATIVE_NEXT_MAJOR="$(( ${MEDIA_CACHE_NATIVE_VERSION%%.*} + 1 )).0"
 
@@ -286,15 +287,30 @@ bump_kit_dep() {
     "s|^  s\.dependency ['\"]MediaCacheKit['\"].*\$|$line|"
 }
 
+# bump_spm_dep <file>
+bump_spm_dep() {
+  local file="$1" v="$MEDIA_CACHE_NATIVE_VERSION"
+  local range="\"$v\"..<\"$NATIVE_NEXT_MAJOR.0\""
+  write_inplace "$file" "media-cache Swift package → $v..<$NATIVE_NEXT_MAJOR.0" \
+    "\.package\(url: \"https://github\.com/MediaCacheDev/media-cache\", $(regex_escape "$range")\)" \
+    "s|(\.package\(url: \"https://github\.com/MediaCacheDev/media-cache\", ).*\)|\1$range)|"
+}
+
 bump_aar_ref "js/react-native/android/build.gradle"
 bump_aar_ref "js/capacitor/android/build.gradle"
 bump_aar_ref "dart/media_cache/android/build.gradle"
 bump_aar_ref "dart/media_cache_video_player_android/android/build.gradle.kts"
+bump_aar_ref "examples/android/app/build.gradle.kts"
+bump_aar_ref "examples/flutter/android/app/build.gradle.kts"
 
 bump_kit_dep "js/react-native/media-cache-react-native.podspec" '"'
 bump_kit_dep "js/capacitor/MediaCacheCapacitor.podspec" "'"
 bump_kit_dep "dart/media_cache/ios/media_cache.podspec" "'"
 bump_kit_dep "dart/media_cache_video_player_avfoundation/darwin/media_cache_video_player_avfoundation.podspec" "'"
+
+bump_spm_dep "dart/media_cache/ios/media_cache/Package.swift"
+bump_spm_dep "dart/media_cache_video_player_avfoundation/darwin/media_cache_video_player_avfoundation/Package.swift"
+bump_spm_dep "examples/flutter/demo_plugins/ios/demo_plugins/Package.swift"
 
 # ── 4b. C++ core CMake project version ───────────────────────────────
 #

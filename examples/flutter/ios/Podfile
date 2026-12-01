@@ -47,11 +47,6 @@ target 'Runner' do
   # for the Runner's aggregate Pods target.
   use_frameworks! :linkage => :static
 
-  # Tester-only pod that compiles the shared tester-plugins/*.cpp into
-  # the Runner binary and exposes a plugin-counter MethodChannel for the
-  # integration_test suite. Never shipped to end users.
-  pod 'DemoPlugins', :path => '..'
-
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
   target 'RunnerTests' do
     inherit! :search_paths

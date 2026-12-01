@@ -379,7 +379,7 @@ final cache = await MediaCache.create(CacheConfig(
   // ── Identity & location ─────────────────────────────────────────
   location: CacheLocation.cache,                    // cache (default) | files | documents - see the table below
   name: 'mediacache',                               // directory name under the resolved location
-  basePath: null,                                   // absolute path; wins over location + name. Required on desktop
+  basePath: null,                                   // absolute path; wins over location + name
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
   layout: 'mirror',                                 // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
@@ -494,7 +494,7 @@ final cache = await MediaCache.create(CacheConfig(
   indexAdapterConfig: null,
   http: null,                                       // desktop only: a Dart HttpTransport instead of the platform client (see § HTTP transport in Dart)
 
-  // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
+  // ── Web-only (ignored on Android / iOS) ───────────
   webStorageType: WebStorageType.cacheApi,          // cacheApi | indexeddb | opfs
   webCacheName: 'mediacache',
   webServiceWorkerUrl: null,                        // register a SW for fetch interception on Flutter web

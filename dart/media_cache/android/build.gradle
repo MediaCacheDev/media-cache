@@ -7,21 +7,21 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath("com.android.tools.build:gradle:8.4.0")
+        classpath("com.android.tools.build:gradle:9.1.1")
+        // Not applied here: AGP 9 compiles Kotlin itself, and with AGP 8 the
+        // Flutter Gradle plugin applies kotlin-android from this classpath.
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.20")
     }
 }
 
-rootProject.allprojects {
+allprojects {
     repositories {
         google()
         mavenCentral()
-        // Consume the published media-cache-android AAR from ~/.m2.
-        mavenLocal()
     }
 }
 
 apply plugin: "com.android.library"
-apply plugin: "kotlin-android"
 
 android {
     namespace = "dev.mediacache.flutter"
@@ -33,7 +33,7 @@ android {
 
     sourceSets {
         main {
-            kotlin.srcDirs += "src/main/kotlin"
+            java.srcDirs += "src/main/kotlin"
         }
     }
 
@@ -41,16 +41,16 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
 
-    kotlinOptions {
-        jvmTarget = "17"
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 
 dependencies {
-    // Resolved from mavenLocal() (staged by `make build-aar`) during dev,
-    // and from the public Maven repo after the SDK is released. The bridge
-    // plugin doesn't care where the AAR comes from - only that the coord
-    // resolves to a valid `dev.mediacache:media-cache:1.0.0` AAR.
+    // Maven Central once released; the tester app adds mavenLocal(), where
+    // `make build-aar` stages it.
     implementation 'dev.mediacache:media-cache:1.0.0'
 }

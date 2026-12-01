@@ -59,6 +59,7 @@
 #   make install-test-app-rn      # pack-core + pack-rn + npm install <tgz> in examples/rn
 #   make install-test-app-ionic   # pack-core + pack-capacitor + npm install <tgz> in examples/ionic
 #   make install-test-apps    # both of the above
+#   make install-test-app-flutter-ios  # + the local SwiftPM mirror for examples/flutter/ios
 #   make reset-rn-metro       # clear Metro / watchman / haste-map caches (fixes TreeFS errors)
 #   make clean                # wipe all build caches (iOS, Android, C++, Flutter)
 #
@@ -236,7 +237,7 @@ QUIET := scripts/quiet-build.sh
         mongo-status \
         clean-local-registries \
         pack-core pack-rn pack-capacitor pack-all \
-        install-test-app-rn install-test-app-ionic install-test-app-flutter install-test-apps \
+        install-test-app-rn install-test-app-ionic install-test-app-flutter install-test-app-flutter-ios install-test-apps \
         launch-test-app-android launch-test-app-ios \
         launch-test-app-rn-android launch-test-app-rn-ios launch-test-app-rn-web \
         launch-test-app-ionic-android launch-test-app-ionic-ios launch-test-app-ionic-web \
@@ -759,10 +760,10 @@ PLUGIN_LINKS := \
 	examples/rn/android/app/src/main/cpp/demo_plugins.h \
 	examples/rn/android/app/src/main/cpp/demo_eviction_policies.cpp \
 	examples/rn/android/app/src/main/cpp/demo_eviction_policies.h \
-	examples/flutter/ios/DemoPlugins/demo_plugins.cpp \
-	examples/flutter/ios/DemoPlugins/demo_plugins.h \
-	examples/flutter/ios/DemoPlugins/demo_eviction_policies.cpp \
-	examples/flutter/ios/DemoPlugins/demo_eviction_policies.h \
+	examples/flutter/demo_plugins/ios/demo_plugins/Sources/demo_plugins/demo_plugins.cpp \
+	examples/flutter/demo_plugins/ios/demo_plugins/Sources/demo_plugins/demo_plugins.h \
+	examples/flutter/demo_plugins/ios/demo_plugins/Sources/demo_plugins/demo_eviction_policies.cpp \
+	examples/flutter/demo_plugins/ios/demo_plugins/Sources/demo_plugins/demo_eviction_policies.h \
 	examples/flutter/android/app/src/main/cpp/demo_plugins.cpp \
 	examples/flutter/android/app/src/main/cpp/demo_plugins.h \
 	examples/flutter/android/app/src/main/cpp/demo_eviction_policies.cpp \
@@ -783,8 +784,8 @@ PLUGIN_LINKS := \
 	examples/rn/ios/DemoPlugins/sqlite_adapters_example.h \
 	examples/rn/android/app/src/main/cpp/sqlite_adapters_example.cpp \
 	examples/rn/android/app/src/main/cpp/sqlite_adapters_example.h \
-	examples/flutter/ios/DemoPlugins/sqlite_adapters_example.cpp \
-	examples/flutter/ios/DemoPlugins/sqlite_adapters_example.h \
+	examples/flutter/demo_plugins/ios/demo_plugins/Sources/demo_plugins/sqlite_adapters_example.cpp \
+	examples/flutter/demo_plugins/ios/demo_plugins/Sources/demo_plugins/sqlite_adapters_example.h \
 	examples/flutter/android/app/src/main/cpp/sqlite_adapters_example.cpp \
 	examples/flutter/android/app/src/main/cpp/sqlite_adapters_example.h \
 	examples/ionic/ios/DemoPlugins/sqlite_adapters_example.cpp \
@@ -982,10 +983,13 @@ build-bridge-flutter-android: build-aar install-test-app-flutter
 	@$(QUIET) flutter-android-bridge -- \
 		bash -c "cd examples/flutter/android && ./gradlew :media_cache:assembleDebug"
 
-# On Apple the bridge is a pod, so the compiler is the demo app's Pods project.
-# `pod install` runs first because a bridge that gained or lost a source file
-# leaves the generated pbxproj stale, and a stale target compiles the old file
-# list - which would defeat the point of the check.
+# On Apple the RN and Capacitor bridges are pods, so the compiler is the demo
+# app's Pods project. `pod install` runs first because a bridge that gained or
+# lost a source file leaves the generated pbxproj stale, and a stale target
+# compiles the old file list - which would defeat the point of the check.
+# Flutter builds its plugins as Swift packages, which only resolve inside an
+# app (`../FlutterFramework` is a path Flutter generates), so its bridge check
+# is a simulator build of the demo app.
 build-bridge-rn-ios: build-xcframework install-test-app-rn
 	@echo "🔨 Compiling the React Native iOS bridge (pod media-cache-react-native)..."
 	@$(QUIET) rn-ios-bridge -- bash -c "\
@@ -1000,12 +1004,10 @@ build-bridge-capacitor-ios: build-xcframework install-test-app-ionic
 		xcodebuild -project Pods/Pods.xcodeproj -target MediaCacheCapacitor \
 			-configuration Debug -sdk iphonesimulator build"
 
-build-bridge-flutter-ios: build-xcframework install-test-app-flutter
-	@echo "🔨 Compiling the Flutter iOS bridge (pod media_cache)..."
+build-bridge-flutter-ios: install-test-app-flutter-ios
+	@echo "🔨 Compiling the Flutter iOS bridge (Swift package media_cache)..."
 	@$(QUIET) flutter-ios-bridge -- bash -c "\
-		cd examples/flutter/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install && \
-		xcodebuild -project Pods/Pods.xcodeproj -target media_cache \
-			-configuration Debug -sdk iphonesimulator build"
+		cd examples/flutter && flutter build ios --simulator --debug"
 
 # The web halves are plain TypeScript, so the compiler is tsc. Capacitor has a
 # real build (tsc + rollup); RN ships source and is only ever typechecked.
@@ -1094,20 +1096,20 @@ publish-pub:
 # examples/rn/.npmrc, examples/ionic/.npmrc, and the unpub instructions
 # in examples/flutter/pubspec.yaml). Local mirrors per ecosystem:
 #
-#   SwiftPM      ← path-based binaryTarget in apple/MediaCacheKit/Package.swift
-#                  (in-repo dist/ - already populated by build-xcframework)
+#   SwiftPM      ← dist/spm/media-cache, a local stand-in for the root
+#                  package that tester apps reach through a mirror (publish-local-spm)
 #   CocoaPods    ← ~/.cocoapods/repos/media-cache-local/  (build-xcframework)
 #   Maven        ← ~/.m2/repository/                       (build-aar)
 #   npm          ← Verdaccio @ http://localhost:4873        (publish-local-npm)
 #   pub.dev      ← unpub @ http://localhost:4000            (publish-local-pub)
-publish-local: build-aar build-xcframework publish-local-npm publish-local-pub
+publish-local: build-aar publish-local-spm publish-local-npm publish-local-pub
 	@echo ""
 	@echo "🎉  All packages published locally:"
 	@echo "    npm     → http://localhost:4873  (Verdaccio)"
 	@echo "    pub.dev → http://localhost:4000  (unpub)"
 	@echo "    Maven   → ~/.m2/repository/"
 	@echo "    Pods    → ~/.cocoapods/repos/media-cache-local/"
-	@echo "    SwiftPM → apple/MediaCacheKit/Package.swift (path-based binaryTarget)"
+	@echo "    SwiftPM → dist/spm/media-cache (mirrors https://github.com/MediaCacheDev/media-cache)"
 
 publish-local-npm:
 	./scripts/publish_local_npm.sh $(ARGS)
@@ -1120,10 +1122,12 @@ publish-local-pub:
 # side effect:
 publish-local-maven: build-aar      ## alias - `build-aar` writes to ~/.m2/repository
 publish-local-pods:  build-xcframework  ## alias - `build-xcframework` writes to ~/.cocoapods/repos/media-cache-local
-publish-local-spm:                  ## no-op - apple/MediaCacheKit/Package.swift uses in-repo dist/ directly
-	@echo "ℹ️   SwiftPM local 'publish' is implicit: apple/MediaCacheKit/Package.swift"
-	@echo "    references in-repo dist/{CMediaCache,MediaCacheKit}.xcframework"
-	@echo "    via path-based .binaryTarget. Run \`make build-xcframework\` to refresh."
+# The Flutter plugins depend on https://github.com/MediaCacheDev/media-cache by
+# URL, whose release zips don't exist until we publish. This builds a local git
+# repo serving the same package from dist/, which a SwiftPM mirror substitutes
+# for the URL (see install-test-app-flutter-ios).
+publish-local-spm: build-xcframework
+	@./scripts/build_spm_local.sh
 
 # ── Local registry daemon controls ────────────────────────────
 
@@ -1393,6 +1397,22 @@ install-test-app-flutter: publish-local-pub
 	@echo "   • media_cache         (see pubspec.lock for pinned version)"
 	@echo "   • media_cache_video_player (see pubspec.lock for pinned version)"
 
+# Flutter builds the iOS plugins as Swift packages (the default from 3.44).
+# They depend on the root package by URL, so the app's workspaces get a mirror
+# to the local stand-in. Republishing moves the version tag, so the pins Xcode
+# made against the old commit are dropped too.
+FLUTTER_IOS := examples/flutter/ios
+install-test-app-flutter-ios: publish-local-spm install-test-app-flutter
+	@./scripts/build_spm_local.sh --mirror $(FLUTTER_IOS)
+	@rm -f $(FLUTTER_IOS)/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved \
+		$(FLUTTER_IOS)/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+	@for d in $$HOME/Library/Developer/Xcode/DerivedData/Runner-*; do \
+		[ -f "$$d/info.plist" ] || continue; \
+		case "$$(/usr/libexec/PlistBuddy -c 'Print :WorkspacePath' "$$d/info.plist" 2>/dev/null)" in \
+			"$(CURDIR)/$(FLUTTER_IOS)/"*) rm -rf "$$d/SourcePackages" ;; \
+		esac; \
+	done
+
 install-test-apps: install-test-app-rn install-test-app-ionic install-test-app-flutter
 
 # ── Launch demo apps (interactive dev loop) ───────────────────
@@ -1506,9 +1526,7 @@ launch-test-app-flutter-android: build-aar install-test-app-flutter verify-teste
 	echo "🚀 Building + launching examples/flutter on Android ($$device_id; hot reload in the foreground; Ctrl-C to stop)..."; \
 	cd examples/flutter && PUB_HOSTED_URL=http://localhost:4000 flutter run -d "$$device_id"
 
-launch-test-app-flutter-ios: build-xcframework install-test-app-flutter verify-tester-plugins ensure-ios-simulator start-test-server
-	@$(QUIET) flutter-ios-launch-pods -- \
-		bash -c "cd examples/flutter/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install"
+launch-test-app-flutter-ios: install-test-app-flutter-ios verify-tester-plugins ensure-ios-simulator start-test-server
 	@echo "🚀 Building + launching examples/flutter on iOS ($(IOS_SIMULATOR); hot reload in the foreground; Ctrl-C to stop)..."
 	cd examples/flutter && PUB_HOSTED_URL=http://localhost:4000 flutter run -d "$(IOS_SIMULATOR)"
 
@@ -1771,13 +1789,7 @@ e2e-flutter-android: build-aar install-test-app-flutter verify-tester-plugins en
 		integration_test/negative_cache_test.dart \
 		-d "$$device_id"
 
-e2e-flutter-ios: build-xcframework install-test-app-flutter verify-tester-plugins ensure-ios-simulator start-test-server
-	@# `flutter test` triggers pod install only if Podfile.lock is stale,
-	@# so when we add or remove source files from the :path-based DemoPlugins
-	@# pod the pbxproj can drift silently - forcing `pod install` here
-	@# keeps the Runner's Pods.xcodeproj in sync with the symlinked
-	@# tester-plugins/ tree on every e2e run.
-	cd examples/flutter/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
+e2e-flutter-ios: install-test-app-flutter-ios verify-tester-plugins ensure-ios-simulator start-test-server
 	cd examples/flutter && flutter test \
 		integration_test/media_cache_test.dart \
 		integration_test/plugins_test.dart \

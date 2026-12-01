@@ -4,7 +4,7 @@
 
 import AVFoundation
 import Testing
-@preconcurrency import video_player_avfoundation
+@preconcurrency import media_cache_video_player_avfoundation
 
 #if os(iOS)
   import Flutter

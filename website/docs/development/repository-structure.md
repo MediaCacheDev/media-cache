@@ -57,7 +57,7 @@ media-cache/
 │       └── ios/                    Swift plugin over MediaCacheKit
 │
 ├── dart/                       Flutter packages (pub.dev)
-│   ├── media_cache/              MethodChannel on mobile, dart:ffi on desktop
+│   ├── media_cache/              MethodChannel to the native SDKs
 │   ├── media_cache_video_player/            Cache-backed player (federated)
 │   ├── media_cache_video_player_android/    ExoPlayer implementation
 │   └── media_cache_video_player_avfoundation/  AVPlayer implementation

@@ -77,7 +77,7 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
   └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Web frameworks** (React, Vue, Angular, etc.) use the JS core directly - no native code, no build step, works in any browser. **Native apps** (iOS, Android, desktop) use the C++ core via platform-specific SDKs with deep player integration (AVPlayer, ExoPlayer). **Hybrid frameworks** (React Native, Ionic/Capacitor) use the JS core on web and the C++ core on native - the right engine is selected automatically per platform. **Flutter** uses the C++ core on Android, iOS, macOS, Linux, and Windows; **Flutter Web is not supported** - see the note under [Quick Start - Flutter](/getting-started/quick-start).
+**Web frameworks** (React, Vue, Angular, etc.) use the JS core directly - no native code, no build step, works in any browser. **Native apps** (iOS, Android, desktop) use the C++ core via platform-specific SDKs with deep player integration (AVPlayer, ExoPlayer). **Hybrid frameworks** (React Native, Ionic/Capacitor) use the JS core on web and the C++ core on native - the right engine is selected automatically per platform. **Flutter** uses the C++ core on Android and iOS; Flutter desktop and **Flutter Web are not supported** - see the note under [Quick Start - Flutter](/getting-started/quick-start).
 
 ---
 
@@ -110,7 +110,6 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
 | **iOS** | `MediaCacheKit` (Swift Package) | AVPlayer via `AVAssetResourceLoaderDelegate` | NSURLSession |
 | **Android** | `media-cache-android` (Kotlin) | ExoPlayer via `MediaCacheDataSource` | OkHttp |
 | **Flutter** (Android / iOS) | `media_cache` + `media_cache_video_player` | - | C++ via MethodChannel (delegates to `media-cache-android` / `MediaCacheKit`) |
-| **Flutter** (macOS / Linux / Windows) | `media_cache` | - | C++ via `dart:ffi` → `libmediacache` |
 | **Desktop** | `libmediacache` (C++17) | Custom | Custom `PlatformHttp` |
 
-> **Flutter Web is not supported.** If you need media caching in a web build, target the `media-cache` npm package directly from your web entry point.
+> **Flutter desktop and Flutter Web are not supported.** If you need media caching in a web build, target the `media-cache` npm package directly from your web entry point.

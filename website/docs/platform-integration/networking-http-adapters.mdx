@@ -338,9 +338,8 @@ final header = await cache.cookies.load(mediaUri);
 Three limits worth knowing. A request that already carries a `Cookie` header is
 left untouched, because naming a cookie is a decision. A `Set-Cookie` issued on
 a redirect hop that `dart:io` followed internally cannot be seen - log in with
-`followRedirects: false` if your origin sets the session on a 302. And on
-desktop, or on a cache created with `cookies: false`, there is no shared store to
-join: nothing is installed, and `cache.cookies` throws
+`followRedirects: false` if your origin sets the session on a 302. And on a
+cache created with `cookies: false`, there is no shared store to join: nothing is installed, and `cache.cookies` throws
 `CookieSharingUnavailableError` rather than pretending, since curl has no store
 to share and an opted-out cache should not become a back door into the app
 session. `cache.cookies.available` answers that question up front.

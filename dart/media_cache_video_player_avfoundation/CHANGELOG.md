@@ -14,3 +14,6 @@ First release, forked from `video_player_avfoundation` 2.9.4.
 
 - AVPlayer reads through MediaCache's C++ core, so video plays while it caches
   and replays from disk. iOS only; macOS is not supported.
+- Swift Package Manager support (`Package.swift`), depending on the `MediaCacheKit`
+  product of the media-cache Swift package. CocoaPods still works. Requires
+  iOS 15 and Flutter 3.44 or later.

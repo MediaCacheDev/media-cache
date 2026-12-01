@@ -9,8 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Initial release: the Flutter binding of [MediaCache](https://mediacache.dev).
 
-- The C++ core on Android and iOS (through the native SDKs) and on macOS, Linux
-  and Windows (through `dart:ffi`).
+- The C++ core on Android and iOS, through the native SDKs. Flutter desktop and
+  Flutter Web are not supported.
+- Requires Flutter 3.44 or later. On iOS, Swift Package Manager (Flutter's
+  default) or CocoaPods, with a minimum deployment target of 15.0. On Android,
+  the Android Gradle Plugin 9 with its built-in Kotlin, and `minSdk` 24.
 - Images, video, audio, API responses and any other file, with streaming
   sessions and partial caching for video, prefetching, offline support,
   caching strategies, TTL, eviction, pinning, tag invalidation, negative

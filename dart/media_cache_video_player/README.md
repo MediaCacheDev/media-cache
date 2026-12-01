@@ -20,10 +20,12 @@ two extra constructors that route playback through a
 Everything else is `video_player`'s own API, unchanged: the `VideoPlayer`
 widget, `VideoPlayerValue`, closed captions, and the `networkUrl` / `file` /
 `asset` constructors. Use this package **instead of** `video_player`, not
-alongside it - the two register the same native classes.
+alongside it - the two register the same native classes, so packages that
+depend on `video_player` themselves (`chewie`, for example) can't be used in
+the same app.
 
 The version tracks the upstream release it is based on; our own releases on
-that base add `+N`. Web and macOS are not supported.
+that base add `+N`. Web and desktop are not supported.
 
 **Docs:** [mediacache.dev](https://mediacache.dev) · **Source:** [github.com/MediaCacheDev/media-cache](https://github.com/MediaCacheDev/media-cache) (the full docs are also in the repo's README)
 
@@ -32,6 +34,9 @@ that base add `+N`. Web and macOS are not supported.
 ```bash
 flutter pub add media_cache media_cache_video_player path_provider
 ```
+
+It needs Flutter 3.44 or later, and on iOS a minimum deployment target of 15.0;
+see [`media_cache`](https://pub.dev/packages/media_cache) for the iOS setup.
 
 ## Usage
 

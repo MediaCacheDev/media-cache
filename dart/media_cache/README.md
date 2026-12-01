@@ -7,15 +7,14 @@
 **Native media caching for Flutter - built for video first.**
 
 The Flutter binding of [MediaCache](https://mediacache.dev), running its C++
-core on Android, iOS, macOS, Linux and Windows. Cache images, video, audio, API
+core on Android and iOS. Cache images, video, audio, API
 responses and any other file, with stream-while-caching and partial caching for
 video, prefetching, offline support, caching strategies (stale-while-revalidate
 and the rest), TTL and cache-header handling, eviction, pinning, tag
 invalidation, negative caching, events and metrics.
 
-On Android and iOS it wraps the same native SDKs the standalone apps use; on
-desktop it calls the C++ core directly through `dart:ffi`. Flutter Web is not
-supported.
+It wraps the same native SDKs the standalone Android and iOS apps use. Flutter
+desktop and Flutter Web are not supported.
 
 For video playback through the cache, add
 [`media_cache_video_player`](https://pub.dev/packages/media_cache_video_player).
@@ -28,12 +27,21 @@ For video playback through the cache, add
 flutter pub add media_cache path_provider
 ```
 
-On iOS, add our CocoaPods spec repo, with the CDN, at the top of `ios/Podfile`
-(the native SDK isn't on CocoaPods Trunk):
+It needs Flutter 3.44 or later, and `minSdk` 24 on Android.
+
+On iOS, set the app's minimum deployment target to 15.0 (Runner target →
+General → Minimum Deployments; `flutter create` writes 13.0). Flutter fetches
+the native SDK through Swift Package Manager.
+
+If you have turned Swift Package Manager off, add our CocoaPods spec repo, with
+the CDN, at the top of `ios/Podfile` (the native SDK isn't on CocoaPods Trunk),
+and raise the platform there:
 
 ```ruby
 source 'https://cdn.cocoapods.org/'
 source 'https://github.com/MediaCacheDev/podspecs.git'
+
+platform :ios, '15.0'
 ```
 
 ## Usage

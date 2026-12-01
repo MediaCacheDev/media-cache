@@ -78,31 +78,28 @@ Two things break only in a variant. Both are guarded in the normal suites, so yo
 </TabItem>
 <TabItem value="flutter" label="Flutter">
 
+The packages and the tester app need Flutter 3.44 or later, and are tested on 3.44 and 3.50. Build the tester app through the Makefile, which publishes the packages to the local registries and points the app at them first:
+
 ```bash
-cd examples/flutter
-flutter pub get
-
-# Android
-flutter build apk --debug
-flutter install
-
-# iOS simulator
-flutter build ios --simulator --debug
-flutter install --device-id <simulator-id>
+make build-test-app-flutter-android   # debug APK, plus the 16 KB page check
+make build-bridge-flutter-ios         # simulator build
+make launch-test-app-flutter-ios      # or launch-test-app-flutter-android
 ```
 
-Desktop has a test suite of its own, which drives the real core over FFI:
+On iOS the app resolves `https://github.com/MediaCacheDev/media-cache` through Swift Package Manager. `make install-test-app-flutter-ios` builds a local copy of that package in `dist/spm/media-cache` (from `make build-xcframework`) and writes an Xcode mirror to it into the app's workspaces, so the app builds against the local xcframeworks without anything published.
+
+The Dart FFI binding has a test suite of its own, which drives the real core on the host machine:
 
 ```bash
 make test-dart        # unit tests; the FFI tests skip themselves
 make test-dart-ffi    # builds a shared core in cpp/libmediacache/build-shared, then runs test/ffi on it
 ```
 
-`MEDIACACHE_LIBRARY_PATH` names the `libmediacache` the package loads on desktop,
+`MEDIACACHE_LIBRARY_PATH` names the `libmediacache` the package loads over FFI,
 in place of the one its platform plugin bundles. `test-dart-ffi` sets it, since
 `flutter test` has no plugin bundling one.
 
-The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `media-cache-android` which compiles `libmediacache` via CMake. On iOS, the plugin depends on `MediaCacheKit` via CocoaPods. The video player plugins (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`) are forked from the official Flutter `video_player` with cache integration added.
+The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `media-cache-android` which compiles `libmediacache` via CMake. On iOS, the plugin uses the C API in `CMediaCache`, through Swift Package Manager (`ios/media_cache/Package.swift`) or CocoaPods (`ios/media_cache.podspec`, by way of `MediaCacheKit`). The video player plugins (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`) are forked from the official Flutter `video_player` with cache integration added.
 
 </TabItem>
 <TabItem value="ionic" label="Ionic / Capacitor">

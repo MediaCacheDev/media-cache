@@ -861,14 +861,27 @@ package, and `path_provider` is what resolves the directory to cache into:
 flutter pub add media_cache media_cache_video_player path_provider
 ```
 
-On iOS, the native SDK comes from our own CocoaPods spec repo rather than
-CocoaPods Trunk. Add its `source` line, with the CDN's, at the top of
-`ios/Podfile` (a Podfile with any `source` line no longer uses CocoaPods'
-default):
+The packages need Flutter 3.44 or later. Android needs no further setup:
+`minSdk` 24 and the Android Gradle Plugin 9 that `flutter create` writes are
+enough.
+
+On iOS, set the app's minimum deployment target to **15.0**: in Xcode, select
+the Runner target, then General → Minimum Deployments, or set
+`IPHONEOS_DEPLOYMENT_TARGET = 15.0` in `ios/Runner.xcodeproj/project.pbxproj`
+(`flutter create` writes 13.0). Flutter then fetches the native SDK through
+Swift Package Manager, its default since 3.44, with nothing else to add.
+
+If you have turned Swift Package Manager off, the packages come through
+CocoaPods instead, from our own spec repo rather than CocoaPods Trunk. Add its
+`source` line, with the CDN's, at the top of `ios/Podfile` (a Podfile with any
+`source` line no longer uses CocoaPods' default), and raise the platform there
+too:
 
 ```ruby
 source 'https://cdn.cocoapods.org/'
 source 'https://github.com/MediaCacheDev/podspecs.git'
+
+platform :ios, '15.0'
 ```
 
 ```dart
@@ -925,12 +938,9 @@ The video package is a separate dependency (`media_cache_video_player`) - see
 
 ### Platform Support
 
-`media_cache` ships on Android, iOS, macOS, Linux, and Windows. The right binding is selected automatically at compile time via conditional imports:
+`media_cache` ships on Android and iOS. It talks to `media-cache-android` / `MediaCacheKit` (the same native SDKs the standalone native apps use) over a MethodChannel.
 
-- **Android / iOS** - MethodChannel to `media-cache-android` / `MediaCacheKit` (same native SDK as the standalone native apps).
-- **macOS / Linux / Windows** - `dart:ffi` direct to `libmediacache`. Every call that can block runs on a worker isolate, so a cold `get` never stalls the UI isolate.
-
-> **Flutter Web is not supported.** On web, every `MediaCache.*` call throws a descriptive `UnsupportedError`. If you need media caching in a Flutter-Web-hosted app, call the `media-cache` npm package directly from your JS/TS entry point - the same API surface is available there.
+> **Flutter desktop and Flutter Web are not supported.** The packages declare only Android and iOS, so `flutter build` for macOS, Linux or Windows doesn't include them. On web, every `MediaCache.*` call throws a descriptive `UnsupportedError`. If you need media caching in a Flutter-Web-hosted app, call the `media-cache` npm package directly from your JS/TS entry point - the same API surface is available there.
 
 ### HTTP transport in Dart
 

@@ -8,12 +8,12 @@ import 'package:pigeon/pigeon.dart';
   PigeonOptions(
     dartOut: 'lib/src/messages.g.dart',
     objcHeaderOut:
-        'darwin/video_player_avfoundation/Sources/video_player_avfoundation/include/video_player_avfoundation/messages.g.h',
+        'darwin/media_cache_video_player_avfoundation/Sources/media_cache_video_player_avfoundation/include/media_cache_video_player_avfoundation/messages.g.h',
     objcSourceOut:
-        'darwin/video_player_avfoundation/Sources/video_player_avfoundation/messages.g.m',
+        'darwin/media_cache_video_player_avfoundation/Sources/media_cache_video_player_avfoundation/messages.g.m',
     objcOptions: ObjcOptions(
       prefix: 'FVP',
-      headerIncludePath: './include/video_player_avfoundation/messages.g.h',
+      headerIncludePath: './include/media_cache_video_player_avfoundation/messages.g.h',
     ),
     copyrightHeader: 'pigeons/copyright.txt',
   ),

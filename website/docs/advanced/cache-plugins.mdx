@@ -237,7 +237,7 @@ Reach-through integrations (all symlinked, never copied):
 | [`examples/ios`](https://github.com/MediaCacheDev/media-cache/tree/main/examples/ios/) | `DemoPlugins/` SPM target | - | Direct `@_silgen_name` to the C API | `DemoPluginsE2ETests.swift` (4 XCTest) |
 | [`examples/android`](https://github.com/MediaCacheDev/media-cache/tree/main/examples/android/) | - | `app/src/main/cpp/` + CMake (prefab-linked to `:media-cache-android`) | `DemoPluginCounters.kt` over JNI | `PluginE2ETest.kt` (4 instrumented) |
 | [`examples/rn`](https://github.com/MediaCacheDev/media-cache/tree/main/examples/rn/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCounters` RN native module | 4 Detox cases in `cache-integration.test.ts` |
-| [`examples/flutter`](https://github.com/MediaCacheDev/media-cache/tree/main/examples/flutter/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCountersPlugin.kt` + `DemoPluginCountersChannel.mm` MethodChannel | `integration_test/plugins_test.dart` (4 cases) |
+| [`examples/flutter`](https://github.com/MediaCacheDev/media-cache/tree/main/examples/flutter/) | local Flutter plugin `demo_plugins/` (`Package.swift` + podspec) | `android/app/src/main/cpp/` + CMake | `DemoPluginCountersPlugin.kt` + `DemoPluginsPlugin.mm` MethodChannel | `integration_test/plugins_test.dart` (4 cases) |
 | [`examples/ionic`](https://github.com/MediaCacheDev/media-cache/tree/main/examples/ionic/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` (registers a Capacitor plugin) | `android/app/src/main/cpp/` + CMake (registers a Capacitor plugin) | `DemoPluginCounters` Capacitor plugin | 4 Maestro flows (`.maestro/45-48-plugins-*.yaml`) driving `TestRunnerPage` ops via deep-link |
 
 Run `make verify-tester-plugins` from the repo root to confirm all tester-plugin symlinks are intact (it's a prereq of every `e2e-*` target, so any drift fails fast).
@@ -331,7 +331,7 @@ const cache = MediaCache.create({
 
 Same pattern, different build system - `examples/flutter` is the reference:
 
-- iOS: add a local `DemoPlugins.podspec` (or extend your existing Flutter plugin's podspec) that `s.dependency "MediaCacheKit"` and `s.source_files` points at your `.cpp`.
+- iOS: put the `.cpp` in a local Flutter plugin (`flutter create --template=plugin --platforms=ios`, then add it to your app's `pubspec.yaml` with `path:`), so Flutter builds it into the app with either package manager. Its `ios/<name>/Package.swift` depends on the `CMediaCache` product of `https://github.com/MediaCacheDev/media-cache`, and its podspec on `CMediaCache` or `MediaCacheKit`; both point their sources at your `.cpp`. See `examples/flutter/demo_plugins`.
 - Android: add a module-level `CMakeLists.txt` under `android/app/src/main/cpp/` as above (the prefab consumer pattern is identical to RN).
 - Declare plugins in Dart:
 

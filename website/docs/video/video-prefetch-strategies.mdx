@@ -330,8 +330,7 @@ architecturally not applicable on that path (use the alternative noted).
 | **Web - Service Worker** (serve-and-fill) | ✅ | ✅ | ⚠️ n/a | The *browser* issues the media element's `Range:` requests; the SW only serves-from-cache + fills misses. There is no page loop to bound a window. Use the MSE path for an exact window. |
 | **Android - ExoPlayer** (RN / Flutter / Capacitor / native) | ✅ | ✅ | ✅ | `MediaCacheDataSource` sits in the byte path, so we compute an exact byte window (`bitrate × seconds`, clamped) and request precisely that far ahead. Cache-level default is honored when no per-session value is set. |
 | **iOS - AVPlayer** (RN / Flutter / Capacitor / native) | ✅ | ✅ | 🟡 hint | AVPlayer owns buffering; the only knob it exposes is `AVPlayerItem.preferredForwardBufferDuration`, a *hint*. There is no API for an exact byte/seconds window, so `fetchAheadSeconds` is passed as that hint (cache-level default honored when no per-session value is set). |
-| **Flutter desktop** (FFI, no bundled player) | ✅ | ✅ | ✅¹ | No built-in player, but the C++ session honors `fetchAheadSeconds` (`bufferAheadMs`) on `requestForTime`, so a caller-driven session gets an exact window. |
-| **Node** (`createStreamingSession`) | ✅ | ✅ | ✅¹ | Same session-level window as desktop; you drive `requestRange` / `requestForTime` yourself. |
+| **Node** (`createStreamingSession`) | ✅ | ✅ | ✅¹ | The C++ session honors `fetchAheadSeconds` (`bufferAheadMs`) on `requestForTime`, so you get an exact window; you drive `requestRange` / `requestForTime` yourself. |
 
 ¹ Applies to the streaming **session** (`requestForTime`), since there is no
 platform player attached.

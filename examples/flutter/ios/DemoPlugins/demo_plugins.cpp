@@ -1,1 +1,0 @@
-../../../../cpp/tester-plugins/demo_plugins.cpp

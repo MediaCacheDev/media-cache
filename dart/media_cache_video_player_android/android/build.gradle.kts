@@ -4,14 +4,14 @@ group = "io.flutter.plugins.videoplayer"
 version = "1.0-SNAPSHOT"
 
 buildscript {
-    val kotlinVersion = "2.3.0"
+    val kotlinVersion = "2.3.20"
     repositories {
         google()
         mavenCentral()
     }
 
     dependencies {
-        classpath("com.android.tools.build:gradle:8.13.1")
+        classpath("com.android.tools.build:gradle:9.1.1")
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
     }
 }
@@ -20,15 +20,11 @@ allprojects {
     repositories {
         google()
         mavenCentral()
-        // media-cache-android AAR (dev.mediacache:media-cache:1.0.0)
-        // is published to ~/.m2 by `make build-aar`.
-        mavenLocal()
     }
 }
 
 plugins {
     id("com.android.library")
-    id("kotlin-android")
 }
 
 kotlin {
@@ -65,10 +61,8 @@ android {
         implementation("androidx.media3:media3-exoplayer-dash:${exoplayerVersion}")
         implementation("androidx.media3:media3-exoplayer-rtsp:${exoplayerVersion}")
         implementation("androidx.media3:media3-exoplayer-smoothstreaming:${exoplayerVersion}")
-        // Consume the published media-cache-android AAR from mavenLocal
-        // instead of an in-monorepo Gradle subproject. Same coord a
-        // downstream Flutter app using this fork of cached_video_player
-        // would resolve once published.
+        // Maven Central once released; the tester app adds mavenLocal(),
+        // where `make build-aar` stages it.
         implementation("dev.mediacache:media-cache:1.0.0")
         testImplementation("junit:junit:4.13.2")
         testImplementation("androidx.test:core:1.7.0")

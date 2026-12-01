@@ -17,3 +17,4 @@ First release, forked from `video_player` 2.11.1.
 - `VideoPlayerController.cachedDownload`: download the whole file, then play it
   locally.
 - Everything else is `video_player`'s API, unchanged.
+- Requires Flutter 3.44 or later.

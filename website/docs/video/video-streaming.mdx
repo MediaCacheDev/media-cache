@@ -399,9 +399,7 @@ bridge; the gate lives in the C++ `EventEmitter`, so ranges are only
 materialised when an opted-in listener for that key exists) - pass
 `wantsRanges: true` (Swift `onForCacheKey`, Kotlin `onForCacheKeyRanges`) if you
 subscribe manually and need the array. Stats-only consumers
-(`cachedBytes` / `percent`) just subscribe normally. One exception: Flutter's
-**desktop** FFI push path doesn't carry ranges on the payload yet -
-`cacheProgressStream` pulls them lazily there. Capacitor also keeps its
+(`cachedBytes` / `percent`) just subscribe normally. Capacitor also keeps its
 separate `videoPlaybackEvent` (playback position) - same `onProgress` vs
 `onCacheProgress` split as React Native.
 
@@ -724,6 +722,8 @@ await controller.dispose();
 ```
 
 Coming from `video_player`, swap the dependency and the import; `networkUrl`, `file`, `asset` and `contentUri` controllers behave exactly as upstream and don't touch the cache.
+
+> **Replace `video_player`; don't add this beside it.** The fork keeps upstream's native class names and channel names, so an app can't contain both. That includes packages that depend on `video_player` themselves (`chewie`, for example): they can't be used in the same app as `media_cache_video_player`.
 
 The Flutter video player is built on forked versions of the official `video_player`, `video_player_android` and `video_player_avfoundation` plugins (`media_cache_video_player` / `media_cache_video_player_android` / `media_cache_video_player_avfoundation`). On Android, ExoPlayer reads through a `MediaCacheDataSource` from `media-cache-android` that reads its streaming session (`readSessionBlockingInto`) via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
 

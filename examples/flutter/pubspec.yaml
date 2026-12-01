@@ -2,8 +2,8 @@ name: media_cache_demo
 description: MediaCache demo app for Flutter
 version: 1.0.0
 environment:
-  sdk: '>=3.10.0 <4.0.0'
-  flutter: '>=3.38.0'
+  sdk: ^3.12.0
+  flutter: '>=3.44.0'
 dependencies:
   flutter:
     sdk: flutter
@@ -16,6 +16,10 @@ dependencies:
   media_cache: ^1.0.0
   media_cache_video_player: ^2.11.1
   path_provider: ^2.1.0
+  # Tester-only plugin in this folder (never published), which compiles the
+  # shared C++ tester plugins into the iOS app.
+  demo_plugins:
+    path: demo_plugins
 dev_dependencies:
   flutter_test:
     sdk: flutter

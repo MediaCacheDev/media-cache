@@ -193,7 +193,7 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
   └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Web frameworks** (React, Vue, Angular, etc.) use the JS core directly - no native code, no build step, works in any browser. **Native apps** (iOS, Android, desktop) use the C++ core via platform-specific SDKs with deep player integration (AVPlayer, ExoPlayer). **Hybrid frameworks** (React Native, Ionic/Capacitor) use the JS core on web and the C++ core on native - the right engine is selected automatically per platform. **Flutter** uses the C++ core on Android, iOS, macOS, Linux, and Windows; **Flutter Web is not supported** - see the note under [Quick Start - Flutter](#flutter).
+**Web frameworks** (React, Vue, Angular, etc.) use the JS core directly - no native code, no build step, works in any browser. **Native apps** (iOS, Android, desktop) use the C++ core via platform-specific SDKs with deep player integration (AVPlayer, ExoPlayer). **Hybrid frameworks** (React Native, Ionic/Capacitor) use the JS core on web and the C++ core on native - the right engine is selected automatically per platform. **Flutter** uses the C++ core on Android and iOS; Flutter desktop and **Flutter Web are not supported** - see the note under [Quick Start - Flutter](#flutter).
 
 ---
 
@@ -225,10 +225,9 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
 | **iOS** | `MediaCacheKit` (Swift Package) | AVPlayer via `AVAssetResourceLoaderDelegate` | NSURLSession |
 | **Android** | `media-cache-android` (Kotlin) | ExoPlayer via `MediaCacheDataSource` | OkHttp |
 | **Flutter** (Android / iOS) | `media_cache` + `media_cache_video_player` | - | C++ via MethodChannel (delegates to `media-cache-android` / `MediaCacheKit`) |
-| **Flutter** (macOS / Linux / Windows) | `media_cache` | - | C++ via `dart:ffi` → `libmediacache` |
 | **Desktop** | `libmediacache` (C++17) | Custom | Custom `PlatformHttp` |
 
-> **Flutter Web is not supported.** If you need media caching in a web build, target the `media-cache` npm package directly from your web entry point.
+> **Flutter desktop and Flutter Web are not supported.** If you need media caching in a web build, target the `media-cache` npm package directly from your web entry point.
 
 ---
 
@@ -1646,14 +1645,27 @@ package, and `path_provider` is what resolves the directory to cache into:
 flutter pub add media_cache media_cache_video_player path_provider
 ```
 
-On iOS, the native SDK comes from our own CocoaPods spec repo rather than
-CocoaPods Trunk. Add its `source` line, with the CDN's, at the top of
-`ios/Podfile` (a Podfile with any `source` line no longer uses CocoaPods'
-default):
+The packages need Flutter 3.44 or later. Android needs no further setup:
+`minSdk` 24 and the Android Gradle Plugin 9 that `flutter create` writes are
+enough.
+
+On iOS, set the app's minimum deployment target to **15.0**: in Xcode, select
+the Runner target, then General → Minimum Deployments, or set
+`IPHONEOS_DEPLOYMENT_TARGET = 15.0` in `ios/Runner.xcodeproj/project.pbxproj`
+(`flutter create` writes 13.0). Flutter then fetches the native SDK through
+Swift Package Manager, its default since 3.44, with nothing else to add.
+
+If you have turned Swift Package Manager off, the packages come through
+CocoaPods instead, from our own spec repo rather than CocoaPods Trunk. Add its
+`source` line, with the CDN's, at the top of `ios/Podfile` (a Podfile with any
+`source` line no longer uses CocoaPods' default), and raise the platform there
+too:
 
 ```ruby
 source 'https://cdn.cocoapods.org/'
 source 'https://github.com/MediaCacheDev/podspecs.git'
+
+platform :ios, '15.0'
 ```
 
 ```dart
@@ -1710,12 +1722,9 @@ The video package is a separate dependency (`media_cache_video_player`) - see
 
 #### Platform Support
 
-`media_cache` ships on Android, iOS, macOS, Linux, and Windows. The right binding is selected automatically at compile time via conditional imports:
+`media_cache` ships on Android and iOS. It talks to `media-cache-android` / `MediaCacheKit` (the same native SDKs the standalone native apps use) over a MethodChannel.
 
-- **Android / iOS** - MethodChannel to `media-cache-android` / `MediaCacheKit` (same native SDK as the standalone native apps).
-- **macOS / Linux / Windows** - `dart:ffi` direct to `libmediacache`. Every call that can block runs on a worker isolate, so a cold `get` never stalls the UI isolate.
-
-> **Flutter Web is not supported.** On web, every `MediaCache.*` call throws a descriptive `UnsupportedError`. If you need media caching in a Flutter-Web-hosted app, call the `media-cache` npm package directly from your JS/TS entry point - the same API surface is available there.
+> **Flutter desktop and Flutter Web are not supported.** The packages declare only Android and iOS, so `flutter build` for macOS, Linux or Windows doesn't include them. On web, every `MediaCache.*` call throws a descriptive `UnsupportedError`. If you need media caching in a Flutter-Web-hosted app, call the `media-cache` npm package directly from your JS/TS entry point - the same API surface is available there.
 
 #### HTTP transport in Dart
 
@@ -2477,7 +2486,7 @@ final cache = await MediaCache.create(CacheConfig(
   // ── Identity & location ─────────────────────────────────────────
   location: CacheLocation.cache,                    // cache (default) | files | documents - see the table below
   name: 'mediacache',                               // directory name under the resolved location
-  basePath: null,                                   // absolute path; wins over location + name. Required on desktop
+  basePath: null,                                   // absolute path; wins over location + name
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
   layout: 'mirror',                                 // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
@@ -2592,7 +2601,7 @@ final cache = await MediaCache.create(CacheConfig(
   indexAdapterConfig: null,
   http: null,                                       // desktop only: a Dart HttpTransport instead of the platform client (see § HTTP transport in Dart)
 
-  // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
+  // ── Web-only (ignored on Android / iOS) ───────────
   webStorageType: WebStorageType.cacheApi,          // cacheApi | indexeddb | opfs
   webCacheName: 'mediacache',
   webServiceWorkerUrl: null,                        // register a SW for fetch interception on Flutter web
@@ -7415,9 +7424,8 @@ final header = await cache.cookies.load(mediaUri);
 Three limits worth knowing. A request that already carries a `Cookie` header is
 left untouched, because naming a cookie is a decision. A `Set-Cookie` issued on
 a redirect hop that `dart:io` followed internally cannot be seen - log in with
-`followRedirects: false` if your origin sets the session on a 302. And on
-desktop, or on a cache created with `cookies: false`, there is no shared store to
-join: nothing is installed, and `cache.cookies` throws
+`followRedirects: false` if your origin sets the session on a 302. And on a
+cache created with `cookies: false`, there is no shared store to join: nothing is installed, and `cache.cookies` throws
 `CookieSharingUnavailableError` rather than pretending, since curl has no store
 to share and an opted-out cache should not become a back door into the app
 session. `cache.cookies.available` answers that question up front.
@@ -11053,9 +11061,7 @@ bridge; the gate lives in the C++ `EventEmitter`, so ranges are only
 materialised when an opted-in listener for that key exists) - pass
 `wantsRanges: true` (Swift `onForCacheKey`, Kotlin `onForCacheKeyRanges`) if you
 subscribe manually and need the array. Stats-only consumers
-(`cachedBytes` / `percent`) just subscribe normally. One exception: Flutter's
-**desktop** FFI push path doesn't carry ranges on the payload yet -
-`cacheProgressStream` pulls them lazily there. Capacitor also keeps its
+(`cachedBytes` / `percent`) just subscribe normally. Capacitor also keeps its
 separate `videoPlaybackEvent` (playback position) - same `onProgress` vs
 `onCacheProgress` split as React Native.
 
@@ -11370,6 +11376,8 @@ await controller.dispose();
 ```
 
 Coming from `video_player`, swap the dependency and the import; `networkUrl`, `file`, `asset` and `contentUri` controllers behave exactly as upstream and don't touch the cache.
+
+> **Replace `video_player`; don't add this beside it.** The fork keeps upstream's native class names and channel names, so an app can't contain both. That includes packages that depend on `video_player` themselves (`chewie`, for example): they can't be used in the same app as `media_cache_video_player`.
 
 The Flutter video player is built on forked versions of the official `video_player`, `video_player_android` and `video_player_avfoundation` plugins (`media_cache_video_player` / `media_cache_video_player_android` / `media_cache_video_player_avfoundation`). On Android, ExoPlayer reads through a `MediaCacheDataSource` from `media-cache-android` that reads its streaming session (`readSessionBlockingInto`) via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
 
@@ -12693,8 +12701,7 @@ architecturally not applicable on that path (use the alternative noted).
 | **Web - Service Worker** (serve-and-fill) | ✅ | ✅ | ⚠️ n/a | The *browser* issues the media element's `Range:` requests; the SW only serves-from-cache + fills misses. There is no page loop to bound a window. Use the MSE path for an exact window. |
 | **Android - ExoPlayer** (RN / Flutter / Capacitor / native) | ✅ | ✅ | ✅ | `MediaCacheDataSource` sits in the byte path, so we compute an exact byte window (`bitrate × seconds`, clamped) and request precisely that far ahead. Cache-level default is honored when no per-session value is set. |
 | **iOS - AVPlayer** (RN / Flutter / Capacitor / native) | ✅ | ✅ | 🟡 hint | AVPlayer owns buffering; the only knob it exposes is `AVPlayerItem.preferredForwardBufferDuration`, a *hint*. There is no API for an exact byte/seconds window, so `fetchAheadSeconds` is passed as that hint (cache-level default honored when no per-session value is set). |
-| **Flutter desktop** (FFI, no bundled player) | ✅ | ✅ | ✅¹ | No built-in player, but the C++ session honors `fetchAheadSeconds` (`bufferAheadMs`) on `requestForTime`, so a caller-driven session gets an exact window. |
-| **Node** (`createStreamingSession`) | ✅ | ✅ | ✅¹ | Same session-level window as desktop; you drive `requestRange` / `requestForTime` yourself. |
+| **Node** (`createStreamingSession`) | ✅ | ✅ | ✅¹ | The C++ session honors `fetchAheadSeconds` (`bufferAheadMs`) on `requestForTime`, so you get an exact window; you drive `requestRange` / `requestForTime` yourself. |
 
 ¹ Applies to the streaming **session** (`requestForTime`), since there is no
 platform player attached.
@@ -14181,7 +14188,7 @@ Reach-through integrations (all symlinked, never copied):
 | [`examples/ios`](examples/ios/) | `DemoPlugins/` SPM target | - | Direct `@_silgen_name` to the C API | `DemoPluginsE2ETests.swift` (4 XCTest) |
 | [`examples/android`](examples/android/) | - | `app/src/main/cpp/` + CMake (prefab-linked to `:media-cache-android`) | `DemoPluginCounters.kt` over JNI | `PluginE2ETest.kt` (4 instrumented) |
 | [`examples/rn`](examples/rn/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCounters` RN native module | 4 Detox cases in `cache-integration.test.ts` |
-| [`examples/flutter`](examples/flutter/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCountersPlugin.kt` + `DemoPluginCountersChannel.mm` MethodChannel | `integration_test/plugins_test.dart` (4 cases) |
+| [`examples/flutter`](examples/flutter/) | local Flutter plugin `demo_plugins/` (`Package.swift` + podspec) | `android/app/src/main/cpp/` + CMake | `DemoPluginCountersPlugin.kt` + `DemoPluginsPlugin.mm` MethodChannel | `integration_test/plugins_test.dart` (4 cases) |
 | [`examples/ionic`](examples/ionic/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` (registers a Capacitor plugin) | `android/app/src/main/cpp/` + CMake (registers a Capacitor plugin) | `DemoPluginCounters` Capacitor plugin | 4 Maestro flows (`.maestro/45-48-plugins-*.yaml`) driving `TestRunnerPage` ops via deep-link |
 
 Run `make verify-tester-plugins` from the repo root to confirm all tester-plugin symlinks are intact (it's a prereq of every `e2e-*` target, so any drift fails fast).
@@ -14269,7 +14276,7 @@ const cache = MediaCache.create({
 
 Same pattern, different build system - `examples/flutter` is the reference:
 
-- iOS: add a local `DemoPlugins.podspec` (or extend your existing Flutter plugin's podspec) that `s.dependency "MediaCacheKit"` and `s.source_files` points at your `.cpp`.
+- iOS: put the `.cpp` in a local Flutter plugin (`flutter create --template=plugin --platforms=ios`, then add it to your app's `pubspec.yaml` with `path:`), so Flutter builds it into the app with either package manager. Its `ios/<name>/Package.swift` depends on the `CMediaCache` product of `https://github.com/MediaCacheDev/media-cache`, and its podspec on `CMediaCache` or `MediaCacheKit`; both point their sources at your `.cpp`. See `examples/flutter/demo_plugins`.
 - Android: add a module-level `CMakeLists.txt` under `android/app/src/main/cpp/` as above (the prefab consumer pattern is identical to RN).
 - Declare plugins in Dart:
 
@@ -14448,7 +14455,7 @@ If you write your own `PlatformHttp`, disable that client's response cache - see
 |---------|--------|----------|-------------|-------------------|--------------|---------------|-----------------|
 | **Cache Config** | | | | | | | |
 | `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes | Yes | Yes (all platforms) |
-| `location` (`cache` / `files` / `documents`) | N/A (browser owns placement) | N/A (takes a resolved path) | Yes (`CacheConfig.location`) | Yes (`CacheConfig.location`, resolved by `MediaCache.create(context, …)`) | Yes (`location`) | Yes (`CacheConfig.location`; desktop needs `basePath`) | Yes (config + per-platform overrides) |
+| `location` (`cache` / `files` / `documents`) | N/A (browser owns placement) | N/A (takes a resolved path) | Yes (`CacheConfig.location`) | Yes (`CacheConfig.location`, resolved by `MediaCache.create(context, …)`) | Yes (`location`) | Yes (`CacheConfig.location`) | Yes (config + per-platform overrides) |
 | `layout` (`mirror` / `flat` / `hashed`) | Yes (FS, OPFS, Cache API, IDB) | Yes (`StorageLayout` enum on `MediaCacheConfig`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (config + per-platform overrides) |
 | `naming` (`original` / `uuid`) | Yes (`MediaCacheConfig.naming`) | Yes (`MediaCacheConfig.naming`) | Yes (`CacheConfig.naming`) | Yes (`CacheConfig.naming`) | Yes (`CacheConfig.naming`) | Yes (`CacheConfig.naming`) | Yes (config + per-platform overrides) |
 | `strategy` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -14977,31 +14984,28 @@ Two things break only in a variant. Both are guarded in the normal suites, so yo
 
 ### Flutter
 
+The packages and the tester app need Flutter 3.44 or later, and are tested on 3.44 and 3.50. Build the tester app through the Makefile, which publishes the packages to the local registries and points the app at them first:
+
 ```bash
-cd examples/flutter
-flutter pub get
-
-# Android
-flutter build apk --debug
-flutter install
-
-# iOS simulator
-flutter build ios --simulator --debug
-flutter install --device-id <simulator-id>
+make build-test-app-flutter-android   # debug APK, plus the 16 KB page check
+make build-bridge-flutter-ios         # simulator build
+make launch-test-app-flutter-ios      # or launch-test-app-flutter-android
 ```
 
-Desktop has a test suite of its own, which drives the real core over FFI:
+On iOS the app resolves `https://github.com/MediaCacheDev/media-cache` through Swift Package Manager. `make install-test-app-flutter-ios` builds a local copy of that package in `dist/spm/media-cache` (from `make build-xcframework`) and writes an Xcode mirror to it into the app's workspaces, so the app builds against the local xcframeworks without anything published.
+
+The Dart FFI binding has a test suite of its own, which drives the real core on the host machine:
 
 ```bash
 make test-dart        # unit tests; the FFI tests skip themselves
 make test-dart-ffi    # builds a shared core in cpp/libmediacache/build-shared, then runs test/ffi on it
 ```
 
-`MEDIACACHE_LIBRARY_PATH` names the `libmediacache` the package loads on desktop,
+`MEDIACACHE_LIBRARY_PATH` names the `libmediacache` the package loads over FFI,
 in place of the one its platform plugin bundles. `test-dart-ffi` sets it, since
 `flutter test` has no plugin bundling one.
 
-The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `media-cache-android` which compiles `libmediacache` via CMake. On iOS, the plugin depends on `MediaCacheKit` via CocoaPods. The video player plugins (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`) are forked from the official Flutter `video_player` with cache integration added.
+The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `media-cache-android` which compiles `libmediacache` via CMake. On iOS, the plugin uses the C API in `CMediaCache`, through Swift Package Manager (`ios/media_cache/Package.swift`) or CocoaPods (`ios/media_cache.podspec`, by way of `MediaCacheKit`). The video player plugins (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`) are forked from the official Flutter `video_player` with cache integration added.
 
 ### Ionic / Capacitor
 
@@ -15664,7 +15668,7 @@ media-cache/
 │       └── ios/                    Swift plugin over MediaCacheKit
 │
 ├── dart/                       Flutter packages (pub.dev)
-│   ├── media_cache/              MethodChannel on mobile, dart:ffi on desktop
+│   ├── media_cache/              MethodChannel to the native SDKs
 │   ├── media_cache_video_player/            Cache-backed player (federated)
 │   ├── media_cache_video_player_android/    ExoPlayer implementation
 │   └── media_cache_video_player_avfoundation/  AVPlayer implementation

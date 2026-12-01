@@ -13,8 +13,8 @@ topics:
   - offline
   - ffi
 environment:
-  sdk: '>=3.4.0 <4.0.0'
-  flutter: '>=3.22.0'
+  sdk: ^3.12.0
+  flutter: '>=3.44.0'
 dependencies:
   flutter:
     sdk: flutter
@@ -33,9 +33,3 @@ flutter:
         pluginClass: FlutterMediaCachePlugin
       ios:
         pluginClass: FlutterMediaCachePlugin
-      macos:
-        ffiPlugin: true
-      linux:
-        ffiPlugin: true
-      windows:
-        ffiPlugin: true

@@ -14,3 +14,5 @@ First release, forked from `video_player_android` 2.9.5.
 
 - ExoPlayer reads through MediaCache's C++ core, so video plays while it caches
   and replays from disk.
+- Builds with the Android Gradle Plugin 9 and its built-in Kotlin. Requires
+  Flutter 3.44 or later.

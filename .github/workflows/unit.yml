@@ -16,6 +16,12 @@ on:
         type: choice
         default: all
         options: [all, js, cpp, kotlin, dart, browser]
+      # The packages support Flutter 3.44 and later; 3.50 is the newest tested.
+      flutter:
+        description: "Flutter version for the Flutter suite"
+        type: choice
+        default: "3.44.9"
+        options: ["3.44.9", "3.50.1"]
 
 concurrency:
   group: unit-${{ github.ref }}
@@ -27,9 +33,7 @@ permissions:
 env:
   NODE_VERSION: "20"
   PNPM_VERSION: "9.15.0"
-  # Pinned, not the latest stable: from 3.50, Flutter requires Gradle 9.3.1+,
-  # and the Flutter tester app is still on Gradle 8.14 / AGP 8.11.
-  FLUTTER_VERSION: "3.41.5"
+  FLUTTER_VERSION: ${{ inputs.flutter }}
   JAVA_VERSION: "17"
 
 jobs:

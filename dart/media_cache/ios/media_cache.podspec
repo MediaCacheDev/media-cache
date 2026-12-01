@@ -11,8 +11,9 @@ Pod::Spec.new do |s|
 
   # Plugin glue only - libmediacache/MediaCacheKit ship as binary
   # xcframeworks via the `MediaCacheKit` pod dependency below.
-  s.source_files = 'Classes/**/*.{h,m,mm,cpp}'
-  s.public_header_files = 'Classes/**/*.h'
+  # Shared with the Swift package next to this file (media_cache/Package.swift).
+  s.source_files = 'media_cache/Sources/media_cache/**/*.{h,m,mm,cpp}'
+  s.public_header_files = 'media_cache/Sources/media_cache/include/**/*.h'
 
   s.frameworks = 'Foundation'
   s.library    = 'c++'
