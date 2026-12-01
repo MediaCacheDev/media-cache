@@ -104,6 +104,35 @@ TEST_F(PutTest, PutWithoutUrl_WithCacheKey_StoresUnderKey) {
     EXPECT_EQ(entry->totalSize, 3);
 }
 
+// With no URL to name the file after, the key is the name: the mirror layout
+// lays the bytes out at the key's own path, as the JS core does.
+TEST_F(PutTest, PutWithoutUrl_MirrorLayout_FileSitsAtCacheKeyPath) {
+    std::vector<uint8_t> data(10, 0x42);
+    GetOptions opts;
+    opts.cacheKey = "assets/images/hero.jpg";
+    ASSERT_EQ(cache->put("", data.data(), data.size(), opts), "assets/images/hero.jpg");
+
+    auto expected = tmpDir / "data" / "assets" / "images" / "hero.jpg";
+    EXPECT_TRUE(fs::is_regular_file(expected));
+    EXPECT_FALSE(fs::exists(tmpDir / "data" / "assets" / "images" / "unnamed"));
+    auto entry = cache->getMetadata("assets/images/hero.jpg");
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->filename, "hero.jpg");
+}
+
+// uuid naming takes its extension from the URL, so a put without one gets none.
+TEST_F(PutTest, PutWithoutUrl_UuidNaming_HasNoExtension) {
+    std::vector<uint8_t> data(4, 0x42);
+    GetOptions opts;
+    opts.cacheKey = "assets/images/hero.jpg";
+    opts.naming = "uuid";
+    cache->put("", data.data(), data.size(), opts);
+
+    auto entry = cache->getMetadata("assets/images/hero.jpg");
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->filename.size(), 36u);
+}
+
 TEST_F(PutTest, PutWithTTL_PopulatesExpiresAt) {
     std::vector<uint8_t> data = {1};
     GetOptions opts;

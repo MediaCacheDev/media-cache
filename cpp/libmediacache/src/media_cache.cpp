@@ -271,10 +271,12 @@ static std::string urlExtension(const std::string& url) {
 //      extension; `"original"` falls through.
 //   3. Cache-config `naming` - same semantics, fallback when
 //      per-call `naming` is empty.
-//   4. URL basename.
+//   4. URL basename, or with no URL the cache key's last segment, so the
+//      mirror layout puts the file at the key's path as the JS core's put does.
 //
 // Mirrors `resolveFilename()` in `js/core/src/cache-key.ts`.
 static std::string resolveFilenameForPut(const std::string& url,
+                                         const std::string& cacheKey,
                                          const GetOptions& opts,
                                          const std::string& cacheNaming) {
     if (!opts.filename.empty()) return opts.filename;
@@ -283,7 +285,7 @@ static std::string resolveFilenameForPut(const std::string& url,
     if (naming == "uuid") {
         return generateUuidV4() + urlExtension(url);
     }
-    return extractUrlFilename(url);
+    return extractUrlFilename(url.empty() ? cacheKey : url);
 }
 
 MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
@@ -798,7 +800,7 @@ std::string MediaCache::put(const std::string& urlOrEmpty,
     // Resolve the on-disk filename via the same precedence the JS surface
     // uses (`resolveFilename` in `cache-key.ts`):
     //   opts.filename > opts.naming > config.naming > URL basename.
-    std::string filename = resolveFilenameForPut(urlOrEmpty, opts,
+    std::string filename = resolveFilenameForPut(urlOrEmpty, cacheKey, opts,
                                                   config_.naming);
 
     // Filename has to land on the RangeStore BEFORE the write so the file
