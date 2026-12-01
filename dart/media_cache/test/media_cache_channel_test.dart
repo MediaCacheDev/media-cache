@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:media_cache/src/http_transport.dart';
 import 'package:media_cache/src/log_vocabulary.dart';
 import 'package:media_cache/src/logging.dart';
 import 'package:media_cache/src/media_cache_channel.dart';
@@ -248,13 +247,6 @@ void main() {
 
       final createCall = log.firstWhere((c) => c.method == 'create');
       expect(createCall.arguments['plugins'], isEmpty);
-    });
-
-    test('init refuses a Dart transport before calling create', () async {
-      final config = CacheConfig(basePath: '/tmp/mc', http: _NoRequests());
-      expect(() => cache.init(config),
-          throwsA(isA<UnsupportedError>().having((e) => e.message, 'message', contains('CacheConfig.http'))));
-      expect(log.where((c) => c.method == 'create'), isEmpty);
     });
 
     test('init throws StateError when cachePtr is 0', () async {
@@ -1588,9 +1580,4 @@ void main() {
       expect(unset.arguments['chunkSizeBytes'], 0);
     });
   });
-}
-
-class _NoRequests extends HttpTransport {
-  @override
-  void start(HttpTransportRequest request, HttpExchange exchange) => exchange.complete('unused');
 }

@@ -13,7 +13,6 @@ import 'cache_key.dart';
 import 'cookies.dart';
 import 'ffi_worker.dart';
 import 'http_overrides_io.dart';
-import 'http_transport_io.dart';
 import 'log_vocabulary.dart';
 import 'logging.dart';
 import 'media_cache_channel.dart';
@@ -40,7 +39,6 @@ class MediaCache {
   // FFI state (desktop only)
   Pointer<Void> _native = Pointer.fromAddress(0);
   Pointer<Void> _connectivityObserver = Pointer.fromAddress(0);
-  WrappedTransport? _transport;
   final List<int> _listenerIds = [];
 
   // Open desktop FFI event bridges (one NativeCallable per active eventStream).
@@ -165,10 +163,6 @@ class MediaCache {
             'from package:path_provider',
       );
     }
-
-    final dartTransport = config.http;
-    final wrappedTransport =
-        _transport = dartTransport == null ? null : WrappedTransport.of(dartTransport);
 
     final configPtr = calloc<McConfig>();
     final pathPtr = basePath.toNativeUtf8();
@@ -351,14 +345,12 @@ class MediaCache {
     configPtr.ref.plugins = pluginsPtr;
     configPtr.ref.pluginCount = pluginHandles.length;
 
-    final transport = wrappedTransport != null
-        ? nullptr
-        : b.httpTransportUrlsession?.call(_cookiesEnabled ? 1 : 0) ?? nullptr;
-    configPtr.ref.http = wrappedTransport?.handle ?? transport;
+    final transport =
+        b.httpTransportUrlsession?.call(_cookiesEnabled ? 1 : 0) ?? nullptr;
+    configPtr.ref.http = transport;
     final (native, createError) = await offload(nativeCreate, configPtr);
     _native = native ?? nullptr;
     if (transport != nullptr) b.httpTransportRelease(transport);
-    wrappedTransport?.created();
 
     calloc.free(pathPtr);
     calloc.free(strategyPtr);
@@ -378,7 +370,6 @@ class MediaCache {
     calloc.free(configPtr);
 
     if (_native == nullptr) {
-      wrappedTransport?.detach();
       throw StateError(createError.isEmpty
           ? 'Failed to create MediaCache'
           : 'Failed to create MediaCache: $createError');
@@ -476,7 +467,6 @@ class MediaCache {
         cb.close();
       }
       _eventCallbacks.clear();
-      _transport?.detach();
       await offload(nativeDestroy, _native);
       if (_connectivityObserver != nullptr) {
         b.destroyConnectivityObserver(_connectivityObserver);

@@ -492,7 +492,6 @@ final cache = await MediaCache.create(CacheConfig(
   storageAdapterConfig: null,                       // scalars for that factory; basePath is added
   indexAdapterType: null,
   indexAdapterConfig: null,
-  http: null,                                       // desktop only: a Dart HttpTransport instead of the platform client (see § HTTP transport in Dart)
 
   // ── Web-only (ignored on Android / iOS) ───────────
   webStorageType: WebStorageType.cacheApi,          // cacheApi | indexeddb | opfs

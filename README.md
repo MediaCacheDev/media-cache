@@ -16,7 +16,7 @@
 
 Built for video first: **stream-while-caching** with instant playback, **partial caching** with byte-range and seconds-based requests, **prefetching** to warm the first seconds of a video, support for adaptive streaming (HLS/DASH) - on the web *and* on mobile through the platform players: `<video>`/MSE, AVPlayer, ExoPlayer. Video is just the hardest thing it does, not the only thing. This is not another key-value cache - binary data is first-class, right down to the byte: cache anything - videos, images, API responses, partial byte-range data, any file. **One cache for all of your app's assets** - precise control over everything on disk, and fully capable of running offline. Everything you'd expect from a serious cache: [offline support](#offline-mobile-apps), [stale-while-revalidate and the full set of caching strategies](#cache-strategies), [TTL and cache-header handling](#ttl--cache-headers), [eviction policies](#eviction--expiry) with [storage-pressure response](#storage-pressure-eviction) and [pinning](#pinned-entries), [invalidation by key, batch, or tag](#cache-invalidation), [signed-URL resolution](#signed-urls--custom-cache-keys) for S3-style expiring links, [a rich event system](#event-system) with [framework hooks and state-manager bindings](#hook-layering-picking-the-right-reactive-primitive), [retry and network reconnect](#retry--network-reconnect), [negative caching](#negative-caching) so a broken URL stops being re-requested, [cache plugins](#cache-plugins) for encryption, compression, and audit, [metrics and observability](#metrics--observability), and [pluggable storage and index adapters](#pluggable-storage--index) - every browser storage API is supported out of the box (Cache API, IndexedDB, OPFS, in-memory), the filesystem on native, and the adapter interfaces are public, so you can implement your own.
 
-Two parallel engines power every platform: a **JavaScript core** for web frameworks (React, Vue, Angular, Svelte, Solid, Preact) and a **C++17 core** for native apps (iOS, Android, macOS, Linux, Windows). **React Native** and **Ionic/Capacitor** are hybrid and use both cores (JS on web, C++ on native) behind a single unified API; **Flutter** runs the C++ core natively on all of its non-web targets (Flutter Web is not supported).
+Two parallel engines power every platform: a **JavaScript core** for web frameworks (React, Vue, Angular, Svelte, Solid, Preact) and a **C++17 core** for native apps (iOS, Android, macOS, Linux, Windows). **React Native** and **Ionic/Capacitor** are hybrid and use both cores (JS on web, C++ on native) behind a single unified API; **Flutter** runs the C++ core natively on Android and iOS (Flutter desktop and Flutter Web are not supported).
 
 ---
 
@@ -688,15 +688,6 @@ main for `FlutterResult`.
   controller uses `MediaCache` for the caching tiers and hands cached paths /
   native pointers into the platform `video_player` forks via their own
   channels.
-
-On macOS, Linux and Windows there is no channel: `MediaCache` calls
-`libmediacache` over `dart:ffi`. Every call that can block runs on one of a
-pool of long-lived worker isolates, spawned as calls need them, up to eight,
-so a cold `get` waits on a worker while the UI isolate keeps running. The
-calls that can't block, such as `setOnline` and listener registration, stay on
-the calling isolate. This is also what lets a [Dart HTTP transport](#http-transport-in-dart)
-work: its exchanges are fed from the isolate that created the cache, which is
-never blocked inside a cache call that is waiting for them.
 
 #### Request path (iOS)
 
@@ -1726,68 +1717,6 @@ The video package is a separate dependency (`media_cache_video_player`) - see
 
 > **Flutter desktop and Flutter Web are not supported.** The packages declare only Android and iOS, so `flutter build` for macOS, Linux or Windows doesn't include them. On web, every `MediaCache.*` call throws a descriptive `UnsupportedError`. If you need media caching in a Flutter-Web-hosted app, call the `media-cache` npm package directly from your JS/TS entry point - the same API surface is available there.
 
-#### HTTP transport in Dart
-
-On macOS, Linux and Windows, a cache can fetch with a client written in Dart
-instead of the platform's: implement `HttpTransport` and pass it as
-`CacheConfig.http`. Storage, indexing, eviction and plugins stay in native
-code, selected by name (see [Pluggable Storage & Index](#pluggable-storage--index)).
-
-```dart
-import 'dart:typed_data';
-
-import 'package:http/http.dart' as http;
-import 'package:media_cache/media_cache.dart';
-import 'package:path_provider/path_provider.dart';
-
-class PackageHttpTransport extends HttpTransport {
-  final _client = http.Client();
-
-  @override
-  void start(HttpTransportRequest request, HttpExchange exchange) async {
-    try {
-      final outgoing = http.Request(request.method, Uri.parse(request.url));
-      for (final (name, value) in request.headers) {
-        outgoing.headers[name] = value;
-      }
-      final response = await _client.send(outgoing);
-      exchange.headers(response.statusCode, response.headers.entries.map((e) => (e.key, e.value)).toList());
-      await for (final chunk in response.stream) {
-        if (!await exchange.body(Uint8List.fromList(chunk))) break;   // cancelled
-      }
-      await exchange.complete();
-    } catch (e) {
-      await exchange.complete('$e');
-    }
-  }
-
-  @override
-  void dispose() => _client.close();
-}
-
-final cache = await MediaCache.create(CacheConfig(
-  basePath: '${(await getApplicationSupportDirectory()).path}/mediacache',
-  http: PackageHttpTransport(),
-));
-```
-
-- **Desktop only.** Android and iOS fetch inside their platform plugins, so
-  `CacheConfig.http` throws `UnsupportedError` there.
-- **The exchange:** call `headers` once, then `body` for each chunk in order
-  (it returns false when the request has been cancelled), then `complete`
-  exactly once, with an error message if the transfer failed. The core
-  retries failed transfers as transport errors.
-- **Where it runs.** `start` runs on the isolate that created the cache,
-  while a download thread waits for the exchange. That isolate never blocks
-  in a cache call (see [Request path (Flutter)](#request-path-flutter)), so
-  the transport can take as long as the network does. An exchange that sends
-  nothing for the request's connect plus stall timeout is abandoned, and
-  `cancel(url)` is called.
-- **Sharing and logging.** One transport may serve several caches: `attach`
-  runs once, and `dispose` when the last of them is disposed. A transport
-  isn't one cache's, so `host.log(...)` goes to the native process-wide sink
-  without a `cacheId`.
-
 ### Ionic / Capacitor
 
 ```bash npm2yarn
@@ -2599,7 +2528,6 @@ final cache = await MediaCache.create(CacheConfig(
   storageAdapterConfig: null,                       // scalars for that factory; basePath is added
   indexAdapterType: null,
   indexAdapterConfig: null,
-  http: null,                                       // desktop only: a Dart HttpTransport instead of the platform client (see § HTTP transport in Dart)
 
   // ── Web-only (ignored on Android / iOS) ───────────
   webStorageType: WebStorageType.cacheApi,          // cacheApi | indexeddb | opfs
@@ -7104,6 +7032,10 @@ point:
   iOS/macOS and `OkHttpPlatformHttp` on Android are built into the SDKs
   (streaming delegates, no full-response buffering); desktop hosts provide
   their own (e.g. cURL). See [PlatformHttp Interface](#platformhttp-interface).
+
+React Native, Capacitor and Flutter on Android and iOS fetch inside the native
+SDKs, with their built-in clients; there is no option to hand them an HTTP
+client written in JavaScript or Dart.
 
 ### Avoid double-caching: disable other caches
 
@@ -14727,9 +14659,7 @@ written in C++ and registered under a type name, and C selects them by that
 name. The services a cache needs from its surroundings - the HTTP transport
 below, and the URL signer, free-space probe and connectivity handle above - can
 be written in any language that can export a C function: Rust, Zig, Go via cgo,
-Dart FFI, Python cffi. From Dart on
-desktop, `media_cache` wraps the HTTP transport as an abstract class (see
-[HTTP transport in Dart](#http-transport-in-dart)).
+Dart FFI, Python cffi.
 
 ```c
 int mc_ext_abi_version(void);       // the MC_EXT_ABI_VERSION the library was built with

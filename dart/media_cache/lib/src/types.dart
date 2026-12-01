@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'http_transport.dart';
 import 'log_vocabulary.dart';
 import 'logging.dart';
 
@@ -1145,10 +1144,6 @@ class CacheConfig {
   final String? indexAdapterType;
   final Map<String, Object>? indexAdapterConfig;
 
-  /// Desktop only: the [HttpTransport] the cache fetches with, instead of the
-  /// platform client. Android and iOS reject it.
-  final HttpTransport? http;
-
   /// Index write cadence (index-persistence design §5). Mirrors the web/C++
   /// `indexPersistence` group. `null` = coalesced write-back defaults.
   final IndexPersistenceConfig? indexPersistence;
@@ -1227,7 +1222,6 @@ class CacheConfig {
     this.storageAdapterConfig,
     this.indexAdapterType,
     this.indexAdapterConfig,
-    this.http,
     this.indexPersistence,
     this.indexCoherence,
     this.storagePressure,

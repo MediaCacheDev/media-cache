@@ -2,7 +2,6 @@ import 'dart:ffi';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_cache/src/bindings.dart';
-import 'package:media_cache/src/http_transport_io.dart';
 
 /// The structs in `bindings.dart` are hand-written mirrors of the C ones in
 /// `cpp/libmediacache/include/mediacache/mediacache.h`, and nothing in the
@@ -31,13 +30,5 @@ void main() {
     test('mc_event_t', () => expect(sizeOf<McEvent>(), 96));
     test('mc_revalidate_result_t',
         () => expect(sizeOf<McRevalidateResult>(), 48));
-  });
-
-  // From `mediacache/mediacache_ext.h`. The vtable is copied by the core up
-  // to `struct_size`, so a short mirror silently drops the last methods.
-  group('C transport struct mirrors', () {
-    test('mc_http_transport_vtable_t', () => expect(sizeOf<McHttpTransportVtable>(), 40));
-    test('mc_header_t', () => expect(sizeOf<McHeader>(), 32));
-    test('mc_http_request_t', () => expect(sizeOf<McHttpRequest>(), 64));
   });
 }

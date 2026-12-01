@@ -16,6 +16,10 @@ point:
   (streaming delegates, no full-response buffering); desktop hosts provide
   their own (e.g. cURL). See [PlatformHttp Interface](/advanced/cpp-core-internals#platformhttp-interface).
 
+React Native, Capacitor and Flutter on Android and iOS fetch inside the native
+SDKs, with their built-in clients; there is no option to hand them an HTTP
+client written in JavaScript or Dart.
+
 ## Avoid double-caching: disable other caches
 
 MediaCache *is* the disk + network cache. Any layer beneath or beside it that

@@ -75,16 +75,6 @@ class MediaCacheChannel {
 
   int get nativePointerAddress => _cachePtr;
 
-  /// The platform plugin fetches with the platform client, out of reach of a
-  /// Dart object, so a Dart transport cannot be honoured.
-  static void _rejectDartTransport(CacheConfig config) {
-    if (config.http != null) {
-      throw UnsupportedError(
-          'CacheConfig.http: a Dart HttpTransport is desktop-only; Android and iOS '
-          'fetch with the platform client');
-    }
-  }
-
   CacheStrategy _strategy = CacheStrategy.cacheFirst;
 
   /// The cache-level strategy type the core resolved the config to; set by
@@ -92,7 +82,6 @@ class MediaCacheChannel {
   CacheStrategy get strategy => _strategy;
 
   Future<void> init(CacheConfig config) async {
-    _rejectDartTransport(config);
     // Before `create`, so the native sink is live in time for the records
     // construction itself emits.
     final forwardLogs =

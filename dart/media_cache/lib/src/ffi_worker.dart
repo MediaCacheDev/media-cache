@@ -4,10 +4,8 @@ import 'dart:isolate';
 /// Runs `call(argument)` on a helper isolate and returns its result.
 ///
 /// Desktop cache calls block: a cold `get()` waits for the whole download.
-/// Run on the calling isolate they would freeze it - the UI isolate, usually -
-/// and they would deadlock a Dart `HttpTransport`, whose exchanges are fed
-/// from that same isolate while the cache waits for them. So every call that
-/// can block comes through here.
+/// Run on the calling isolate they would freeze it - the UI isolate, usually.
+/// So every call that can block comes through here.
 ///
 /// [call] must be a static or top-level function, and [argument] and the
 /// result must be sendable: a closure written inside an instance method
