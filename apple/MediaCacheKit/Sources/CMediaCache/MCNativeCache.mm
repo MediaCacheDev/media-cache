@@ -1254,7 +1254,7 @@ static mediacache::InvalidationMode invalidationMode(BOOL soft) {
     _cache->resetMetrics();
 }
 
-// ── Negative cache (docs/negative-caching-design.md) ─────────────────────
+// ── Negative cache ─────────────────────
 - (nullable NSString *)failureJSONFor:(NSString *)urlOrCacheKey {
     auto record = _cache->getFailure(std::string(urlOrCacheKey.UTF8String));
     if (!record) return nil;

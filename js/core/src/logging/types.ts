@@ -1,5 +1,5 @@
 /**
- * The logging contract. See docs/logging-and-error-handling-design.md §4.
+ * The logging contract.
  *
  * Two distinct objects live here and only one is user-facing:
  *

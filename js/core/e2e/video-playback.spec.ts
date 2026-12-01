@@ -7,7 +7,7 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * V1 - Progressive stream-while-cache with REAL media (video-e2e-test-plan.md).
+ * V1 - Progressive stream-while-cache with REAL media.
  *
  * Unlike sw-video-stream.spec.ts (synthetic pattern bytes, no decoding), these
  * tests mount a real `<video>` element and prove actual decode + playback

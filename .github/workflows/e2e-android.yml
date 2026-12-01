@@ -2,8 +2,7 @@
 # Flutter suites.
 #
 # Runs on Linux, not macOS. GitHub's Linux runners expose KVM, so the emulator
-# is hardware-accelerated there and bills at 1× instead of the 10× macOS rate -
-# see docs/ci-plan.md.
+# is hardware-accelerated there and bills at 1× instead of the 10× macOS rate.
 #
 # Manual dispatch only.
 

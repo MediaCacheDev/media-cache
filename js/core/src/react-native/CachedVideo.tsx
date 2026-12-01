@@ -8,8 +8,8 @@
  *
  * A `<video>` element means react-native-web, which means the JS engine, which
  * is why this lives here rather than in `media-cache-react-native` - that
- * package is the C++ engine's, and its `<CachedVideo>` renders the native view
- * (docs/react-native-core-peer-dependency.md §11). The props are declared to
+ * package is the C++ engine's, and its `<CachedVideo>` renders the native view.
+ * The props are declared to
  * match, so app code moves between the two.
  */
 import React, { forwardRef, useContext, useEffect, useImperativeHandle, useRef, useState } from 'react';

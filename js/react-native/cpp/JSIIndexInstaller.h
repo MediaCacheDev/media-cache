@@ -11,8 +11,8 @@ namespace mediacache::rn {
  * `CacheIndex`) plus its aggregated stats / metrics counters. (Built from
  * host functions rather than a
  * `jsi::HostObject` because the latter did not surface on `globalThis`
- * under Hermes bridgeless new arch.) This is the Tier 3
- * optimisation from `rn-jsi-index-sharing-plan.md`: it lets
+ * under Hermes bridgeless new arch.) This is the zero-copy index
+ * optimisation: it lets
  * `createBackendCacheStore` read cached-entry metadata directly from the
  * native index instead of mirroring it into a JS `Record` over the
  * bridge (`list()` rehydration + per-event `getEntry()` patches).

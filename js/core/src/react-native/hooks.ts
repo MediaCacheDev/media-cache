@@ -159,5 +159,4 @@ export function useBackendEvents(
 // `usePlayerAdapter` is deliberately *not* re-exported here. It lives in
 // ./use-player-adapter.ts and is exported from ./index.ts, so that these two
 // hooks - which need only the backend interface - can be served by the
-// engine-free `media-cache/react-native/hooks` entry
-// (docs/react-native-core-peer-dependency.md §15.7).
+// engine-free `media-cache/react-native/hooks` entry.

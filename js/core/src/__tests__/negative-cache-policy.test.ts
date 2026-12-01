@@ -2,7 +2,6 @@
  * Negative-cache policy unit tests - the arithmetic, in isolation from the
  * request path. `negative-cache.test.ts` covers the wiring.
  *
- * Design: docs/negative-caching-design.md.
  */
 import { describe, it, expect } from "vitest";
 import {

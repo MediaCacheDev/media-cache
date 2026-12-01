@@ -284,7 +284,7 @@ describe("cache sync events", () => {
     expect(completedEvent!.timestamp).toBeLessThanOrEqual(after);
   });
 
-  // ─── The sync redesign (docs/sync-redesign.md) ────────────────
+  // ─── The sync redesign ────────────────
 
   it("repairs drifted accounting on startup by default", async () => {
     const url = "https://cdn.example.com/drift-on-boot.jpg";

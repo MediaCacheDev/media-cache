@@ -183,7 +183,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
      *
      * A `get()` holds its thread for as long as the download it is waiting on, and
      * since refcounted cancellation that wait is no longer cut short by the caller
-     * giving up (see docs/refcounted-cancellation-design.md §4.3). On a cached
+     * giving up. On a cached
      * thread pool each new call spawns another thread, so a screen that mounts and
      * cancels the same URL through one long download grows the pool without limit -
      * a thread and its stack per abandoned caller, until `pthread_create` fails.

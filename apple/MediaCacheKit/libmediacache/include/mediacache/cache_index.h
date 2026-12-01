@@ -161,7 +161,7 @@ struct CacheEntry {
     // ordinary metadata put()s (see CacheIndex::put).
     std::unordered_map<std::string, std::string> sidecars;
 
-    // ── Negative cache (docs/negative-caching-design.md) ───────────────
+    // ── Negative cache ───────────────
     // What is known about this asset's *failures*. Absent until something
     // fails with the policy enabled. An annotation rather than an entry of its
     // own, which is what lets a row carry bytes AND a failure - a cached image
@@ -197,7 +197,7 @@ bool isCompositeEntry(const CacheEntry& entry);
  * `IRangeIndexStore` upserts a stub to hang that coverage on. A stub has no URL
  * to refetch from and no size to check against; serving one is how an
  * interrupted download used to become a permanent cache hit that returned an
- * empty URI (docs/partial-bytes-cancellation-and-coverage.md §4).
+ * empty URI.
  */
 bool isProvisionalEntry(const CacheEntry& entry);
 
@@ -319,7 +319,7 @@ public:
      */
     void setCoherenceConfig(const IndexCoherenceConfig& cfg);
 
-    // ── Tier-3 query pushdown (tier3-query-pushdown-design.md §3/§5.3) ──
+    // ── Tier-3 query pushdown ──
 
     /**
      * True when any top-level entry uses chunk-granularity eviction. Those

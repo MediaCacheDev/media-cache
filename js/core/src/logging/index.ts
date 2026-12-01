@@ -1,5 +1,5 @@
 /**
- * The logging facility. Design: docs/logging-and-error-handling-design.md.
+ * The logging facility.
  *
  * Public surface for apps: the `Logger` sink interface, `LogContext`, the level
  * type, and the two reference sinks. `Log`, `createLog` and the redactor are

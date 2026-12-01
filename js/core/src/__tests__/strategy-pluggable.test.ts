@@ -1,5 +1,5 @@
 /**
- * Pluggable strategies (docs/pluggable-strategies-design.md §4-§6, tests §12):
+ * Pluggable strategies:
  * custom strategies through the handler, the registry's resolution rules, the
  * handler's invariants, and the streaming flags the range/member paths read.
  */

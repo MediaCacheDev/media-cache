@@ -124,8 +124,7 @@ export {
 // Video components for react-native-web. These render a `<video>` element over
 // the JS engine, which is why they ship here rather than in the binding -
 // `media-cache-react-native` exports same-named components that render the
-// native player over the C++ engine, with props declared to match. See
-// docs/react-native-core-peer-dependency.md §11.
+// native player over the C++ engine, with props declared to match.
 export { CachedVideo } from "./CachedVideo.js";
 export type {
   CachedVideoProps,

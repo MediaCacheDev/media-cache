@@ -273,7 +273,7 @@ test.describe('RN Web - video playback', () => {
   // web: this op passes a custom `cacheKey` ("v-dl"), so the element got "v-dl"
   // as its source and never decoded. Ops that omit `cacheKey` hid it, the key
   // being the URL there. The handle now hands its resolved blob URL to the
-  // awaiter too - docs/rn-web-e2e-findings.md §3.
+  // awaiter too.
   test(
     'V2.1 download-then-play: full entry, 0 reqs during play',
     async ({ page }) => {

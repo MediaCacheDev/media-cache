@@ -6,7 +6,6 @@
  * gets back, and how the feature composes with strategies, `staleIfError`,
  * eviction and the metrics.
  *
- * Design: docs/negative-caching-design.md.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { MediaCache } from "../media-cache.js";

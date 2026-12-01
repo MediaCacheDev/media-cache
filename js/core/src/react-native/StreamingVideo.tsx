@@ -7,8 +7,7 @@
  *
  * MSE and a `<video>` element mean react-native-web, so this belongs to the JS
  * engine's package; `media-cache-react-native` has the native counterpart,
- * which drives the ExoPlayer / AVPlayer view over the C++ engine
- * (docs/react-native-core-peer-dependency.md §11).
+ * which drives the ExoPlayer / AVPlayer view over the C++ engine.
  *
  * For simple download-then-play, use `<CachedVideo>` instead.
  */

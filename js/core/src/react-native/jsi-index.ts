@@ -3,7 +3,7 @@ import { asError } from "../errors.js";
 import { silentLog } from "../logging/index.js";
 
 /**
- * JSI zero-copy index fast path (Tier 3 of `rn-jsi-index-sharing-plan.md`).
+ * JSI zero-copy index fast path.
  *
  * When the native module installs `globalThis.__mc_index` (a JSI
  * HostObject backed by the C++ `MediaCache` metadata index - see

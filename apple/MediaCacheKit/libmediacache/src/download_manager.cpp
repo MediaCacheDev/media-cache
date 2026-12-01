@@ -822,8 +822,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     //
     // A whole-asset attempt only persists when it succeeded. Its failed bytes
     // are about to be discarded, and persisting first would upsert the very
-    // provisional row that used to make a cancelled key look cached forever
-    // (docs/partial-bytes-cancellation-and-coverage.md §4).
+    // provisional row that used to make a cancelled key look cached forever.
     if (!sink && totalReceived.load() > 0 && (!wholeAsset || finalResult.success)) {
         store_.persistIndex(entry.request.cacheKey);
     }

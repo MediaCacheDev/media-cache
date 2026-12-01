@@ -2,7 +2,7 @@ import 'dart:developer' as developer;
 
 import 'log_vocabulary.dart';
 
-/// Where MediaCache's diagnostics go. See docs/logging-and-error-handling-design.md.
+/// Where MediaCache's diagnostics go.
 ///
 /// A library does not own the host's output, so nothing is written anywhere the
 /// app has not asked for. Install one of these and every record - from the Dart

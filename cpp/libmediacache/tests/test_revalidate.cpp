@@ -1,6 +1,6 @@
 // Explicit revalidation: `MediaCache::revalidate(cacheKey)` and `mc_revalidate`.
 //
-// What these pin down (docs/revalidate-design.md):
+// What these pin down:
 //   - the entry's validators go out unless `force`, so a 304 renews the entry
 //     and a 200 replaces it;
 //   - any strategy goes to the network, cache-only included;

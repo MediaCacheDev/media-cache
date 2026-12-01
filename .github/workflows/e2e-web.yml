@@ -5,7 +5,7 @@
 # the browser job in unit.yml these install through Verdaccio, the way a real
 # consumer would, so a packaging bug fails here and not only on a device.
 #
-# Manual dispatch only - see docs/ci-plan.md.
+# Manual dispatch only.
 
 name: E2E - Web
 

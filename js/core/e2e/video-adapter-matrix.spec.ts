@@ -7,7 +7,7 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * V8 - Storage adapter matrix (video-e2e-test-plan.md, group V8, web side).
+ * V8 - Storage adapter matrix.
  *
  * The CORE video subset - { V1.1 cold play, V1.2 warm replay, V1.3 offline
  * replay, V1.7 cold seek, V6.1 range get byte-exact, V7.1 chunk eviction } -

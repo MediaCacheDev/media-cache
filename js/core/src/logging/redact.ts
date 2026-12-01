@@ -1,5 +1,5 @@
 /**
- * URL and header redaction. See docs/logging-and-error-handling-design.md §9.
+ * URL and header redaction.
  *
  * We cache *signed* URLs - `resolveSignedUrl` is a first-class config option and
  * 403 re-resolution is a shipped feature. Logging a full URL at debug level would

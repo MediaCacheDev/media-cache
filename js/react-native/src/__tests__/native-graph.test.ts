@@ -2,8 +2,8 @@
  * The native module graph must not reach `media-cache`.
  *
  * `media-cache-react-native` is the C++ core's package: an app that ships only
- * iOS and Android installs it alone and never runs a line of the JS engine
- * (docs/react-native-core-peer-dependency.md §10). That claim is easy to state
+ * iOS and Android installs it alone and never runs a line of the JS engine.
+ * That claim is easy to state
  * and easy to break - a convenience re-export, a `import type` from the core, a
  * deferred `await import()` that Metro resolves at build time anyway - so this
  * test walks the graph the way Metro does and fails on the first core
@@ -58,7 +58,7 @@ function specifiersOf(source: string): string[] {
   // `require()` counts as much as `import` does. Metro resolves a literal
   // specifier at build time whether or not the call sits in a try/catch - the
   // components used to reach the core that way, and the omission here is why
-  // nothing noticed (docs/react-native-core-peer-dependency.md §15).
+  // nothing noticed.
   const cjs = /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
   for (const re of [statement, sideEffect, dynamic, cjs]) {
     for (const match of code.matchAll(re)) found.push(match[1]);

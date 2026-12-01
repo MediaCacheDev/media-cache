@@ -1,7 +1,7 @@
 // ESLint flat config - deliberately narrow.
 //
-// This is not a general style gate. It exists to hold the invariants from
-// docs/logging-and-error-handling-design.md that types alone cannot enforce:
+// This is not a general style gate. It exists to hold the logging invariants
+// that types alone cannot enforce:
 //
 //   1. Library code never writes to the host's console directly. Output belongs
 //      to the app's sink, reached through the injected logger (§2, §7).

@@ -2,7 +2,7 @@
  * Negative caching - remembering that a fetch failed, so a permanently broken
  * asset stops being re-requested on every render.
  *
- * The design lives in `docs/negative-caching-design.md`. The short version:
+ * The short version:
  * this is **not** retry, and the difference is mechanical. Retry (`retry.ts`)
  * re-attempts inside one request, with timers, in memory, and forgets
  * everything when the process ends. This records the *terminal* outcome on the

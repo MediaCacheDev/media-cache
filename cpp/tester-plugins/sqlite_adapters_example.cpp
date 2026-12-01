@@ -256,8 +256,8 @@ public:
     }
 
     // ── Tier 3 (query) - backend-computed eviction candidates ──────────────
-    // The reference implementation of tier-3 query pushdown
-    // (tier3-query-pushdown-design.md §5.5): the core flushes its dirty keys
+    // The reference implementation of tier-3 query pushdown:
+    // the core flushes its dirty keys
     // before every call, so ranking over these rows is ranking over current
     // state. `orderBy` maps onto the generated columns above; the derived
     // `decayRank` (§2.3) is the log-domain identity of the decay policy's

@@ -2,8 +2,7 @@
 # 48 concurrent gets against a lane whose ceiling is at most 32, so work has to
 # queue: the op passes only if every caller still settles with bytes. Capacitor
 # has no lane of its own - this rides MediaCacheKit's NativeCallQueue on iOS and
-# the Kotlin SDK's Dispatchers.IO on Android
-# (docs/refcounted-cancellation-design.md §4.3).
+# the Kotlin SDK's Dispatchers.IO on Android.
 #
 # Longer timeout than most flows: 48 downloads at 150 ms of server delay each,
 # throttled by both the lane and the core's download concurrency.

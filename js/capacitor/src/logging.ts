@@ -1,5 +1,5 @@
 /**
- * The plugin's logging facade. Design: docs/logging-and-error-handling-design.md.
+ * The plugin's logging facade.
  *
  * A deliberate near-copy of the core's `createLog` rather than an import of it:
  * `media-cache` backs only the web implementation here, and a native-only app

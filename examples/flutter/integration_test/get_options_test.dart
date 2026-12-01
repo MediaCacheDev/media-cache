@@ -1,7 +1,7 @@
 /// End-to-end GetOptions field-set parity tests for test-app-flutter.
 ///
 /// These are the Flutter-side anchors for the cross-SDK config + per-request
-/// shape alignment closed in §C20-B5 (PRE_RELEASE_AUDIT.md). Bucket B5 added
+/// shape alignment. That work added
 /// `priority` to Swift / Kotlin / Flutter / Capacitor `GetOptions` and `pinned`
 /// to Flutter `GetOptions` - both fields had no Flutter-side E2E coverage
 /// before this file because `pinned` was hard-coded to `0` at the C ↔ Dart

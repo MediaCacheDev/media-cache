@@ -4,8 +4,7 @@
  *
  * One registry, five bindings. Event names, field names, error codes and the
  * numeric log levels are identical on every platform, so a dashboard built
- * against one SDK works against all of them - see
- * docs/logging-and-error-handling-design.md §5.
+ * against one SDK works against all of them.
  *
  *   node scripts/gen-log-vocabulary.mjs            # write generated files
  *   node scripts/gen-log-vocabulary.mjs --check    # verify, exit 1 on drift

@@ -53,8 +53,7 @@ export * from "./strategies";
 // ── Everything web comes from the core ────────────────────────────
 //
 // The components that run under react-native-web render a `<video>` over the
-// JS engine, so they live in that engine's package (see
-// docs/react-native-core-peer-dependency.md §11). This entry forwards them so
+// JS engine, so they live in that engine's package. This entry forwards them so
 // an app targeting device *and* web keeps one import path: the same
 // `import { CachedVideo } from "media-cache-react-native"` resolves to the
 // native player on a device and to the core's DOM player here.

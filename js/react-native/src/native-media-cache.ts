@@ -283,6 +283,9 @@ export const EVENT_TYPE_MAP: Record<EventType, number> = {
   failureCleared: 20,
 };
 
+/** The name {@link NativeMediaCache.registerRangeDataSource} registers under unless given another. */
+const RANGE_DATA_SOURCE_NAME = 'mediacache';
+
 /**
  * C ABI `ProgressKind` values (`0` = downloadProgress, `1` = cacheProgress) -
  * see `mc_set_progress_cadence`. Both are honoured by the native core; the
@@ -1445,7 +1448,7 @@ export class NativeMediaCache implements MediaCache {
    *
    * @param options the streamed entries' options; `downloadMode` defaults to `'progressive'`
    */
-  async registerRangeDataSource(name: string = 'mediacache', options: StreamingSessionOptions = {}): Promise<boolean> {
+  async registerRangeDataSource(name: string = RANGE_DATA_SOURCE_NAME, options: StreamingSessionOptions = {}): Promise<boolean> {
     this.ensureAlive();
     if (!this._nm.registerRangeDataSource) return false;
     const { downloadMode, ...rest } = options;
@@ -1455,7 +1458,7 @@ export class NativeMediaCache implements MediaCache {
   }
 
   /** Undoes {@link registerRangeDataSource}. */
-  async unregisterRangeDataSource(name: string = 'mediacache'): Promise<void> {
+  async unregisterRangeDataSource(name: string = RANGE_DATA_SOURCE_NAME): Promise<void> {
     if (this._destroyed) return;
     await this._nm.unregisterRangeDataSource?.(this._instanceId, name);
   }

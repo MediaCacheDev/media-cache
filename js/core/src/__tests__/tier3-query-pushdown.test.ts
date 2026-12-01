@@ -1,5 +1,5 @@
 /**
- * Tier-3 query pushdown (tier3-query-pushdown-design.md) - a query-capable
+ * Tier-3 query pushdown - a query-capable
  * index adapter ranks eviction candidates with its own backend query instead
  * of the core materializing + sorting every entry in memory.
  *

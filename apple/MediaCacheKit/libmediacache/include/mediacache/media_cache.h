@@ -417,7 +417,7 @@ public:
      *
      * A cancelled or failed whole-asset download leaves nothing behind, so it
      * answers false - the partial bytes are discarded rather than kept as an
-     * entry that looks cached (docs/partial-bytes-cancellation-and-coverage.md).
+     * entry that looks cached.
      */
     bool has(const std::string& urlOrCacheKey);
     /**
@@ -450,12 +450,12 @@ public:
 
     /**
      * Fetch the most recent version of a cached entry now, whatever its
-     * strategy or TTL - see {@link StrategyEngine::revalidate} and
-     * docs/revalidate-design.md. Blocks until the fetch settles.
+     * strategy or TTL - see {@link StrategyEngine::revalidate}. Blocks until
+     * the fetch settles.
      */
     RevalidateResult revalidate(const std::string& cacheKey, const RevalidateOptions& opts = {});
 
-    // Negative cache (docs/negative-caching-design.md)
+    // Negative cache
 
     /**
      * What is known about this key's failures, or `nullopt` if nothing is.

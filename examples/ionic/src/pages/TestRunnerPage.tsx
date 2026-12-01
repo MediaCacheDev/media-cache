@@ -2681,10 +2681,9 @@ const TestRunnerPage: React.FC = () => {
 
     // ── GetOptions.pinned + GetOptions.priority - per-request fields ──
     //
-    // Bucket B5 of the cross-SDK config + per-request shape alignment
+    // The cross-SDK config + per-request shape alignment
     // closed the parity gap on these two fields (priority added across
-    // all native bindings, pinned added to Flutter - see PRE_RELEASE_AUDIT.md
-    // §C20-B5). These ops are the Capacitor-side e2e anchors that match
+    // all native bindings, pinned added to Flutter). These ops are the Capacitor-side e2e anchors that match
     // the RN `getoptions-pinned-survives-eviction` /
     // `getoptions-priority-ordering` cases.
     {
@@ -3291,7 +3290,7 @@ const TestRunnerPage: React.FC = () => {
     // ── Handle (cache.getLive → awaitable + observable) ─────────────
     //
     // Cross-platform parity for the unified Handle surface introduced
-    // 2026-05-05 (PRE_RELEASE_AUDIT §P). On Capacitor, `MediaCache.get`
+    // 2026-05-05. On Capacitor, `MediaCache.get`
     // keeps its `Promise<CachedMedia | null>` shape (idiomatic
     // Capacitor convention) and the Handle is exposed via
     // `MediaCache.getLive(...)`. These ops exercise the JS-side Handle

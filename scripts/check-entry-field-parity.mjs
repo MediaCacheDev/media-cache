@@ -19,7 +19,7 @@
  * out - `retry` reached two of them, `tags` reached one, `version` four. None
  * of it failed anywhere, because a field a facade never declares is not a type
  * error, it is just absent. The same silence let two hand-written JS→facade
- * mappers disagree about six fields (see docs/js-facade-entry-mapping.md).
+ * mappers disagree about six fields.
  *
  * So the check is deliberately dumb: it reads the declarations as text and
  * compares name sets. It cannot tell whether a declared field is *populated* -
@@ -280,9 +280,6 @@ if (LIST) {
 if (problems.length > 0) {
   console.error("facade field parity: %d problem(s)\n", problems.length);
   for (const p of problems) console.error(`  • ${p}`);
-  console.error(
-    "\nSee docs/js-facade-entry-mapping.md for why this check exists.",
-  );
   process.exit(1);
 }
 

@@ -10,8 +10,7 @@
  * two hooks that only need the backend interface. Metro does not tree-shake,
  * so a shared file is a shared bundle: `media-cache/react-native/hooks` exists
  * to give an app on the C++ engine the reactive layer without the JS one, and
- * one static edge from there to this file would undo it
- * (docs/react-native-core-peer-dependency.md §15.7).
+ * one static edge from there to this file would undo it.
  */
 import { useEffect, useRef } from "react";
 import type { PlayerAdapter, PlayerAdapterConfig } from "./types.js";

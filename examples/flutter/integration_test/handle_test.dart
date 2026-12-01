@@ -2,7 +2,7 @@
 /// `MediaCache.getLive(...)` / `MediaCache.getHandle(...)`).
 ///
 /// Cross-platform parity for the unified Handle surface introduced
-/// 2026-05-05 (see `PRE_RELEASE_AUDIT.md` §P). The Flutter binding is
+/// 2026-05-05. The Flutter binding is
 /// the deliberate exception to the "cache.get returns a Handle" rule:
 /// `cache.get(...)` keeps its `Future<CachedMedia?>` shape, and the
 /// observable Handle is exposed via `cache.getLive(...)` (alias
@@ -273,8 +273,7 @@ void main() {
     testWidgets('setPriority accepts every priority literal without throwing',
         (tester) async {
       // The native channels (iOS / Android) honour this; the desktop
-      // FFI path is a documented no-op (see PRE_RELEASE_AUDIT §P,
-      // "Open follow-ups"). What we pin here is that the Dart-side
+      // FFI path is a no-op. What we pin here is that the Dart-side
       // call is non-throwing across all four priorities, so app code
       // can call it unconditionally without try/catch.
       final handle = cache.getLive(urlA(delayMs: 200));

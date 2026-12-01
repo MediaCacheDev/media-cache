@@ -93,8 +93,7 @@ export class MetadataStore {
    * Tier-2 only: packed-table chunk ids changed / removed since the last flush,
    * grouped by parent. A chunk mutation on a tier-2 backend dirties ONLY its
    * chunk record - never the parent entry - so a segment write persists as one
-   * O(1) `putChunk` instead of re-putting the parent's whole table (§9 of
-   * storage-vs-index-what-lives-where.md).
+   * O(1) `putChunk` instead of re-putting the parent's whole table.
    */
   private dirtyChunks = new Map<string, Set<string>>();
   private removedChunks = new Map<string, Set<string>>();
@@ -957,7 +956,7 @@ export class MetadataStore {
   }
 
   /**
-   * Tier-3 query pushdown (tier3-query-pushdown-design.md §3): ask the backend
+   * Tier-3 query pushdown: ask the backend
    * to rank eviction candidates with its own query instead of materializing and
    * sorting every entry here. Returns `null` when pushdown is not eligible or
    * yielded nothing usable - callers then take {@link getEvictionCandidates}.

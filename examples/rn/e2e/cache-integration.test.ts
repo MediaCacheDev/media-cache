@@ -936,7 +936,7 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.allNativeCacheKeysInJs, true, "every native-index key must be in JS snapshot");
   });
 
-  // Closes the C13 audit gap (PRE_RELEASE_AUDIT). Native SDKs ship a
+  // Native SDKs ship a
   // `bind(url)` convenience that wraps SWR + auto-update on top of the
   // `entryRevalidated` event. Hybrid SDKs (RN/Flutter/Capacitor) deliberately
   // *don't* ship `bind()` - they expose the underlying `entryRevalidated`
@@ -967,7 +967,7 @@ describe("MediaCache Integration", () => {
     );
   });
 
-  // Closes the C14 audit gap (PRE_RELEASE_AUDIT §K). The previous case
+  // The previous case
   // proves the *raw* `entryRevalidated` event reaches JS via the bridge.
   // This case proves the *higher-level* reactive surface that
   // `useCachedEntry` consumes - `createBackendCacheStore` - actually
@@ -1032,7 +1032,7 @@ describe("MediaCache Integration", () => {
     );
   });
 
-  // Closes the C3 audit gap (PRE_RELEASE_AUDIT). Two `NativeMediaCache.create`
+  // Two `NativeMediaCache.create`
   // calls must produce fully isolated cache instances: distinct
   // `cacheInstanceId`, isolated storage, isolated event streams, and
   // independent `destroy()`.
@@ -1563,7 +1563,7 @@ describe("MediaCache Integration", () => {
   // ── Handle (cache.get → awaitable + observable) ─────────────────────────
   //
   // Cross-platform parity for the unified Handle surface introduced
-  // 2026-05-05 (PRE_RELEASE_AUDIT §P). Each op is also exercised on
+  // 2026-05-05. Each op is also exercised on
   // iOS Swift (`HandleTests.swift`), Android Kotlin (`HandleE2ETest.kt`),
   // and Capacitor (`web-runtime.spec.ts` + Maestro). The same ops run on
   // RN web through `web-runtime.spec.ts`, against the JS core's handle.

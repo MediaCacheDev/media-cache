@@ -4,7 +4,7 @@ import android.util.Log
 import java.util.concurrent.Executor
 
 /**
- * Where MediaCache's diagnostics go. See docs/logging-and-error-handling-design.md.
+ * Where MediaCache's diagnostics go.
  *
  * A library does not own the host's output, so nothing here writes anywhere by
  * default that the app has not asked for. Install one of these and every record

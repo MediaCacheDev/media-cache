@@ -1,4 +1,4 @@
-// Tier-3 query pushdown (tier3-query-pushdown-design.md):
+// Tier-3 query pushdown:
 //
 // - A query-capable index adapter (caps().query) ranks eviction candidates
 //   with its own backend query instead of the core sorting every entry.

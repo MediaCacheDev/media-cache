@@ -32,7 +32,6 @@
  * meant `/api/media-cache-capacitor/` offered versions of `media-cache` because
  * the default platform is React.
  *
- * See docs/api-docs-versioning.md.
  */
 import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import clsx from "clsx";

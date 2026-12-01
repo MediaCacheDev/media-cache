@@ -84,7 +84,7 @@ static dispatch_queue_t MCBackgroundQueue(void) {
 // pool, so an unbounded width lets this module park an unbounded number of the
 // host app's worker threads - and a `get()` parks for as long as the download it
 // is waiting on, a wait that since refcounted cancellation is no longer cut short
-// by the caller giving up (see docs/refcounted-cancellation-design.md §4.3).
+// by the caller giving up.
 // `NSOperationQueue` rather than a dispatch queue for one reason: operations past
 // `maxConcurrentOperationCount` wait in the queue's own list and hold no thread,
 // which a semaphore inside a dispatched block could not do.

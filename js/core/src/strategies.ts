@@ -1338,7 +1338,7 @@ async function tryServeStaleOnError(
   return await buildResult(cacheKey, entry, "cached", true, ctx.storage, ctx.log, out);
 }
 
-// ─── Negative cache (docs/negative-caching-design.md) ────────────────────
+// ─── Negative cache ────────────────────
 //
 // Three touch points, all on the network-going paths: consult before a fetch,
 // fold a terminal failure in after one, and clear the record when the asset

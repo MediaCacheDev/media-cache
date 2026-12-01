@@ -1,5 +1,4 @@
-// Native AVPlayer video playback e2e suite (video-e2e-test-plan.md groups
-// V1 / V3 / V5) - real AVFoundation decode against the Node test-server's
+// Native AVPlayer video playback e2e suite (groups V1 / V3 / V5) - real AVFoundation decode against the Node test-server's
 // ffmpeg fixtures (`make start-test-server`, reached via localhost:4567).
 //
 // The iOS-flavoured mirror of examples/android's VideoPlaybackE2ETest.kt:

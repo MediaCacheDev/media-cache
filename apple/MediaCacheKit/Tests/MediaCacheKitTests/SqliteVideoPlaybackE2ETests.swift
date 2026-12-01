@@ -1,5 +1,5 @@
-// V8.8–V8.13 (iOS side) - the native SQLite storage/index adapter matrix
-// from video-e2e-test-plan.md, run with the REAL video workload (AVPlayer
+// V8.8–V8.13 (iOS side) - the native SQLite storage/index adapter matrix,
+// run with the REAL video workload (AVPlayer
 // decode against the Node test-server at localhost:4567).
 //
 // Sibling of VideoPlaybackE2ETests (playback on the default filesystem

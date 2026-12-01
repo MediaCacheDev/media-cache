@@ -7,7 +7,7 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * V5 - Prefetch & fetch-ahead windows (video-e2e-test-plan.md group V5).
+ * V5 - Prefetch & fetch-ahead windows.
  *
  * All cases run on `testvideo-long.mp4` (~30 s) so byte windows are clearly
  * distinguishable from "downloaded everything". Detached-warm cases drive the

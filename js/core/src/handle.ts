@@ -358,8 +358,7 @@ export function createHandle(init: HandleInit): Handle {
    * and the first `release()` would revoke a URL the others are still showing.
    *
    * An upgrade only, never a downgrade. `resolveSrc` answers `""` when it has
-   * nothing better to offer - off the web with memory storage, per the rule in
-   * docs/node-src-contract.md - and `""` is the right *live* value there
+   * nothing better to offer - off the web with memory storage - and `""` is the right *live* value there
    * (`objectUrl()` is the way to get bytes) but it is strictly worse than what
    * the result may already carry. Two cases where it is: a `network-only`
    * result, never stored, whose own `src` is the origin URL and the only thing
@@ -562,8 +561,7 @@ export function createHandle(init: HandleInit): Handle {
       // `downloadCancelled` event that may never come: `get()` calls for one key
       // are deduplicated onto a single transfer, and one caller withdrawing does
       // not stop it while others still want those bytes (see `DownloadQueue`'s
-      // subscriber count in queue.ts, and the native equivalent in
-      // docs/refcounted-cancellation-design.md). Waiting for the bus would leave
+      // subscriber count in queue.ts, and the native equivalent). Waiting for the bus would leave
       // the handle stuck at `downloading` in exactly the case where the caller is
       // the only one who knows what happened.
       value: () => {

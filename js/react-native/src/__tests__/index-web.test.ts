@@ -18,13 +18,12 @@
  *     `media-cache/react-native` and is imported from there. Re-exporting
  *     it here would give the web entry a symbol the native entry cannot
  *     have - code would compile on web and fail on device - and would put
- *     the core into every native build. See
- *     docs/react-native-core-peer-dependency.md §10.
+ *     the core into every native build.
  *  4. **The web-only surface is forwarded from the core.** The DOM video
  *     components and the Service Worker helpers run on the JS engine, so
  *     they are implemented in `media-cache/react-native` and re-exported
  *     here - an app targeting device and web keeps importing components
- *     from one place. See docs/react-native-core-peer-dependency.md §11.
+ *     from one place.
  */
 
 import { describe, it, expect, vi } from "vitest";

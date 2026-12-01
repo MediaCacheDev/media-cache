@@ -101,7 +101,7 @@ the situation provides them.
 |---|---|---|---|---|
 | `revalidate.not_modified` | `debug` | Conditional request returned 304; the cached entry's freshness was extended. | `cacheKey` | - |
 | `revalidate.failed` | `warn` | Background revalidation failed; stale data remains served. Previously silent (design doc D6). | `cacheKey` | `error`, `errorCode` |
-| `revalidate.unsupported` | `debug` | An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged (docs/revalidate-design.md). | `cacheKey`, `reason` | - |
+| `revalidate.unsupported` | `debug` | An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged. | `cacheKey`, `reason` | - |
 
 ### `storage`
 

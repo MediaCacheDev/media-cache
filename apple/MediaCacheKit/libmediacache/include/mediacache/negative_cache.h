@@ -3,8 +3,7 @@
 // Negative caching - remembering that a fetch FAILED, so a permanently broken
 // asset stops being re-requested on every render.
 //
-// Mirrors `js/core/src/negative-cache.ts`; the design lives in
-// `docs/negative-caching-design.md`. The short version: this is **not** retry,
+// Mirrors `js/core/src/negative-cache.ts`. The short version: this is **not** retry,
 // and the difference is mechanical. Retry (`retry_policy.h`, executed by
 // DownloadManager) re-attempts inside one request, with sleeps, in memory, and
 // forgets everything when the process ends. This records the *terminal* outcome

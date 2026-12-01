@@ -2,8 +2,8 @@
 # verify_rn_standalone.sh - prove media-cache-react-native installs without the JS core.
 #
 # The binding declares `media-cache` an optional peer, and an app shipping only
-# iOS and Android is supposed to be able to take it at its word
-# (docs/react-native-core-peer-dependency.md §10). Two things can break that
+# iOS and Android is supposed to be able to take it at its word.
+# Two things can break that
 # claim, and neither shows up inside the monorepo, where `media-cache` is a
 # devDependency and always resolves:
 #
@@ -92,8 +92,7 @@ export async function boot(): Promise<Handle> {
 }
 
 // The provider ships in this package too, so the components resolve their
-// cache without media-cache anywhere in the tree - see
-// docs/react-native-core-peer-dependency.md §15.
+// cache without media-cache anywhere in the tree.
 export function App(props: {
   backend: MediaCache;
   video: CachedVideoSource;
@@ -124,7 +123,6 @@ if ! npx tsc --noEmit 2>&1 | tee "$WORK/tsc.log"; then
   if grep -q "media-cache" "$WORK/tsc.log"; then
     echo ""
     echo "❌ The binding still reaches for the JS core from a consumer's program."
-    echo "   See docs/react-native-core-peer-dependency.md §10."
   fi
   exit 1
 fi

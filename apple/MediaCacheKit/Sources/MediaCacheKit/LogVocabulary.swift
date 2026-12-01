@@ -80,7 +80,7 @@ public enum LogEvents {
     public static let revalidateNotModified: String = "revalidate.not_modified"
     /// Background revalidation failed; stale data remains served. Previously silent (design doc D6).
     public static let revalidateFailed: String = "revalidate.failed"
-    /// An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged (docs/revalidate-design.md).
+    /// An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged.
     public static let revalidateUnsupported: String = "revalidate.unsupported"
     /// A payload write failed. Includes short writes, which were previously unchecked.
     public static let storageWriteFailed: String = "storage.write_failed"

@@ -14,7 +14,7 @@
  *
  * Shapes where the two engines genuinely differ - composite chunk access, the
  * video member store - stay declared in the contract as the narrower thing
- * both can honour. See `docs/react-native-api-design.md` §8.
+ * both can honour.
  */
 import { toFacadeEntry, type FacadeCacheEntry } from "./facade-entry.js";
 import type {

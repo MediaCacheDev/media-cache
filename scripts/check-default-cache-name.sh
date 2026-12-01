@@ -45,7 +45,8 @@ done
 # exempt: asserting the literal is the point of them. So are the declarations
 # above, `mediacache::`-prefixed storage keys (namespaced data rather than a
 # default being chosen), and the custom URL scheme the AVPlayer resource
-# loader registers, which is the same word for an unrelated reason.
+# loader registers and the range data source name, which are the same word for
+# an unrelated reason.
 hits="$(grep -rnE "[\"']mediacache[\"']" \
   android/media-cache/src/main \
   apple/MediaCacheKit/Sources \
@@ -66,6 +67,7 @@ hits="$(grep -rnE "[\"']mediacache[\"']" \
   | grep -vE '^android/media-cache/src/main/java/dev/mediacache/MediaCache\.kt:[0-9]+: *const val DEFAULT_NAME' \
   | grep -vE '^dart/media_cache/lib/src/types\.dart:[0-9]+: *const String defaultCacheName' \
   | grep -vE 'scheme = ' \
+  | grep -vE '(RANGE_DATA_SOURCE_NAME|rangeDataSourceName) = ' \
   | grep -vE ':[0-9]+: *(//|\*|/\*|#|///)' \
   || true)"
 

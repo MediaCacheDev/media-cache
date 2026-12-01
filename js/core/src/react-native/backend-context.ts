@@ -2,8 +2,8 @@
  * The React context a `<CacheProvider>` fills, and the lookup both packages'
  * video components do against it.
  *
- * Copied into `media-cache-react-native` rather than imported from it
- * (docs/react-native-core-peer-dependency.md §15), which raises the problem
+ * Copied into `media-cache-react-native` rather than imported from it,
+ * which raises the problem
  * this file exists to solve: two copies of `createContext()` are two different
  * contexts, and a provider mounted from one package would be invisible to a
  * component from the other. So the context object is created once and parked on

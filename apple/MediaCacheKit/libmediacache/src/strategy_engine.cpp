@@ -422,8 +422,7 @@ bool StrategyEngine::canServeCachedOrSelfHeal(const std::string& cacheKey, const
     // are not the whole asset - which reached the caller as
     // fromCache=true with an empty URI, on every call, forever. A provisional
     // row is coverage with no entry behind it at all. Neither is a hit; both
-    // keep their bytes and fall through to the network
-    // (docs/partial-bytes-cancellation-and-coverage.md §4).
+    // keep their bytes and fall through to the network.
     if (isProvisionalEntry(entry) || isKnownIncomplete(entry, bytes)) {
         MC_DEBUG(log_, MC_LOG_EVENT_CACHE_MISS, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
                  log::i64(MC_LOG_FIELD_BYTES, bytes),
@@ -2157,7 +2156,7 @@ void StrategyEngine::setRetryPolicy(const RetryPolicy& policy) {
 }
 
 // ── Negative cache ────────────────────────────────────────────────────
-// docs/negative-caching-design.md. Three touch points on the network-going
+// Three touch points on the network-going
 // paths - consult, remember, clear - and no timers anywhere: a suppression
 // window is a stored timestamp compared against the clock by whoever asks next.
 

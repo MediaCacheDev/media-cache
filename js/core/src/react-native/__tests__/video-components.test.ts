@@ -1,8 +1,7 @@
 /**
  * The video components that render under react-native-web ship from here, not
  * from `media-cache-react-native` - a `<video>` element runs on this engine, and
- * a web-only app should not have to install the C++ engine's package to get one
- * (docs/react-native-core-peer-dependency.md §11).
+ * a web-only app should not have to install the C++ engine's package to get one.
  *
  * The binding's web entry re-exports these by name, so a missing export here
  * breaks that app at bundle time rather than here. Hence the export check.

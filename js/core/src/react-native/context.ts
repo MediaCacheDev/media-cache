@@ -14,8 +14,8 @@ import {
 } from "./backend-context.js";
 
 // The context, the provider and the lookup live in `./backend-context.ts`
-// because `media-cache-react-native` needs them too and cannot import them
-// (docs/react-native-core-peer-dependency.md §15). Re-exported here so this
+// because `media-cache-react-native` needs them too and cannot import them.
+// Re-exported here so this
 // stays the module callers reach for.
 export { CacheProvider };
 export type { CacheBackendProviderValue };

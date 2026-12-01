@@ -111,7 +111,6 @@ export type {
 export type { StatusCodeRetryConfig as RetryStatusCodeConfig } from "./types.js";
 // Logging. An app supplies a sink and a level through `createCache`; everything
 // else here exists so it can implement, test and inspect that sink.
-// See docs/logging-and-error-handling-design.md.
 export type {
   EmittableLevel,
   LogContext,
@@ -146,7 +145,7 @@ export {
 // The core → facade entry translation, shared by the React Native and
 // Capacitor bindings so the two cannot drift apart again. Exported for the
 // bindings rather than for apps; an app consuming the core directly gets the
-// core's own `CacheEntry`. See docs/js-facade-entry-mapping.md.
+// core's own `CacheEntry`.
 export { toFacadeEntry, toRequestDefaults, entryCachedBytes } from "./facade-entry.js";
 export type { FacadeCacheEntry } from "./facade-entry.js";
 // The rest of that vocabulary, and the counters mapper both JS-engine

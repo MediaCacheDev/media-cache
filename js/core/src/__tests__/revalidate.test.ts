@@ -1,6 +1,6 @@
 /**
  * `cache.revalidate()` / `handle.revalidate()` - mirrors the C++
- * tests/test_revalidate.cpp. See docs/revalidate-design.md.
+ * tests/test_revalidate.cpp.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MediaCache } from "../media-cache.js";

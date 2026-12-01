@@ -5,8 +5,8 @@
 // caller who cancels is one of K, and the other K-1 are still waiting for the
 // same bytes. Keyed on the cache key alone - which is all `cancelDownload(key)`
 // can do - closing one screen aborts the same image for the nav bar and the
-// menu, and since a cancelled whole-asset transfer discards its bytes
-// (docs/partial-bytes-cancellation-and-coverage.md §7), they refetch from zero.
+// menu, and since a cancelled whole-asset transfer discards its bytes,
+// they refetch from zero.
 //
 // So a cancel carries the caller's `requestId` and the transfer survives until
 // its last interested caller lets go. The web core has always worked this way

@@ -1,5 +1,5 @@
 /// Integration tests for the bounded lanes the Flutter plugin runs blocking
-/// native calls on (see `docs/refcounted-cancellation-design.md` §4.3).
+/// native calls on.
 ///
 /// A native `get()` is synchronous down in the C++ core, so it occupies a thread
 /// until its download ends - and since refcounted cancellation, a caller giving

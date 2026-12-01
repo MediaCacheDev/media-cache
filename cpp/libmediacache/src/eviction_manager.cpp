@@ -155,7 +155,7 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
         std::vector<std::string> cacheKeys;
 
         try {
-            // ── Tier-3 query pushdown (tier3-query-pushdown-design.md §3) ──
+            // ── Tier-3 query pushdown ──
             // A query-capable backend ranks the candidates itself; the core only
             // re-checks each returned key against the live index for state the
             // backend can't know (raced deletes/pins, in-flight protection).

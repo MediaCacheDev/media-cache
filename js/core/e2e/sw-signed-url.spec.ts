@@ -13,8 +13,7 @@ import { test, expect, type Page } from "@playwright/test";
  *   2. Config-level resolveSignedUrl applies to all requests
  *   3. A 403 on a REUSED (stored) signed URL earns one free re-resolution
  *      with a fresh token and succeeds - a 403 on a freshly-minted URL is a
- *      real auth failure and is NOT re-resolved (see
- *      signed-url-403-handling.md; unit scenarios C/E/G/H in
+ *      real auth failure and is NOT re-resolved (unit scenarios C/E/G/H in
  *      media-cache.test.ts cover the full matrix)
  *   4. Cache key is the logical key, not the signed URL
  *   5. Second request is a cache hit (same logical key, different signed URL)

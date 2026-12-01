@@ -1,7 +1,7 @@
 /**
  * `<CachedVideo>` and `<StreamingVideo>` are implemented once per engine - the
  * DOM players in `media-cache/react-native`, the ExoPlayer / AVPlayer views
- * here (docs/react-native-core-peer-dependency.md §11). An app that ships both
+ * here. An app that ships both
  * writes the JSX once and lets Metro pick, so the props have to mean the same
  * thing on both sides, and nothing at build time would notice if they stopped:
  * the two packages never import each other.

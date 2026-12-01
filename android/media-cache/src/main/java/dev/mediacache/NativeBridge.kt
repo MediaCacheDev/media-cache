@@ -288,7 +288,7 @@ object NativeBridge {
     external fun getMetricsJSON(ptr: Long): String
     external fun resetMetrics(ptr: Long)
 
-    // Negative cache (docs/negative-caching-design.md)
+    // Negative cache
     /** The failure record for a URL or key as JSON; `null` when none is held. */
     external fun getFailureJSON(ptr: Long, urlOrCacheKey: String): String?
     external fun clearFailure(ptr: Long, urlOrCacheKey: String): Boolean

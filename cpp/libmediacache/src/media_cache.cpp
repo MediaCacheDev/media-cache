@@ -1304,7 +1304,7 @@ void MediaCache::resetMetrics() {
 SyncResult MediaCache::sync(std::optional<bool> removeOrphans) {
     // OpGuard, unlike before: this used to be the one public operation the
     // teardown barrier did not wait for, which was survivable only while every
-    // caller was the host's own thread (`docs/sync-redesign.md` §4.3).
+    // caller was the host's own thread.
     OpGuard _op(*this);
     return sync_->sync(removeOrphans.value_or(config_.sync.removeOrphanedFiles));
 }
@@ -1703,7 +1703,7 @@ bool MediaCache::tryPrefetchAdaptiveSection(const std::string& cacheKey,
     // here and `videoStorageMode` is deliberately ignored. Only what eviction
     // reclaims is still up to the caller. Member offsets are packed rather than
     // grid-aligned, so reclaim lands at grid granularity rather than per
-    // member; see docs/video-chunking-audit.md §4.4.
+    // member.
     const ResolvedVideoShape shape =
         resolveVideoShape(config_, VideoShape::Chunk, config.videoEvictionMode,
                           config.chunkSizeBytes);

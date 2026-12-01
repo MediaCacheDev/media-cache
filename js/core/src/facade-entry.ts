@@ -9,7 +9,7 @@
  * did not. The RN one filled 9 of the 15 fields RN's public `CacheEntry`
  * declares, so `requestDefaults`, `filename`, `chunkIndex`, `chunkCount`,
  * `cachedChunkCount` and `videoEvictionMode` were absent on web and nothing
- * said so. See `docs/js-facade-entry-mapping.md`.
+ * said so.
  *
  * The field names differ from the core's own because the facades follow the
  * native cores' vocabulary (`cachedBytes`, `totalSize`) rather than the JS

@@ -102,8 +102,7 @@ static void flutterLogSink(int level, const char* event,
 // calls from Dart actually race inside libmediacache instead of being serialized
 // behind each other - but bounded, because a `get()` holds its thread for as long
 // as the download it is waiting on, and since refcounted cancellation that wait is
-// no longer cut short by the caller giving up (see
-// docs/refcounted-cancellation-design.md §4.3). A private
+// no longer cut short by the caller giving up. A private
 // `DISPATCH_QUEUE_CONCURRENT` queue is private in name only: its threads come out
 // of the process-wide libdispatch pool, so an unbounded width lets this plugin park
 // an unbounded number of the host app's worker threads.
@@ -501,7 +500,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"entryCount"]) {
             result(@((int)toCache(llArg(args, @"cachePtr"))->listAll().size()));
         }
-        // Negative cache (docs/negative-caching-design.md). `urlOrCacheKey` takes
+        // Negative cache. `urlOrCacheKey` takes
         // either form - the core normalises before lookup.
         else if ([m isEqualToString:@"getFailure"])              { [self handleGetFailure:args result:result]; }
         else if ([m isEqualToString:@"clearFailure"]) {

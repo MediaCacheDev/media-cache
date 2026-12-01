@@ -1737,7 +1737,7 @@ final class MediaCacheConcurrentGetsTests: XCTestCase {
 // MARK: - GetOptions per-request shape - Bucket B5 parity anchors
 //
 // These tests are the Swift-side anchors for the cross-SDK config + per-request
-// shape alignment closed in §C20-B5 (PRE_RELEASE_AUDIT.md). The pinned-survives
+// shape alignment. The pinned-survives
 // case exists already as `MediaCacheEvictionTests.testPinnedEntrySurvivesEviction`
 // - what's covered here is the *priority* field which had no E2E coverage in
 // MediaCacheKit before B5 added `GetOptions.priority` to Swift. Mirrors the RN

@@ -1,5 +1,5 @@
 // How the automatic index sync behaves as a *lifecycle*, as opposed to what one
-// pass does (test_cache_sync_events.cpp) - see docs/sync-redesign.md §4.
+// pass does (test_cache_sync_events.cpp).
 //
 // Covers:
 // - the startup pass is on by default and does not block construction (§4.1)

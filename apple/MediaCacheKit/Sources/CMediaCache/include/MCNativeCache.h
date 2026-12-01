@@ -547,7 +547,7 @@ NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
 - (int)invalidateByTag:(NSString *)tag soft:(BOOL)soft;
 - (void)clear;
 
-/// Fetch the most recent version of a cached entry now (docs/revalidate-design.md).
+/// Fetch the most recent version of a cached entry now.
 /// Blocks until the fetch settles - call it off the main thread.
 - (MCRevalidateResult *)revalidate:(NSString *)cacheKey force:(BOOL)force
 NS_SWIFT_NAME(revalidate(_:force:));
@@ -560,7 +560,7 @@ NS_SWIFT_NAME(revalidate(_:force:));
 - (int64_t)fetchAheadMs;
 - (void)resetMetrics;
 
-// ── Negative cache (docs/negative-caching-design.md) ─────────────────────
+// ── Negative cache ─────────────────────
 /// The failure record for a URL or key as JSON; nil when none is held.
 - (nullable NSString *)failureJSONFor:(NSString *)urlOrCacheKey;
 /// Forget the record for one URL or key. YES if one was held.

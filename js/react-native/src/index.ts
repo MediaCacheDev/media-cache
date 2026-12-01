@@ -6,8 +6,7 @@
  * (§11); what is left here must stay free of platform suffixes, because a
  * consumer's `tsc` has no notion of them - left to resolve `./StreamingVideo`
  * it would happily pick a `.web` sibling and follow it into `media-cache`,
- * which a native-only app does not install. See
- * docs/react-native-core-peer-dependency.md §10.
+ * which a native-only app does not install.
  */
 
 // ── Platform marker for media-cache/react-native ──────────────────
@@ -53,8 +52,7 @@ export type { HandleState, HandleStatus, SubscribeOptions } from './Handle';
 // can mount one without `media-cache` - and because the context object is
 // shared through a global (see ./backend-context.ts), an app that has both
 // packages can mount either and both packages' components will see it. The
-// hooks that read this same provider are the core's, and stay there
-// (docs/react-native-core-peer-dependency.md §15).
+// hooks that read this same provider are the core's, and stay there.
 export { CacheProvider, CacheBackendContext, resolveBackend } from './backend-context';
 export type { CacheBackendProviderValue } from './backend-context';
 export { CachedVideo } from './CachedVideo';
@@ -78,7 +76,7 @@ export type { AdaptiveLibs } from './adaptive-libs.native';
 // package; the JS engine lives in `media-cache/react-native` and an app that
 // wants it imports it from there. Re-exporting it made `media-cache` a hard
 // dependency of every native build - including the ones that never run a line
-// of it. See docs/react-native-core-peer-dependency.md §10.
+// of it.
 //
 //   import { MediaCache, NativeMediaCache } from 'media-cache-react-native';
 //   import { JsMediaCache } from 'media-cache/react-native';

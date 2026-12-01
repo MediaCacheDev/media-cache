@@ -4,9 +4,8 @@
 # options struct (mc_get_options_t.pinned) and skip pinned entries when
 # selecting candidates. Capacitor parity test for the equivalent native
 # cases in MediaCacheTests.swift / EvictionInstrumentedTest.kt and the RN
-# `getoptions-pinned-survives-eviction` op. Closed by Bucket B5 of the
-# cross-SDK config + per-request shape alignment (see PRE_RELEASE_AUDIT.md
-# §C20-B5).
+# `getoptions-pinned-survives-eviction` op. Added with the
+# cross-SDK config + per-request shape alignment.
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml

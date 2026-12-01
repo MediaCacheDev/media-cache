@@ -36,7 +36,7 @@ struct SyncResult {
  * that decides it is a version rollback - an older build cannot parse newer index
  * records, skips them, and every file they named then looks like an orphan.
  * Reconciling by default is right; deleting a user's cache because they
- * downgraded is not. See `docs/sync-redesign.md` §4.2.
+ * downgraded is not.
  *
  * It is also the switch that lets the automatic passes delete anything at all:
  * left off, they repair accounting and touch nothing else.
@@ -77,7 +77,7 @@ public:
      * whose index row has not been written yet. Without it, Phase 2 racing a
      * download deletes the bytes underneath the writer - which only became
      * reachable when the startup pass moved off the constructor, where it used to
-     * run before any download could exist (`docs/sync-redesign.md` §4.3b).
+     * run before any download could exist.
      * Unset means "assume nothing is in flight", which is right for a standalone
      * engine and for most of the test suite.
      */

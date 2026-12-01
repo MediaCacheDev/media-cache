@@ -302,7 +302,7 @@ const EMPTY_METRICS: CacheMetrics = {
  *    index, per-event entry refreshes, and the aggregated stats/metrics
  *    counters are read **synchronously** from the canonical C++ core - zero
  *    bridge round-trips, including on the per-event metrics refresh. This is
- *    the Tier 3 zero-copy sharing path (`rn-jsi-index-sharing-plan.md`).
+ *    the Tier 3 zero-copy sharing path.
  *  - **Bridge fallback** (default): an initial async `listAll()` hydrates the
  *    store, then `getEntry(cacheKey)` patches individual entries as events
  *    arrive.
@@ -327,7 +327,6 @@ export function createBackendCacheStore(
   // hydration and per-event refreshes. Falls back to the async bridge
   // (`listAll()` / `getEntry()`) transparently when the host object is absent
   // (web, paper arch without JSI, mocked native module in tests).
-  // See `rn-jsi-index-sharing-plan.md`.
   //
   // Resolved lazily per read rather than once at construction: JSI install
   // is eager on iOS but LAZY on Android (it only fires on the first body

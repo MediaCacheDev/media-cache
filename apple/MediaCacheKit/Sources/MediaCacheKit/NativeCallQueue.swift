@@ -5,8 +5,8 @@ import Foundation
 /// `get()` is synchronous down in the core, so a caller occupies a thread for as
 /// long as its fetch takes - and a caller that arrives while someone else is
 /// already downloading the same key parks on that download rather than starting a
-/// second one. Since cancelling a caller no longer aborts the shared download
-/// (see `docs/refcounted-cancellation-design.md`), a parked thread is released
+/// second one. Since cancelling a caller no longer aborts the shared download,
+/// a parked thread is released
 /// when the download it was waiting on *ends*, not when its own caller gives up.
 ///
 /// Left on `DispatchQueue.global()`, those waits are taken out of the pool the host

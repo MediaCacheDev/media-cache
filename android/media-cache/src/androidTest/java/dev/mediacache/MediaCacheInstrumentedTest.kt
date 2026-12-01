@@ -1074,12 +1074,11 @@ class MediaCacheInstrumentedTest {
         }
     }
 
-    // ─── §C20-B5 GetOptions per-request shape - priority anchor ──
+    // ─── GetOptions per-request shape - priority anchor ──
     //
     // Swift / Flutter / Capacitor / RN all have parallel `priority`
     // tests in their respective harnesses. This is the Kotlin-side
-    // anchor closing the field-set parity gap from PRE_RELEASE_AUDIT.md
-    // §C20-B5. With `maxConcurrentDownloads = 1` the C++ download
+    // anchor for the field-set parity work. With `maxConcurrentDownloads = 1` the C++ download
     // manager runs a single worker, so the priority queue's `top()`
     // ordering is the only thing that decides which pending request
     // runs next. We park the slot on a slow blocker, then enqueue

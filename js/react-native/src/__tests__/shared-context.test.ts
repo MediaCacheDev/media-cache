@@ -1,6 +1,6 @@
 /**
  * `backend-context.ts` is generated into both packages
- * (docs/react-native-core-peer-dependency.md §15) and each copy calls
+ * and each copy calls
  * `createContext()`. Two contexts would mean a `<CacheProvider>` mounted from
  * `media-cache/react-native` is invisible to a `<CachedVideo>` from this
  * package - every video silently falling back to cache instance 0, with no

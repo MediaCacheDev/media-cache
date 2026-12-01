@@ -100,6 +100,9 @@ function registry(): Map<string, ByteSourceFactory> {
   return (scope[REGISTRY] ??= new Map());
 }
 
+/** The name {@link registerRangeDataSource} registers under unless given another. */
+export const RANGE_DATA_SOURCE_NAME = "mediacache";
+
 /**
  * Registers `cache` with range-source-web under `name`, so a player given that
  * name rather than a source reads through the cache: the react-native-web views
@@ -110,7 +113,7 @@ function registry(): Map<string, ByteSourceFactory> {
  * @param options as for `cache.stream()`; the player's headers are added to these
  * @returns a function that unregisters it
  */
-export function registerRangeDataSource(cache: MediaCache, name = "mediacache", options?: StreamOptions): () => void {
+export function registerRangeDataSource(cache: MediaCache, name = RANGE_DATA_SOURCE_NAME, options?: StreamOptions): () => void {
   const factory: ByteSourceFactory = (uri, init) =>
     mediaCacheByteSource(cache, uri, init?.headers ? { ...options, headers: { ...options?.headers, ...init.headers } } : options);
   registry().set(name, factory);

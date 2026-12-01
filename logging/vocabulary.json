@@ -5,8 +5,6 @@
     "constants for TypeScript, C/C++, Kotlin, Swift and Dart. Never edit the",
     "generated files; edit this registry and run `make gen-log-vocabulary`.",
     "",
-    "Design rationale lives in docs/logging-and-error-handling-design.md.",
-    "",
     "Stability: event names, field names and error codes are part of the public",
     "observability contract. Adding is a minor version; renaming or removing is",
     "breaking. Levels are numeric because they cross the C ABI as ints."
@@ -302,7 +300,7 @@
       "name": "revalidate.unsupported",
       "level": "debug",
       "fields": ["cacheKey", "reason"],
-      "doc": "An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged (docs/revalidate-design.md)."
+      "doc": "An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged."
     },
 
     {

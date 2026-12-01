@@ -91,7 +91,7 @@ public object LogEvents {
     public const val REVALIDATE_NOT_MODIFIED: String = "revalidate.not_modified"
     /** Background revalidation failed; stale data remains served. Previously silent (design doc D6). */
     public const val REVALIDATE_FAILED: String = "revalidate.failed"
-    /** An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged (docs/revalidate-design.md). */
+    /** An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged. */
     public const val REVALIDATE_UNSUPPORTED: String = "revalidate.unsupported"
     /** A payload write failed. Includes short writes, which were previously unchecked. */
     public const val STORAGE_WRITE_FAILED: String = "storage.write_failed"

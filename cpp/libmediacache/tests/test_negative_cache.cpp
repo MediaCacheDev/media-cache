@@ -1,5 +1,5 @@
 // Negative caching - remembering that a fetch FAILED so a permanently broken
-// asset stops being re-requested. docs/negative-caching-design.md.
+// asset stops being re-requested.
 //
 // The one assertion that matters throughout is `getRequestCount()`: this
 // feature exists to stop requests leaving, so every test that claims

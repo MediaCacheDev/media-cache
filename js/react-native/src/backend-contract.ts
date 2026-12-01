@@ -6,7 +6,7 @@
 //
 // The binding implements this contract and deliberately does not import
 // it, so that a native-only app can install media-cache-react-native
-// without the JS core. See docs/react-native-core-peer-dependency.md §10.
+// without the JS core.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { ByteRange as BackendByteRange, CacheMetrics as BackendCacheMetrics, DownloadMode, FailureRecord, InvalidationMode, NegativeCacheConfig, DownloadPriority as Priority, PutData, RequestDefaults, RetryConfig, SignedUrlResolver, StrategyOption, VideoShape, WarmVideoSectionResult as BackendWarmVideoSectionResult } from "./types";
@@ -465,7 +465,7 @@ export interface BackendStreamOptions extends BackendGetOptions {
  * Playback control stays on the core's web handle (`attach`, `play`, `seek`,
  * …) and range pull on the native one (`requestRange`, `stopDownloads`), both
  * reachable by narrowing to the concrete class. What is here means the same
- * thing on both. See `docs/react-native-api-design.md` §2f, §2g.
+ * thing on both.
  */
 export interface BackendStreamHandle {
   /** The resolved cache key. */
@@ -503,7 +503,6 @@ export interface BackendLog
  *
  * What only the native engine has - signed URLs, storage pressure, raw
  * streaming sessions - is on `NativeMediaCache`, reachable by narrowing.
- * See `docs/react-native-api-design.md` §5.
  */
 export interface MediaCache {
   /**
@@ -750,7 +749,7 @@ export interface MediaCache {
    * Absent where the platform has no player for this engine to feed - the JS
    * engine on a device, which has neither the DOM nor MSE. Every platform has
    * exactly one streaming path, so an app checks for the member rather than
-   * choosing between two. See `docs/react-native-api-design.md` §2f.
+   * choosing between two.
    */
   stream?(url: string, options?: BackendStreamOptions): Promise<BackendStreamHandle>;
 

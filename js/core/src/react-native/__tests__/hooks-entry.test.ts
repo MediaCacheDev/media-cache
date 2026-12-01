@@ -2,7 +2,7 @@
  * `media-cache/react-native/hooks` against `media-cache/react-native`.
  *
  * The subpath exists so an app on the C++ engine can take the reactive layer
- * without the JavaScript one (docs/react-native-core-peer-dependency.md §15.7).
+ * without the JavaScript one.
  * Two things have to hold for that to be safe, and neither is visible in a
  * diff: every name it exports must be the *same object* the full entry exports,
  * or an app mixing the paths gets two of something stateful; and the engine

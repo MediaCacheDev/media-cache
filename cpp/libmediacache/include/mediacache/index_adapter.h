@@ -15,7 +15,7 @@
 namespace mediacache {
 
 /**
- * §9.4 tier 3 (tier3-query-pushdown-design.md §2.2) - how an eviction
+ * Tier-3 query pushdown - how an eviction
  * policy's ordering maps onto backend columns, so a query-capable adapter can
  * rank candidates with `WHERE … ORDER BY … LIMIT` instead of the core sorting
  * every entry in memory.

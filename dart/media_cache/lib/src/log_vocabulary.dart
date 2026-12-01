@@ -95,7 +95,7 @@ class LogEvents {
   static const String revalidateNotModified = 'revalidate.not_modified';
   /// Background revalidation failed; stale data remains served. Previously silent (design doc D6).
   static const String revalidateFailed = 'revalidate.failed';
-  /// An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged (docs/revalidate-design.md).
+  /// An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged.
   static const String revalidateUnsupported = 'revalidate.unsupported';
   /// A payload write failed. Includes short writes, which were previously unchecked.
   static const String storageWriteFailed = 'storage.write_failed';

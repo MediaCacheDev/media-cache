@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Generate the real-media fixtures for the video e2e sweep (video-e2e-test-plan.md §3.1).
+# Generate the real-media fixtures for the video e2e sweep.
 #
 # Output goes to test-server/media/ (gitignored - this script is the source of
 # truth; wire via `make fixtures`). All assets are synthetic (ffmpeg testsrc2 +

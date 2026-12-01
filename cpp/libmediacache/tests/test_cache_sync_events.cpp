@@ -245,7 +245,7 @@ TEST(CacheSyncPreciseGcTest, HashedLayoutReclaimsUnownedHashDirsOnly) {
     fs::remove_all(tmpDir);
 }
 
-// ── The sync redesign (docs/sync-redesign.md) ───────────────────────────────
+// ── The sync redesign ───────────────────────────────
 
 // §3.1: the defaults are the whole point of the redesign, and both of them are
 // the opposite of what they used to be. Worth a test of their own, because a

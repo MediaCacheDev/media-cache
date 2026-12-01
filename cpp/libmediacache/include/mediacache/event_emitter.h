@@ -30,7 +30,7 @@ enum class EventType {
     Error,              // 15
     EntryRevalidated,   // 16
     CacheProgress,      // 17 - streamed bytes/ranges grew for a key (gated + coalesced)
-    // Negative cache (docs/negative-caching-design.md). Suppression is silent
+    // Negative cache. Suppression is silent
     // by construction - no request leaves and no server answers - so these
     // three are the only way an operator can see it working.
     FetchSuppressed,    // 18 - a request was answered from a remembered failure

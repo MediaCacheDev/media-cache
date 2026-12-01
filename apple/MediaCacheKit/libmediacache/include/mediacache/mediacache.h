@@ -252,7 +252,7 @@ typedef struct {
     // dropping rows whose bytes are gone and reclaiming files no row owns.
     // The automatic passes only repair unless that flag is set, because a row
     // whose bytes have not landed yet is indistinguishable from one whose bytes
-    // are gone (docs/sync-redesign.md §4.2).
+    // are gone.
     //
     // Reconciling on startup is ON by default, which makes it the one field here
     // that a plain boolean cannot express: a calloc'd or memset config reads 0,
@@ -269,10 +269,10 @@ typedef struct {
     // Phase 2: delete files on disk that no index entry claims, and the switch
     // that lets an automatic pass delete at all. Off by default, and deliberately
     // not tied to the startup pass - reconciling records is safe, deleting a
-    // downgraded host's cache is not (sync-redesign.md §4.2).
+    // downgraded host's cache is not.
     int sync_remove_orphaned_files; // boolean, default 0 (off)
 
-    // ── Negative cache (docs/negative-caching-design.md) ────────────────
+    // ── Negative cache ────────────────
     // Stops re-requesting an asset that keeps failing: the terminal failure is
     // remembered on the entry and compared against the clock on the next
     // request, so a permanently broken image costs one request rather than one
@@ -699,7 +699,7 @@ int mc_invalidate_many_mode(mc_cache_t cache, const char** cache_keys, int count
 int mc_invalidate_by_tag_mode(mc_cache_t cache, const char* tag, int mode);
 void mc_clear(mc_cache_t cache);
 
-// Revalidation (docs/revalidate-design.md)
+// Revalidation
 #define MC_REVALIDATE_UPDATED      0  // a new body replaced the cached one
 #define MC_REVALIDATE_NOT_MODIFIED 1  // 304: the cached bytes stand, freshness renewed
 #define MC_REVALIDATE_FAILED       2  // see error / error_code; the old bytes are kept unless the body broke off mid-download
@@ -858,7 +858,7 @@ typedef struct {
 mc_metrics_t mc_get_metrics(mc_cache_t cache);
 void mc_reset_metrics(mc_cache_t cache);
 
-/* Negative cache (docs/negative-caching-design.md).
+/* Negative cache.
 
    `mc_get_failure_json` returns the FailureRecord for `url_or_cache_key` as JSON, or
    NULL when nothing is remembered about it. Suppression is invisible by

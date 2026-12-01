@@ -39,8 +39,7 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * V8.8–V8.13 - the native SQLite storage/index adapter matrix from
- * video-e2e-test-plan.md, run with the REAL video workload (ExoPlayer decode
+ * V8.8–V8.13 - the native SQLite storage/index adapter matrix, run with the REAL video workload (ExoPlayer decode
  * against the Node test-server fixtures at 10.0.2.2:4567).
  *
  * Sibling of [SqliteAdapterE2ETest] (which proves the example adapters route

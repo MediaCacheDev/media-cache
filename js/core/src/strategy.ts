@@ -1,5 +1,5 @@
 /**
- * Pluggable cache strategies (docs/pluggable-strategies-design.md §4-§7).
+ * Pluggable cache strategies.
  *
  * A {@link Strategy} decides how one whole-asset `get()` is answered, using
  * only the building blocks on its {@link StrategyHandler}. The five built-ins

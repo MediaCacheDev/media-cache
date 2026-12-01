@@ -2,9 +2,8 @@
 /**
  * Copies the sources that both React Native packages need, in both directions.
  *
- * `media-cache` and `media-cache-react-native` are one engine each
- * (docs/react-native-core-peer-dependency.md §11), and neither may import the
- * other: a native-only app installs the binding alone, and a react-native-web
+ * `media-cache` and `media-cache-react-native` are one engine each, and
+ * neither may import the other: a native-only app installs the binding alone, and a react-native-web
  * app installs the core alone. A handful of things are still needed on both
  * sides, so they are copied - and generated rather than hand-copied, because
  * the copies have to stay identical and nothing else would make sure of it.
@@ -34,7 +33,7 @@ const SOURCES = [
     note:
       "The binding implements this contract and deliberately does not import\n" +
       "// it, so that a native-only app can install media-cache-react-native\n" +
-      "// without the JS core. See docs/react-native-core-peer-dependency.md §10.",
+      "// without the JS core.",
     // The binding defines every one of these itself, some under another name.
     // Keyed by the specifier they arrive on, because three of the imports
     // land on the binding's single `types` module.
@@ -79,8 +78,7 @@ const SOURCES = [
     target: "js/react-native/src/backend-context.ts",
     note:
       "The provider both packages' components read. Copied rather than\n" +
-      "// imported - the context itself is shared through a global, see the file\n" +
-      "// and docs/react-native-core-peer-dependency.md §15.",
+      "// imported - the context itself is shared through a global, see the file.",
     specifiers: { "./backend.js": "./backend-contract" },
   },
   {
@@ -100,7 +98,7 @@ const SOURCES = [
     target: "js/core/src/react-native/buffer-timeline.ts",
     note:
       "Pure functions over byte ranges - no engine, wanted by both packages.\n" +
-      "// The binding owns the original; see docs/react-native-core-peer-dependency.md §11.3.",
+      "// The binding owns the original.",
     specifiers: { "./types": "../types.js" },
   },
   {
@@ -108,8 +106,7 @@ const SOURCES = [
     target: "js/core/src/react-native/CacheBufferBar.tsx",
     note:
       "A view over props with no cache in it - no engine, wanted by both\n" +
-      "// packages. The binding owns the original; see\n" +
-      "// docs/react-native-core-peer-dependency.md §11.3.",
+      "// packages. The binding owns the original.",
     specifiers: { "./buffer-timeline": "./buffer-timeline.js" },
     // The doc example names the package it is being read from.
     text: [["'media-cache-react-native'", "'media-cache/react-native'"]],

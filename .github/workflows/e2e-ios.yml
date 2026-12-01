@@ -32,7 +32,7 @@
 # These workflows are `workflow_dispatch`-only, which is what makes this safe;
 # keep it that way when the repo goes public.
 #
-# Manual dispatch only. See docs/ci-plan.md.
+# Manual dispatch only.
 
 name: E2E - iOS
 

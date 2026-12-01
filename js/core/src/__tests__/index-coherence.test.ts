@@ -1,5 +1,5 @@
 /**
- * Index coherence (design §9.6 / index-persistence-and-coherence-design.md §5):
+ * Index coherence:
  *
  * - `indexCoherence.readThrough` re-reads a key from the backing index on
  *   coherent reads, so another realm's create / update / delete becomes

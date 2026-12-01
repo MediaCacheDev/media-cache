@@ -57,8 +57,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
      * `work` above is a cached pool: a thread per submitted task, created on demand
      * and never capped. That is right for the short calls, but a `get()` holds its
      * thread for as long as the download it is waiting on - and since refcounted
-     * cancellation that wait is no longer cut short by the caller giving up (see
-     * docs/refcounted-cancellation-design.md §4.3). A screen that mounts and cancels
+     * cancellation that wait is no longer cut short by the caller giving up.
+     * A screen that mounts and cancels
      * the same URL through one long download therefore grows the pool without limit,
      * a thread and its stack per abandoned caller, until `pthread_create` fails.
      *
@@ -379,7 +379,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     NativeBridge.resetMetrics(call.long("cachePtr"))
                     result.success(null)
                 }
-                // Negative cache (docs/negative-caching-design.md). `urlOrCacheKey`
+                // Negative cache. `urlOrCacheKey`
                 // takes either form - the core normalises before lookup.
                 "getFailure" -> {
                     result.success(

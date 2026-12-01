@@ -1024,7 +1024,7 @@ Java_dev_mediacache_NativeBridge_resetMetrics(JNIEnv*, jobject, jlong ptr) {
     toCache(ptr)->resetMetrics();
 }
 
-// ── Negative cache (docs/negative-caching-design.md) ─────────────────────
+// ── Negative cache ─────────────────────
 JNIEXPORT jstring JNICALL
 Java_dev_mediacache_NativeBridge_getFailureJSON(JNIEnv* env, jobject, jlong ptr,
                                                 jstring urlOrCacheKey) {

@@ -461,7 +461,7 @@ test-all:
 
 # ── Test server (TTL & ETag fixture endpoints) ───────────────
 
-# Real video fixtures for the video e2e sweep (video-e2e-test-plan.md §3.1).
+# Real video fixtures for the video e2e sweep.
 # Output (test-server/media/, ~14 MB) is gitignored; the script no-ops when
 # its own hash matches the last run's stamp, so this is cheap to depend on.
 fixtures:
@@ -1671,7 +1671,7 @@ e2e-native-android: build-aar verify-tester-plugins ensure-android-emulator star
 	$(call android-test-summary,android/media-cache/build/outputs/androidTest-results/connected/debug)
 
 # ── Native ExoPlayer video playback E2E (examples/android) ───
-# Real-decode playback suite (video-e2e-test-plan.md V1/V3/V4/V5) against the
+# Real-decode playback suite against the
 # Node test-server fixtures via 10.0.2.2:4567. Lives in the demo app because it
 # needs an APK with media3 HLS/DASH on the classpath.
 
@@ -1696,7 +1696,7 @@ e2e-ios-alpha: build-xcframework fixtures ensure-ios-simulator start-test-server
 		-only-testing:MediaCacheDemoUITests/AlphaVideoUITests
 
 # ── Native AVPlayer video playback E2E (MediaCacheKit) ───────
-# Real-decode playback suite (video-e2e-test-plan.md V1/V3/V5) against the
+# Real-decode playback suite against the
 # Node test-server fixtures via localhost:4567. Runs on the macOS host like
 # the rest of MediaCacheKit's tests (same AVFoundation stack as the sim).
 

@@ -2,7 +2,7 @@
 # (mctest://run/<id>). Ten fetches park for three seconds each, filling the
 # blocking-call lane, and `getStats()` has to answer before any of them finish.
 # It only can if cheap calls are kept off that lane - route them onto it and this
-# op fails (docs/refcounted-cancellation-design.md §4.3).
+# op fails.
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml

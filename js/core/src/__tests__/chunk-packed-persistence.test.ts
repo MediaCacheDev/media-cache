@@ -1,5 +1,5 @@
 /**
- * §9 (storage-vs-index-what-lives-where.md) - packed chunk table as the single
+ * Packed chunk table as the single
  * source of truth, with tier-driven persistence:
  *
  * - tier-2 (`granularChunks`): a chunk mutation persists as ONE O(1)

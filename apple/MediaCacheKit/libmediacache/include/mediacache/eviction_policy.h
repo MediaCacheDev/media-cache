@@ -56,7 +56,7 @@ public:
         int count) = 0;
 
     /**
-     * Tier-3 query pushdown (index_adapter.h / tier3-query-pushdown-design.md):
+     * Tier-3 query pushdown:
      * describe this policy's eviction ordering as a single-key backend sort so
      * a query-capable index adapter can rank candidates with
      * `WHERE … ORDER BY … LIMIT` instead of the core sorting every entry in

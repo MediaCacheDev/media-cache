@@ -575,8 +575,7 @@ class MediaCachePlugin : Plugin() {
                 // with a `CachedMedia | null`, so we await the handle here.
                 // Per-key event subscription / cancel / setPriority are
                 // exposed separately through `getLive` on the JS side
-                // (`js/capacitor/src/Handle.ts`) - see
-                // PRE_RELEASE_AUDIT §P for the cross-platform shape.
+                // (`js/capacitor/src/Handle.ts`).
                 val handle = cache.get(
                     url,
                     GetOptions(

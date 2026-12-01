@@ -6,8 +6,7 @@
  * and nothing in the source says so - `media-cache/react-native/hooks` stays
  * engine-free because of which modules its barrel happens to import, which one
  * stray `import` would undo silently. Metro does not tree-shake, so "silently"
- * means a C++-engine app quietly starts bundling the JavaScript engine again
- * (docs/react-native-core-peer-dependency.md §15.5-§15.7).
+ * means a C++-engine app quietly starts bundling the JavaScript engine again.
  *
  * So the check runs against `dist`, not against the sources: it walks the chunk
  * graph tsup emitted and looks at what is actually reachable, which is the

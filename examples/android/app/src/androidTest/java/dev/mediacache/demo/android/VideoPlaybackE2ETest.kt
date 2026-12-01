@@ -34,8 +34,7 @@ import java.net.URL
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * Native Android video playback e2e suite (video-e2e-test-plan.md groups
- * V1 / V3 / V4 / V5) - real ExoPlayer decode against the Node test-server's
+ * Native Android video playback e2e suite (groups V1 / V3 / V4 / V5) - real ExoPlayer decode against the Node test-server's
  * ffmpeg fixtures (`make start-test-server`, reached via 10.0.2.2:4567).
  *
  * Unlike MediaCacheDataSourceInstrumentedTest (byte-level DataSource reads against

@@ -156,7 +156,7 @@ test.describe('Capacitor Web - GetOptions', () => {
 
 test.describe('Capacitor Web - Handle (cache.getLive)', () => {
   // Cross-platform parity for the unified Handle surface introduced
-  // 2026-05-05 (PRE_RELEASE_AUDIT §P). Each op below is also exercised
+  // 2026-05-05. Each op below is also exercised
   // on iOS Swift (`HandleTests.swift`), Android Kotlin
   // (`HandleE2ETest.kt`), and React Native (`cache-integration.test.ts`).
   // Web runs against the JS-core's `Handle` (delegated through

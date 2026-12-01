@@ -225,7 +225,7 @@ struct GetResult {
     bool fromFallback = false;
 };
 
-/** What an explicit {@link StrategyEngine::revalidate} did (docs/revalidate-design.md). */
+/** What an explicit {@link StrategyEngine::revalidate} did. */
 enum class RevalidateStatus {
     Updated,      // the origin sent a new body; it replaced the cached one
     NotModified,  // 304; the cached bytes stand and their freshness was renewed
@@ -470,7 +470,7 @@ private:
     RetryPolicy retryPolicy_;
     NegativeCachePolicy negativeCache_;
 
-    // ── Negative cache (docs/negative-caching-design.md) ───────────────
+    // ── Negative cache ───────────────
     // Three touch points, all on the network-going paths: consult before a
     // fetch, fold a terminal failure in after one, clear the record when the
     // asset comes back. Nothing here schedules anything - a suppression window
@@ -632,8 +632,8 @@ private:
      * behind it - and a **known-incomplete** plain entry, whose coverage falls
      * short of the total the origin reported: both hold bytes, neither holds
      * the whole asset, and treating them as hits is how an interrupted
-     * download became a permanent empty result
-     * (docs/partial-bytes-cancellation-and-coverage.md §4). Both keep their bytes
+     * download became a permanent empty result.
+     * Both keep their bytes
      * and fall through to the network. Composite parents are exempt from the
      * completeness test - partial coverage is their normal state.
      *

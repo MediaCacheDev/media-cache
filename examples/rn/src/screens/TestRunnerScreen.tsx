@@ -906,7 +906,7 @@ export function TestRunnerScreen() {
         const { width, height } = await imageSize(r.src);
         // The scheme is the platform's, not the library's: file-backed storage
         // hands back `file://`, the web hands back a `blob:` URL for the same
-        // reason (`docs/node-src-contract.md`). Asserting `file://` outright is
+        // reason. Asserting `file://` outright is
         // what kept this op off web even after the awaited `src` started
         // resolving correctly there. What both platforms owe the caller is a
         // src an Image can actually load, which the dimensions below check.
@@ -948,7 +948,7 @@ export function TestRunnerScreen() {
       // The shape a native-only app has: `NativeMediaCache.create()` at startup,
       // the instance passed around by hand, nothing from `media-cache` - no
       // provider, no hooks, no JS engine. That app can install the binding on
-      // its own (docs/react-native-core-peer-dependency.md §10), which is
+      // its own, which is
       // checked at build time by `make verify-rn-standalone`; this proves the
       // same surface actually works on a device.
       id: 'native-only-standalone',
@@ -3367,7 +3367,7 @@ export function TestRunnerScreen() {
         }
       },
     },
-    // ── bind() parity for hybrid SDKs (C13 from PRE_RELEASE_AUDIT) ──
+    // ── bind() parity for hybrid SDKs ──
     //
     // Native SDKs (Android `MediaCache.bind`, iOS `MediaCache.bind(url:)`) ship
     // a single-call SWR + auto-update primitive backed by an internal
@@ -3488,9 +3488,9 @@ export function TestRunnerScreen() {
         }
       },
     },
-    // ── Reactive SWR through the backend cache store (C14 from PRE_RELEASE_AUDIT) ──
+    // ── Reactive SWR through the backend cache store ──
     //
-    // Closes the C14 audit gap. The previous `bind-equivalence-via-events`
+    // The previous `bind-equivalence-via-events`
     // case proved that the *raw* `entryRevalidated` event reaches JS through
     // the bridge. This case proves the *higher-level* reactive surface that
     // `useCachedEntry` consumes - `createBackendCacheStore` - actually
@@ -3749,13 +3749,13 @@ export function TestRunnerScreen() {
         }
       },
     },
-    // ── Multi-instance isolation (C3 from PRE_RELEASE_AUDIT) ──
+    // ── Multi-instance isolation ──
     {
       id: 'multi-instance-isolation',
       label:
         'Multi-instance: 2 caches → distinct ids, isolated storage, isolated event streams',
       fn: async () => {
-        // Closes the C3 audit gap. Verifies that two caches with different
+        // Verifies that two caches with different
         // names are fully isolated:
         //   1. distinct cacheInstanceId (the JNI / RCT-bridge handle) - native
         //      only, the JS engine has no bridge handle
@@ -4513,10 +4513,9 @@ export function TestRunnerScreen() {
 
     // ── GetOptions.pinned + GetOptions.priority - per-request fields ──
     //
-    // B5 of the cross-SDK config + per-request shape alignment closed
+    // The cross-SDK config + per-request shape alignment closed
     // the parity gap on these two fields (priority added to Swift /
-    // Kotlin / Flutter / Capacitor; pinned added to Flutter - see
-    // PRE_RELEASE_AUDIT.md §C20-B5). These ops are the RN-side e2e
+    // Kotlin / Flutter / Capacitor; pinned added to Flutter). These ops are the RN-side e2e
     // anchors that the CLI runner asserts against in
     // `e2e/cache-integration.test.ts`.
     //
@@ -5403,8 +5402,7 @@ export function TestRunnerScreen() {
 
     // ── Handle (cache.get → awaitable + observable) ─────────────────
     //
-    // Exercises the unified Handle surface introduced 2026-05-05 (see
-    // PRE_RELEASE_AUDIT §P). Every member used below is on the shared
+    // Exercises the unified Handle surface introduced 2026-05-05. Every member used below is on the shared
     // handle contract, so the ops run as written on every platform: the
     // native Handle across the RN bridge on iOS / Android, the JS core's on
     // web.

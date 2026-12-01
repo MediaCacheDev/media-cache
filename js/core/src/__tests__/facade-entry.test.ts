@@ -2,7 +2,7 @@
  * The mapping the RN and Capacitor bindings both use. What matters here is the
  * fields that used to go missing: each binding hand-wrote this and they filled
  * different subsets, so these tests pin the whole shape rather than sampling
- * it. See docs/js-facade-entry-mapping.md.
+ * it.
  */
 import { describe, it, expect } from "vitest";
 import { toFacadeEntry, toRequestDefaults, entryCachedBytes } from "../facade-entry.js";

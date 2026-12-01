@@ -16,7 +16,6 @@
 // is what a later session resumes from. That side of the discriminator is
 // asserted in test_download_status_gate.cpp.
 //
-// See docs/partial-bytes-cancellation-and-coverage.md.
 
 #include <gtest/gtest.h>
 #include <cstdint>

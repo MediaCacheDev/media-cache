@@ -214,7 +214,7 @@ export class EvictionManager {
 
   /**
    * One ranked batch of eviction candidates: tier-3 query pushdown when the
-   * index adapter + policy support it (tier3-query-pushdown-design.md §3),
+   * index adapter + policy support it,
    * otherwise the in-memory ranking. Batched (vs the old 1-per-loop) so the
    * in-memory path sorts once per `EVICTION_BATCH` evictions instead of once
    * per eviction - safe because evicting an entry never changes the ranking

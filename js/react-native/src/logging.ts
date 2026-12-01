@@ -1,5 +1,5 @@
 /**
- * The bridge's logging facade. Design: docs/logging-and-error-handling-design.md.
+ * The bridge's logging facade.
  *
  * A deliberate near-copy of the core's `createLog` rather than an import of it:
  * `media-cache` is an *optional* peer here, and a native-only app should not

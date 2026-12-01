@@ -2,7 +2,7 @@
 # Six callers dedupe onto one download, five cancel, and the sixth must still be
 # served by that same transfer - one HTTP request total. Before subscriber-aware
 # cancellation the first cancel aborted the shared download and this caller lost
-# its bytes (docs/refcounted-cancellation-design.md).
+# its bytes.
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml

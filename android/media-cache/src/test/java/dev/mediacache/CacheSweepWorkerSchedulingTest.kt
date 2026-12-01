@@ -24,8 +24,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Robolectric scheduling test for `CacheSweepWorker.schedule(...)`.
  *
- * Closes the long-standing `WorkManager` Robolectric scheduling-test gap
- * (PRE_RELEASE_AUDIT). Validates that the WorkManager wiring around
+ * Closes the long-standing `WorkManager` Robolectric scheduling-test gap.
+ * Validates that the WorkManager wiring around
  * proactive sweep + idle-cache decay does the right thing without having
  * to fire up an emulator:
  *

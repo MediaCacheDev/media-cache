@@ -5,7 +5,7 @@
 //   regenerate: make gen-rn-shared
 //
 // Pure functions over byte ranges - no engine, wanted by both packages.
-// The binding owns the original; see docs/react-native-core-peer-dependency.md §11.3.
+// The binding owns the original.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**

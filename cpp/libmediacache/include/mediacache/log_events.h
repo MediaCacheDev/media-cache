@@ -114,7 +114,7 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_EVENT_REVALIDATE_NOT_MODIFIED "revalidate.not_modified"
 /* Background revalidation failed; stale data remains served. Previously silent (design doc D6). */
 #define MC_LOG_EVENT_REVALIDATE_FAILED "revalidate.failed"
-/* An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged (docs/revalidate-design.md). */
+/* An explicit revalidate() was asked of a partial, video or composite entry; nothing was fetched and the entry is unchanged. */
 #define MC_LOG_EVENT_REVALIDATE_UNSUPPORTED "revalidate.unsupported"
 /* A payload write failed. Includes short writes, which were previously unchecked. */
 #define MC_LOG_EVENT_STORAGE_WRITE_FAILED "storage.write_failed"

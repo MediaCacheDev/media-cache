@@ -1104,8 +1104,7 @@ export type CacheLocation = 'cache' | 'files' | 'documents';
 /**
  * What {@link NativeMediaCache.create} takes. It names things the bridge can
  * carry - a storage adapter type rather than an adapter object, a location rather
- * than a filesystem - which is why it is not the JS engine's config
- * (`docs/react-native-api-design.md` §4).
+ * than a filesystem - which is why it is not the JS engine's config.
  */
 export interface NativeMediaCacheConfig {
   /** Instance name - becomes a subdirectory under the resolved location. */

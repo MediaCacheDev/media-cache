@@ -128,8 +128,7 @@ class PutOptionsParsingTest {
     @Test
     fun `parseCacheEntry surfaces version, tags and retry`() {
         // These three are what the C ABI has carried on every entry all along
-        // and each binding dropped a different subset of. See
-        // docs/js-facade-entry-mapping.md.
+        // and each binding dropped a different subset of.
         val json = JSONObject().apply {
             put("cacheKey", "k3")
             put("url", "https://e.test/y")

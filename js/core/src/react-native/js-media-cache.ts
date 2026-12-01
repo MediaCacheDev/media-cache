@@ -17,7 +17,7 @@ import type {
 import { logOf, type Log } from "../logging/index.js";
 import { createAbortError } from "../errors.js";
 import { MediaCache as CoreMediaCache } from "../media-cache.js";
-import { registerRangeDataSource } from "../range-source/byte-source.js";
+import { RANGE_DATA_SOURCE_NAME, registerRangeDataSource } from "../range-source/byte-source.js";
 import { toFacadeEntry } from "../facade-entry.js";
 import { toFacadeRevalidateResult, toFacadeStats, toFacadeSyncResult } from "../facade-types.js";
 import { VideoMemberStore as CoreVideoMemberStore } from "../video/video-member-store.js";
@@ -279,8 +279,7 @@ function toCoreStreamOptions(
 /**
  * What {@link JsMediaCache.create} takes: the core engine's config. It has no
  * native twin to unify with - the JS engine takes adapter objects where the
- * native one takes names the bridge can carry
- * (`docs/react-native-api-design.md` §4).
+ * native one takes names the bridge can carry.
  */
 export type JsMediaCacheConfig = MediaCacheConfig;
 
@@ -290,8 +289,8 @@ export type JsMediaCacheConfig = MediaCacheConfig;
  * the native engine speaks too.
  *
  * An adapter rather than a subclass, because three reads return different
- * types on the two sides and an override may not change a return type
- * (`docs/react-native-api-design.md` §7). Use it on the web, or on a device
+ * types on the two sides and an override may not change a return type.
+ * Use it on the web, or on a device
  * that should run the JS engine over a storage adapter instead of the C++ one.
  */
 export class JsMediaCache implements MediaCache {
@@ -810,7 +809,7 @@ export class JsMediaCache implements MediaCache {
     };
   }
 
-  async registerRangeDataSource(name = "mediacache", options?: BackendStreamOptions): Promise<boolean> {
+  async registerRangeDataSource(name = RANGE_DATA_SOURCE_NAME, options?: BackendStreamOptions): Promise<boolean> {
     // range-source-web's players need a page; a device on this engine has native players
     if (typeof document === "undefined") return false;
     this._rangeSources.get(name)?.();
@@ -818,7 +817,7 @@ export class JsMediaCache implements MediaCache {
     return true;
   }
 
-  async unregisterRangeDataSource(name = "mediacache"): Promise<void> {
+  async unregisterRangeDataSource(name = RANGE_DATA_SOURCE_NAME): Promise<void> {
     this._rangeSources.get(name)?.();
     this._rangeSources.delete(name);
   }

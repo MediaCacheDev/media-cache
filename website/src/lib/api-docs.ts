@@ -19,7 +19,7 @@
  *
  * So a link written today keeps working forever and keeps pointing at current
  * documentation, and nothing needs generating until a package has a second
- * release. See docs/api-docs-versioning.md (decision D1).
+ * release.
  *
  * Versions are per package. `media_cache_video_player` mirrors the upstream
  * video_player version (2.11.1) while everything else is at 1.0.0, so there

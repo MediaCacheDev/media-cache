@@ -4,8 +4,7 @@
 # a Linux runner. Everything here is a `--check` mode that already existed for
 # exactly this purpose but had nothing running it.
 #
-# Manual dispatch only, like every workflow in this repo - see
-# docs/ci-plan.md for why, and for what it costs to change that.
+# Manual dispatch only, like every workflow in this repo.
 
 name: Guards
 

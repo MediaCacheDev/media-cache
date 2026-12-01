@@ -5,8 +5,7 @@
 //   regenerate: make gen-rn-shared
 //
 // A view over props with no cache in it - no engine, wanted by both
-// packages. The binding owns the original; see
-// docs/react-native-core-peer-dependency.md §11.3.
+// packages. The binding owns the original.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**

@@ -17,8 +17,7 @@
  *
  * Every name below is also exported from `media-cache/react-native`, and both
  * entries share one chunk per module, so the store and the context are the same
- * objects whichever path an app imports them by. See
- * docs/react-native-core-peer-dependency.md §15.7.
+ * objects whichever path an app imports them by.
  */
 
 // App setup. `MediaCache.create` picks a cache per platform and is engine-free
