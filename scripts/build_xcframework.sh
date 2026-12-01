@@ -253,7 +253,7 @@ echo "📄  Flat header copy → $HEADERS_OUT ($header_count headers)"
 # This is the linchpin of the "transitive install" UX. The hybrid SDK
 # podspecs (media-cache-react-native, media_cache,
 # MediaCacheCapacitor) declare `s.dependency 'MediaCacheKit'`, which users
-# resolve from our public spec repo (MediaCacheDev/Specs). For local dev we
+# resolve from our public spec repo (MediaCacheDev/podspecs). For local dev we
 # mirror it with a private spec repo at
 # ~/.cocoapods/repos/media-cache-local/ (a git-backed directory, like any
 # spec repo). Each podspec in that repo has:

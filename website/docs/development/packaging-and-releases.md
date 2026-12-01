@@ -35,7 +35,7 @@ At ship time, the same artifacts are pushed to public registries:
 | `media_cache` | pub.dev (metadata + iOS podspec embedded) + Maven Central (transitive) | `flutter pub add media_cache` |
 | `media_cache_video_player` (federated) | pub.dev - app-facing API + 2 implementation packages (`_android` + `_avfoundation`) | `flutter pub add media_cache_video_player` (impls pulled in transitively) |
 | `media-cache-android` | Maven Central (`dev.mediacache:media-cache`) | `implementation 'dev.mediacache:media-cache:<v>'` |
-| `CMediaCache` / `MediaCacheKit` | Our CocoaPods spec repo (`MediaCacheDev/Specs`) + SwiftPM (binaryTarget to GitHub Release zip) | `pod 'MediaCacheKit'` with the spec repo's `source` line / SPM URL |
+| `CMediaCache` / `MediaCacheKit` | Our CocoaPods spec repo (`MediaCacheDev/podspecs`) + SwiftPM (binaryTarget to GitHub Release zip) | `pod 'MediaCacheKit'` with the spec repo's `source` line / SPM URL |
 
 **The npm package never bundles the native SDKs.** The iOS / Android SDKs are resolved by CocoaPods / Gradle from their respective registries at install time. This keeps the JS package small, honours Apple / Google's guidance against redistributing prebuilt third-party binaries inside app bundles, and makes version upgrades work like every other hybrid framework the community is used to.
 
@@ -66,12 +66,12 @@ For in-repo development (and the `examples/ios` tester) the source-form manifest
 
 ## CocoaPods consumer install
 
-CocoaPods Trunk stopped accepting new pods on 2 December 2026, so `CMediaCache` and `MediaCacheKit` are published to our own spec repo, `MediaCacheDev/Specs`. Consumers add its `source` line, plus the CDN's, because a Podfile with any `source` line no longer uses CocoaPods' default:
+CocoaPods Trunk stopped accepting new pods on 2 December 2026, so `CMediaCache` and `MediaCacheKit` are published to our own spec repo, `MediaCacheDev/podspecs`. Consumers add its `source` line, plus the CDN's, because a Podfile with any `source` line no longer uses CocoaPods' default:
 
 ```ruby
 # Podfile
 source 'https://cdn.cocoapods.org/'
-source 'https://github.com/MediaCacheDev/Specs.git'
+source 'https://github.com/MediaCacheDev/podspecs.git'
 
 platform :ios, '15.0'
 target 'YourApp' do
@@ -101,7 +101,7 @@ Both install paths resolve to the **same xcframework binaries** hosted on GitHub
 |---|---|---|
 | **Tooling** | Built into Xcode 11+ - no extra install | `gem install cocoapods` (Ruby) |
 | **Manifest** | `Package.swift` (Swift code) | `Podfile` + `*.podspec` (Ruby DSL) |
-| **Discovery** | Git URL (`https://github.com/MediaCacheDev/media-cache`) | Our spec repo (`source 'https://github.com/MediaCacheDev/Specs.git'`) |
+| **Discovery** | Git URL (`https://github.com/MediaCacheDev/media-cache`) | Our spec repo (`source 'https://github.com/MediaCacheDev/podspecs.git'`) |
 | **Workspace** | None - adds to your `.xcodeproj` directly | Generates `*.xcworkspace` (you open this, not the `.xcodeproj`) |
 | **Hooks / install scripts** | Not supported | `prepare_command`, `script_phases` |
 | **Best fit** | New apps, all-Swift codebases, Xcode-first workflows | Legacy/mixed apps already using Pods, RN/Flutter/Capacitor wrappers |
@@ -143,7 +143,7 @@ Three setup-once concerns govern who can publish:
 | Registry | One-time setup | Per-release auth |
 |----------|----------------|------------------|
 | **SwiftPM** | `gh auth login` (the GitHub CLI authenticates against your account; the SDK ships as a binary `.zip` attached to a tagged GitHub Release). | None - the `gh` session token covers the lifetime of the publish. |
-| **CocoaPods spec repo** | Push access to `MediaCacheDev/Specs` (public, with at least one commit). `publish_pods.sh` runs `pod repo add` the first time. | None - pushes use your git credentials. |
+| **CocoaPods spec repo** | Push access to `MediaCacheDev/podspecs` (public, with at least one commit). `publish_pods.sh` runs `pod repo add` the first time. | None - pushes use your git credentials. |
 | **Maven Central** | (1) Create a Sonatype Central Portal account at [central.sonatype.com](https://central.sonatype.com); (2) check the `dev.mediacache` namespace (already verified) is listed under Account → Namespaces; (3) generate a User Token (publisher username/password); (4) generate a GPG key, upload to `keys.openpgp.org`, set `ORG_GRADLE_PROJECT_signingInMemoryKey` + …`Password`. Full walkthrough at the top of `scripts/publish_maven.sh`. | Env vars `ORG_GRADLE_PROJECT_mavenCentralUsername` + `…Password` + signing key in scope. |
 | **npm** | `npm login` once on this machine (or set `NPM_TOKEN` env var with a granular automation token). Recommend enabling 2FA in `auth-only` mode so automation tokens skip OTP prompts. | None for `npm login`; for token, env var visible to the shell. |
 | **pub.dev** | `dart pub login` once - opens a browser, signs in via Google OAuth, writes a refresh token to `~/Library/Application Support/dart/pub-credentials.json`. The first publisher of a brand-new package becomes its owner. | None - refresh token is persistent. |
@@ -199,7 +199,7 @@ make publish-pub   ARGS=--dry-run    # validate every pubspec without uploading
 
 **`publish_pods.sh` (our CocoaPods spec repo)** - pushes 2 podspecs:
 
-1. Adds the spec repo locally on first run (`pod repo add mediacache https://github.com/MediaCacheDev/Specs.git`).
+1. Adds the spec repo locally on first run (`pod repo add mediacache https://github.com/MediaCacheDev/podspecs.git`).
 2. Generates `dist/podspecs/{CMediaCache,MediaCacheKit}.podspec` from a template - the binary podspecs (`s.vendored_frameworks` + `s.source = { :http => 'https://github.com/.../v<X>/<artifact>.xcframework.zip', :sha256 => … }`). The source-form `MediaCacheKit/MediaCacheKit.podspec` is left untouched (still used by in-repo dev).
 3. `pod spec lint --quick` against each podspec locally.
 4. `pod repo push`es `CMediaCache`, then `MediaCacheKit`. Each push validates the spec (downloading the zip from the release) and pushes a commit to the spec repo. A version already in the repo is skipped.

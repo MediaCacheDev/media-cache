@@ -2,20 +2,20 @@
 
 /**
  * Adds the CocoaPods `source` lines an app needs to resolve MediaCacheKit and
- * CMediaCache, which are published to the MediaCacheDev/Specs spec repo
+ * CMediaCache, which are published to the MediaCacheDev/podspecs spec repo
  * rather than to CocoaPods Trunk.
  *
  * Used by the Expo config plugin and by the `setup-ios` command, in both
  * media-cache-react-native and media-cache-capacitor.
  */
 
-const SPECS_REPO_URL = 'https://github.com/MediaCacheDev/Specs.git';
+const SPECS_REPO_URL = 'https://github.com/MediaCacheDev/podspecs.git';
 const CDN_URL = 'https://cdn.cocoapods.org/';
 
 const MARKER = '# media-cache: MediaCacheKit and CMediaCache come from this spec repo.';
 
 const SOURCE_LINE = /^\s*source\s+['"]([^'"]+)['"]/;
-const SPECS_REPO = /github\.com\/MediaCacheDev\/Specs(\.git)?\/?$/i;
+const SPECS_REPO = /github\.com\/MediaCacheDev\/podspecs(\.git)?\/?$/i;
 
 /**
  * Returns `contents` with the spec repo's `source` line added, or unchanged

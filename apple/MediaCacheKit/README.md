@@ -30,7 +30,7 @@ Ships as prebuilt xcframeworks: `MediaCacheKit` (the Swift API) and
 
 ```ruby
 source 'https://cdn.cocoapods.org/'
-source 'https://github.com/MediaCacheDev/Specs.git'
+source 'https://github.com/MediaCacheDev/podspecs.git'
 
 pod 'MediaCacheKit', '~> 1.0'
 ```

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
 # Push the two binary podspecs, CMediaCache and MediaCacheKit, to our own
-# CocoaPods spec repo (MediaCacheDev/Specs) in dependency order. CocoaPods
+# CocoaPods spec repo (MediaCacheDev/podspecs) in dependency order. CocoaPods
 # Trunk stopped accepting new pods on 2 December 2026, so this repo is
 # where CocoaPods users get them:
 #
 #   source 'https://cdn.cocoapods.org/'
-#   source 'https://github.com/MediaCacheDev/Specs.git'
+#   source 'https://github.com/MediaCacheDev/podspecs.git'
 #   pod 'MediaCacheKit', '~> 1.0'
 #
 # SwiftPM users resolve the root /Package.swift instead.
@@ -56,7 +56,7 @@
 # Environment variables
 # ─────────────────────
 #    GITHUB_REPO_URL    https://github.com/MediaCacheDev/media-cache (default)
-#    SPECS_REPO_URL     https://github.com/MediaCacheDev/Specs.git (default)
+#    SPECS_REPO_URL     https://github.com/MediaCacheDev/podspecs.git (default)
 #    SPECS_REPO_NAME    Local name for the spec repo (default: mediacache)
 
 set -euo pipefail
@@ -65,7 +65,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$REPO_ROOT/dist"
 PODSPECS_DIR="$DIST_DIR/podspecs"
 GITHUB_REPO_URL="${GITHUB_REPO_URL:-https://github.com/MediaCacheDev/media-cache}"
-SPECS_REPO_URL="${SPECS_REPO_URL:-https://github.com/MediaCacheDev/Specs.git}"
+SPECS_REPO_URL="${SPECS_REPO_URL:-https://github.com/MediaCacheDev/podspecs.git}"
 SPECS_REPO_NAME="${SPECS_REPO_NAME:-mediacache}"
 CP_REPOS_DIR="${CP_REPOS_DIR:-$HOME/.cocoapods/repos}"
 

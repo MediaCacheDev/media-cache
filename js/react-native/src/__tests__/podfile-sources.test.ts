@@ -40,8 +40,8 @@ describe('addMediaCachePodSources', () => {
 
   it('recognises the spec repo written without .git or with double quotes', () => {
     for (const line of [
-      'source "https://github.com/MediaCacheDev/Specs"',
-      "  source 'https://github.com/mediacachedev/specs.git'",
+      'source "https://github.com/MediaCacheDev/podspecs"',
+      "  source 'https://github.com/mediacachedev/podspecs.git'",
     ]) {
       expect(addMediaCachePodSources(`${line}\ntarget 'App' do\nend\n`).changed).toBe(false);
     }

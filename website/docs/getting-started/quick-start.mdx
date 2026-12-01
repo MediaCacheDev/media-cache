@@ -575,7 +575,7 @@ npm install media-cache
 
 The C++ core arrives as a native dependency (Android's Gradle sync pulls
 `media-cache-android` on the next build). On iOS it comes from our own
-CocoaPods spec repo, `MediaCacheDev/Specs`, rather than CocoaPods Trunk, so the
+CocoaPods spec repo, `MediaCacheDev/podspecs`, rather than CocoaPods Trunk, so the
 Podfile needs that repo's `source` line. With Expo, add the config plugin and
 every `expo prebuild` writes it:
 
@@ -597,7 +597,7 @@ npx media-cache-react-native setup-ios
 
 ```ruby
 source 'https://cdn.cocoapods.org/'
-source 'https://github.com/MediaCacheDev/Specs.git'
+source 'https://github.com/MediaCacheDev/podspecs.git'
 ```
 
 The CDN line keeps every other pod resolving: a Podfile with any `source` line
@@ -868,7 +868,7 @@ default):
 
 ```ruby
 source 'https://cdn.cocoapods.org/'
-source 'https://github.com/MediaCacheDev/Specs.git'
+source 'https://github.com/MediaCacheDev/podspecs.git'
 ```
 
 ```dart
@@ -1104,7 +1104,7 @@ from our own spec repo:
 ```ruby
 # Podfile
 source 'https://cdn.cocoapods.org/'
-source 'https://github.com/MediaCacheDev/Specs.git'
+source 'https://github.com/MediaCacheDev/podspecs.git'
 
 pod 'MediaCacheKit', '~> 1.0'   # CMediaCache is pulled in transitively
 ```

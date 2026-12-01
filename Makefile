@@ -896,7 +896,7 @@ check-16kb:
 # Podfile adds `source 'file://~/.cocoapods/repos/media-cache-local'` and declares
 # NO explicit MediaCacheKit / CMediaCache pod lines - the hybrid SDK podspecs
 # (media-cache-react-native etc.) pull them transitively, exactly as they would
-# from the public spec repo (MediaCacheDev/Specs). See scripts/build_xcframework.sh.
+# from the public spec repo (MediaCacheDev/podspecs). See scripts/build_xcframework.sh.
 #
 # Incremental: re-runs only if any libmediacache or MediaCacheKit source file
 # (or the builder itself) is newer than the published CMediaCache.podspec.

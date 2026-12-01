@@ -33,7 +33,7 @@ On iOS, add our CocoaPods spec repo, with the CDN, at the top of `ios/Podfile`
 
 ```ruby
 source 'https://cdn.cocoapods.org/'
-source 'https://github.com/MediaCacheDev/Specs.git'
+source 'https://github.com/MediaCacheDev/podspecs.git'
 ```
 
 ## Usage
