@@ -1120,8 +1120,8 @@ The React Native and Capacitor packages add the spec repo to an app's Podfile th
 | Layer | Covered by | Gap |
 | --- | --- | --- |
 | Podfile transform | ✅ RN `podfile-sources.test.ts` (5: no sources, existing sources, idempotent, quoting variants, commented lines) | |
-| `setup-ios` command | Manual run against the RN, Ionic and a fresh Podfile (1 Dec 2026); the no-op on an SPM app is asserted by `verify-capacitor-consumer-ios` | No automated test of the Podfile path |
-| Expo config plugin | Manual run through `withPodfile` with the next mod stubbed | No `expo prebuild` run in a tester app |
+| `setup-ios` command | ✅ RN `setup-ios-cli.test.ts` (7: runs `bin/cli.js` in temp RN and Capacitor layouts, an explicit path, rerun is a no-op, SPM app, missing Podfile, usage); the SPM no-op also in `verify-capacitor-consumer-ios` | |
+| Expo config plugin | ✅ RN `expo-config-plugin.test.ts` (2: `app.plugin.js` through Expo's `compileModsAsync`, rerun unchanged) | |
 | Tester apps | Their Podfiles list the local spec repo by hand | They don't go through `setup-ios` or the plugin |
 
 ---

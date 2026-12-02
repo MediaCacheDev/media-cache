@@ -58,6 +58,17 @@ on:
         type: choice
         default: "3.44.9"
         options: ["3.44.9", "3.50.1"]
+      # The rn suite's build variant; the Podfile, Metro and Detox read both.
+      rn-arch:
+        description: "React Native architecture for the rn suite"
+        type: choice
+        default: new
+        options: [new, old]
+      rn-js-engine:
+        description: "JS engine for the rn suite"
+        type: choice
+        default: hermes
+        options: [hermes, jsc]
 
 concurrency:
   group: e2e-ios-${{ github.ref }}
@@ -95,7 +106,7 @@ jobs:
           fi
 
   e2e:
-    name: ${{ matrix.suite }}
+    name: ${{ matrix.suite }}${{ matrix.suite == 'rn' && format(' ({0} arch, {1})', inputs.rn-arch, inputs.rn-js-engine) || '' }}
     needs: matrix
     # One label rather than `["self-hosted", "macOS"]`: a `runs-on` expression
     # has to produce a string or an array, and a string that merely *looks* like
@@ -116,6 +127,8 @@ jobs:
       # has no display to open on a runner.
       IOS_SIMULATOR: ${{ inputs.simulator }}
       HEADLESS: "1"
+      RN_ARCH: ${{ inputs.rn-arch }}
+      RN_JS_ENGINE: ${{ inputs.rn-js-engine }}
     steps:
       - uses: actions/checkout@v4
 
@@ -209,7 +222,7 @@ jobs:
         if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:
-          name: ios-${{ matrix.suite }}-logs
+          name: ios-${{ matrix.suite }}${{ matrix.suite == 'rn' && format('-{0}-{1}', inputs.rn-arch, inputs.rn-js-engine) || '' }}-logs
           path: |
             test-server/server.log
             .build-logs/

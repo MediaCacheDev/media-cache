@@ -31,6 +31,18 @@ on:
         type: choice
         default: "3.44.9"
         options: ["3.44.9", "3.50.1"]
+      # The rn suite's build variant; Gradle (through .detoxrc.js), Metro and
+      # Detox read both.
+      rn-arch:
+        description: "React Native architecture for the rn suite"
+        type: choice
+        default: new
+        options: [new, old]
+      rn-js-engine:
+        description: "JS engine for the rn suite"
+        type: choice
+        default: hermes
+        options: [hermes, jsc]
 
 concurrency:
   group: e2e-android-${{ github.ref }}
@@ -69,7 +81,7 @@ jobs:
           fi
 
   e2e:
-    name: ${{ matrix.suite }}
+    name: ${{ matrix.suite }}${{ matrix.suite == 'rn' && format(' ({0} arch, {1})', inputs.rn-arch, inputs.rn-js-engine) || '' }}
     needs: matrix
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -82,6 +94,8 @@ jobs:
       # Detox too. HEADLESS also suppresses the emulator window.
       AVD_NAME: ${{ inputs.avd-name }}
       HEADLESS: "1"
+      RN_ARCH: ${{ inputs.rn-arch }}
+      RN_JS_ENGINE: ${{ inputs.rn-js-engine }}
     steps:
       - uses: actions/checkout@v4
 
@@ -210,7 +224,7 @@ jobs:
         if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:
-          name: android-${{ matrix.suite }}-logs
+          name: android-${{ matrix.suite }}${{ matrix.suite == 'rn' && format('-{0}-{1}', inputs.rn-arch, inputs.rn-js-engine) || '' }}-logs
           # Without this, `.build-logs/` is dropped without a word: v4 excludes
           # dotted paths by default. The Ionic artifact arrived with two files in
           # it and no hint that the build logs had been filtered out.

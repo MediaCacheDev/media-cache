@@ -163,8 +163,8 @@ The workflows in `.github/workflows` run the same `make` targets in CI. Every on
 | `guards.yml` | drift checks (`check-*`, versions), lint and typecheck, docs build and smoke, consumer builds | `only`: `all`, `drift`, `lint`, `docs`, `consumers` |
 | `unit.yml` | unit tests | `suite`: `all`, `js`, `cpp`, `kotlin`, `dart`, `browser` |
 | `e2e-web.yml` | Playwright for Capacitor Web and RN Web | `suite`: `all`, `ionic`, `rn` |
-| `e2e-android.yml` | emulator e2e | `suite`: `all`, `native`, `playback`, `rn`, `flutter`, `ionic`; `api-level` |
-| `e2e-ios.yml` | simulator e2e | `suite`: `native`, `rn`, `flutter`, `ionic`, `all`; `simulator`; `runner` |
+| `e2e-android.yml` | emulator e2e | `suite`: `all`, `native`, `playback`, `rn`, `flutter`, `ionic`; `api-level`; `rn-arch`: `new`, `old`; `rn-js-engine`: `hermes`, `jsc` |
+| `e2e-ios.yml` | simulator e2e | `suite`: `native`, `rn`, `flutter`, `ionic`, `all`; `simulator`; `runner`; `rn-arch`; `rn-js-engine` |
 
 - `e2e-ios.yml` runs on a self-hosted Mac (label `mc-mac`) by default. `runner: github` uses GitHub's macOS runners, which bill at 10× while the repo is private, so dispatch one suite rather than `all`. Manual dispatch is also what keeps the self-hosted runner safe: a workflow triggered by pull requests would run anyone's code on that machine.
 ## Generated and synced files: edit the source, then regenerate
