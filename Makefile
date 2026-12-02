@@ -18,6 +18,9 @@
 #   make verify-capacitor-consumer-android  # Capacitor 8 app → APK, with the local AAR
 #   make verify-capacitor-consumer-ios      # Capacitor 8 SPM app → simulator build (Xcode 26+)
 #
+# Expo consumer (a stock app from Expo's template; EXPO_SDK=53 for another SDK):
+#   make verify-rn-expo-consumer   # expo prebuild through the config plugin → pod install
+#
 # React Native packaging:
 #   make gen-rn-shared             # copy what both RN packages need
 #   make check-rn-shared           # fail if a generated copy drifted
@@ -208,7 +211,7 @@ QUIET := scripts/quiet-build.sh
 
 .PHONY: test-js test-js-e2e test-cpp test-kotlin test-dart test-dart-ffi test-unit test-all \
         build-desktop-example check-core-headers verify-cpp-consumer \
-        verify-capacitor-consumer-android verify-capacitor-consumer-ios \
+        verify-capacitor-consumer-android verify-capacitor-consumer-ios verify-rn-expo-consumer \
         coverage-js coverage-cpp coverage-swift coverage \
         e2e-all e2e-android e2e-ios e2e-web \
         e2e-native-android e2e-native-ios e2e-android-playback e2e-ios-playback \
@@ -381,6 +384,14 @@ verify-capacitor-consumer-android: build-aar publish-local-npm
 
 verify-capacitor-consumer-ios: publish-local-spm publish-local-npm
 	./scripts/verify_capacitor_consumer.sh ios $(CAPACITOR)
+
+# The RN tester app keeps ios/ in git, so the Expo config plugin never runs
+# there. This prebuilds an app from Expo's template on the latest SDK (EXPO_SDK
+# picks another) and pod-installs through the Podfile the plugin wrote.
+# BUILD=1 also builds it for the simulator.
+EXPO_SDK ?=
+verify-rn-expo-consumer: build-xcframework publish-local-npm
+	./scripts/verify_rn_expo_consumer.sh $(EXPO_SDK)
 
 # ── All unit tests ───────────────────────────────────────────
 

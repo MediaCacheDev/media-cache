@@ -1122,7 +1122,8 @@ The React Native and Capacitor packages add the spec repo to an app's Podfile th
 | Podfile transform | ✅ RN `podfile-sources.test.ts` (5: no sources, existing sources, idempotent, quoting variants, commented lines) | |
 | `setup-ios` command | ✅ RN `setup-ios-cli.test.ts` (7: runs `bin/cli.js` in temp RN and Capacitor layouts, an explicit path, rerun is a no-op, SPM app, missing Podfile, usage); the SPM no-op also in `verify-capacitor-consumer-ios` | |
 | Expo config plugin | ✅ RN `expo-config-plugin.test.ts` (2: `app.plugin.js` through Expo's `compileModsAsync`, rerun unchanged) | |
-| Tester apps | Their Podfiles list the local spec repo by hand | They don't go through `setup-ios` or the plugin |
+| Tester apps | Their Podfiles list the local spec repo by hand | They don't go through `setup-ios` or the plugin; the consumer check below does |
+| Stock Expo app | ✅ `make verify-rn-expo-consumer`: Expo's template, packages from Verdaccio, `expo prebuild` twice (spec repo written once, `setup-ios` agrees), `pod install` resolves MediaCacheKit through it (local spec repo swapped in until release). Expo 58.1.1 / RN 0.88.1, 2 Dec 2026 | No simulator build by default (`BUILD=1`) |
 
 ---
 
