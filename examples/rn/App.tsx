@@ -130,6 +130,8 @@ export default function App() {
           initialRouteName="Test"
           screenOptions={({ route }) => ({
             headerShown: true,
+            // Seven tabs leave each label too small for Detox to call it visible.
+            tabBarButtonTestID: `tab-${route.name.toLowerCase()}`,
             headerStyle: { backgroundColor: '#0f3460' },
             headerTintColor: '#fff',
             tabBarStyle: {

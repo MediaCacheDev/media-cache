@@ -2024,7 +2024,7 @@ describe("Alpha tab", () => {
   });
 
   it("both players play through the cache, then again after clear and reload", async () => {
-    await element(by.text("Alpha")).tap();
+    await element(by.id("tab-alpha")).tap();
     await bothLoad(1);
     await element(by.id("alpha-clear-reload")).tap();
     await bothLoad(2);
