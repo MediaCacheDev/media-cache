@@ -20,6 +20,21 @@ Resources:
       HostedZoneConfig:
         Comment: media-cache website
 
+  # Every record at the apex other than the site's own (infra/website.yaml).
+  # Carried over from GoDaddy's DNS: the Google Search Console verification,
+  # and a token whose purpose isn't recorded. Email records (MX, SPF, DKIM,
+  # DMARC) go here too if the domain ever gets email.
+  ApexTxt:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZone
+      Name: !Ref DomainName
+      Type: TXT
+      TTL: '3600'
+      ResourceRecords:
+        - '"google-site-verification=JHqfahfeioyBfhzBRkRRZn4G5PfyfU2ZR-lHUDjYU0w"'
+        - '"fasbtvsicx"'
+
 Outputs:
   HostedZoneId:
     Value: !Ref HostedZone
