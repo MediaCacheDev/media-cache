@@ -8,6 +8,11 @@ xcuserdata
 # Cordova plugins for Capacitor
 capacitor-cordova-ios-plugins
 
+# Written by `make install-test-app-ionic-ios`: a SwiftPM mirror to the local
+# stand-in for the root package (an absolute path), and the pins made against it.
+**/xcshareddata/swiftpm/configuration/
+**/xcshareddata/swiftpm/Package.resolved
+
 # Generated Config files
 App/App/capacitor.config.json
 App/App/config.xml

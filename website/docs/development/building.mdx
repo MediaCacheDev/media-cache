@@ -110,7 +110,9 @@ npm install
 npm run build
 ```
 
-The Capacitor plugin's Android module references `media-cache-android` as a project dependency. The iOS module depends on `MediaCacheKit` via CocoaPods. After `npx cap sync` in your Ionic app, both native SDKs are compiled alongside the plugin.
+The Capacitor plugin's Android module references `media-cache-android` as a project dependency. The iOS module depends on `MediaCacheKit` through its `Package.swift` (Swift Package Manager) or its podspec (CocoaPods). After `npx cap sync` in your Ionic app, both native SDKs are compiled alongside the plugin.
+
+The tester app (`examples/ionic`) is on Capacitor 7 with Swift Package Manager. Its C++ tester plugins are a local Swift package, `ios/DemoPlugins`, and `make install-test-app-ionic-ios` points the plugin's dependency on the root package at the local stand-in built in `dist/spm`, as for Flutter.
 
 </TabItem>
 <TabItem value="vanilla" label="TypeScript">

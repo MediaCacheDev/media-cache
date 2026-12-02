@@ -949,12 +949,22 @@ The video package is a separate dependency (`media_cache_video_player`) - see
 npm install media-cache media-cache-capacitor
 ```
 
-On iOS, the native SDK comes from our own CocoaPods spec repo rather than
-CocoaPods Trunk. Run the setup command once to add its `source` line to
-`ios/App/Podfile` (it does nothing if the line is already there), then sync:
+The plugin supports Capacitor 6, 7 and 8, on iOS 15 or later and Android API 24
+or later.
+
+On iOS, it works with either of Capacitor's package managers:
+
+- **Swift Package Manager**, the default for apps created with Capacitor 8.
+  `npx cap sync` adds the plugin to the app's `CapApp-SPM` package, and the
+  plugin fetches the native SDK itself. There's nothing else to set up.
+- **CocoaPods.** The native SDK comes from our own CocoaPods spec repo rather
+  than CocoaPods Trunk. Run the setup command once to add its `source` line to
+  `ios/App/Podfile` (it does nothing if the line is already there).
+
+Then sync:
 
 ```bash
-npx media-cache-capacitor setup-ios
+npx media-cache-capacitor setup-ios   # CocoaPods apps only; harmless with SPM
 npx cap sync
 ```
 

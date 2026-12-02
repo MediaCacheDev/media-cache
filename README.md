@@ -1723,12 +1723,22 @@ The video package is a separate dependency (`media_cache_video_player`) - see
 npm install media-cache media-cache-capacitor
 ```
 
-On iOS, the native SDK comes from our own CocoaPods spec repo rather than
-CocoaPods Trunk. Run the setup command once to add its `source` line to
-`ios/App/Podfile` (it does nothing if the line is already there), then sync:
+The plugin supports Capacitor 6, 7 and 8, on iOS 15 or later and Android API 24
+or later.
+
+On iOS, it works with either of Capacitor's package managers:
+
+- **Swift Package Manager**, the default for apps created with Capacitor 8.
+  `npx cap sync` adds the plugin to the app's `CapApp-SPM` package, and the
+  plugin fetches the native SDK itself. There's nothing else to set up.
+- **CocoaPods.** The native SDK comes from our own CocoaPods spec repo rather
+  than CocoaPods Trunk. Run the setup command once to add its `source` line to
+  `ios/App/Podfile` (it does nothing if the line is already there).
+
+Then sync:
 
 ```bash
-npx media-cache-capacitor setup-ios
+npx media-cache-capacitor setup-ios   # CocoaPods apps only; harmless with SPM
 npx cap sync
 ```
 
@@ -14121,7 +14131,7 @@ Reach-through integrations (all symlinked, never copied):
 | [`examples/android`](examples/android/) | - | `app/src/main/cpp/` + CMake (prefab-linked to `:media-cache-android`) | `DemoPluginCounters.kt` over JNI | `PluginE2ETest.kt` (4 instrumented) |
 | [`examples/rn`](examples/rn/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCounters` RN native module | 4 Detox cases in `cache-integration.test.ts` |
 | [`examples/flutter`](examples/flutter/) | local Flutter plugin `demo_plugins/` (`Package.swift` + podspec) | `android/app/src/main/cpp/` + CMake | `DemoPluginCountersPlugin.kt` + `DemoPluginsPlugin.mm` MethodChannel | `integration_test/plugins_test.dart` (4 cases) |
-| [`examples/ionic`](examples/ionic/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` (registers a Capacitor plugin) | `android/app/src/main/cpp/` + CMake (registers a Capacitor plugin) | `DemoPluginCounters` Capacitor plugin | 4 Maestro flows (`.maestro/45-48-plugins-*.yaml`) driving `TestRunnerPage` ops via deep-link |
+| [`examples/ionic`](examples/ionic/) | `ios/DemoPlugins/` local Swift package (registers a Capacitor plugin) | `android/app/src/main/cpp/` + CMake (registers a Capacitor plugin) | `DemoPluginCounters` Capacitor plugin | 4 Maestro flows (`.maestro/45-48-plugins-*.yaml`) driving `TestRunnerPage` ops via deep-link |
 
 Run `make verify-tester-plugins` from the repo root to confirm all tester-plugin symlinks are intact (it's a prereq of every `e2e-*` target, so any drift fails fast).
 
@@ -14225,9 +14235,9 @@ Same pattern, different build system - `examples/flutter` is the reference:
 
 #### Native C++ plugins on Capacitor / Ionic
 
-Same `.cpp` + `CMakeLists.txt` + `DemoPlugins.podspec` pattern as RN - see `examples/ionic` for the reference. One extra detail unique to Capacitor if your plugin ships a *companion* Capacitor plugin (e.g. for reading back counters):
+On Android it's the same `.cpp` + `CMakeLists.txt` pattern as RN. On iOS, a Swift Package Manager app compiles the `.cpp` files in a local Swift package that the app target depends on: [`examples/ionic/ios/DemoPlugins/Package.swift`](examples/ionic/ios/DemoPlugins/Package.swift) is the reference, with the C++ in one target and any Swift in another, because a Swift package target can't mix the two. Depend on `CMediaCache` from `https://github.com/MediaCacheDev/media-cache`, the package the plugin uses, so the app links one copy of the core. A CocoaPods app uses a local pod with the same sources, as RN does. One extra detail unique to Capacitor if your plugin ships a *companion* Capacitor plugin (e.g. for reading back counters):
 
-- **iOS:** Capacitor only auto-registers plugins whose class name appears in the generated `capacitor.config.json` `packageClassList`, and local Podfile pods don't make it in there. Subclass `CAPBridgeViewController` and register your plugin in `capacitorDidLoad()` - there's a worked example at [`examples/ionic/ios/App/App/MainViewController.swift`](examples/ionic/ios/App/App/MainViewController.swift).
+- **iOS:** Capacitor only auto-registers plugins whose class name appears in the generated `capacitor.config.json` `packageClassList`, and local packages and pods don't make it in there. Subclass `CAPBridgeViewController` and register your plugin in `capacitorDidLoad()` - there's a worked example at [`examples/ionic/ios/App/App/MainViewController.swift`](examples/ionic/ios/App/App/MainViewController.swift).
 - **Android:** mirror the same registration in `MainActivity.onCreate` via `registerPlugin(YourPlugin::class.java)` - see [`examples/ionic/android/…/MainActivity.kt`](examples/ionic/android/app/src/main/java/dev/mediacache/demo/ionic/android/MainActivity.kt).
 
 The JS engine takes the plugin objects themselves - there is no registry in a JS runtime for a type name to resolve against (just as its `storage` takes an adapter and its `evictionPolicy` takes a policy object). So each engine's config says it its own way:
@@ -14945,7 +14955,9 @@ npm install
 npm run build
 ```
 
-The Capacitor plugin's Android module references `media-cache-android` as a project dependency. The iOS module depends on `MediaCacheKit` via CocoaPods. After `npx cap sync` in your Ionic app, both native SDKs are compiled alongside the plugin.
+The Capacitor plugin's Android module references `media-cache-android` as a project dependency. The iOS module depends on `MediaCacheKit` through its `Package.swift` (Swift Package Manager) or its podspec (CocoaPods). After `npx cap sync` in your Ionic app, both native SDKs are compiled alongside the plugin.
+
+The tester app (`examples/ionic`) is on Capacitor 7 with Swift Package Manager. Its C++ tester plugins are a local Swift package, `ios/DemoPlugins`, and `make install-test-app-ionic-ios` points the plugin's dependency on the root package at the local stand-in built in `dist/spm`, as for Flutter.
 
 ### Web (TypeScript)
 

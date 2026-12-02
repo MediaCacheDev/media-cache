@@ -60,6 +60,7 @@
 #   make install-test-app-ionic   # pack-core + pack-capacitor + npm install <tgz> in examples/ionic
 #   make install-test-apps    # both of the above
 #   make install-test-app-flutter-ios  # + the local SwiftPM mirror for examples/flutter/ios
+#   make install-test-app-ionic-ios    # + the local SwiftPM mirror for examples/ionic/ios
 #   make reset-rn-metro       # clear Metro / watchman / haste-map caches (fixes TreeFS errors)
 #   make clean                # wipe all build caches (iOS, Android, C++, Flutter)
 #
@@ -237,7 +238,7 @@ QUIET := scripts/quiet-build.sh
         mongo-status \
         clean-local-registries \
         pack-core pack-rn pack-capacitor pack-all \
-        install-test-app-rn install-test-app-ionic install-test-app-flutter install-test-app-flutter-ios install-test-apps \
+        install-test-app-rn install-test-app-ionic install-test-app-flutter install-test-app-flutter-ios install-test-app-ionic-ios install-test-apps \
         launch-test-app-android launch-test-app-ios \
         launch-test-app-rn-android launch-test-app-rn-ios launch-test-app-rn-web \
         launch-test-app-ionic-android launch-test-app-ionic-ios launch-test-app-ionic-web \
@@ -774,10 +775,10 @@ PLUGIN_LINKS := \
 	examples/flutter/android/app/src/main/cpp/demo_plugins.h \
 	examples/flutter/android/app/src/main/cpp/demo_eviction_policies.cpp \
 	examples/flutter/android/app/src/main/cpp/demo_eviction_policies.h \
-	examples/ionic/ios/DemoPlugins/demo_plugins.cpp \
-	examples/ionic/ios/DemoPlugins/demo_plugins.h \
-	examples/ionic/ios/DemoPlugins/demo_eviction_policies.cpp \
-	examples/ionic/ios/DemoPlugins/demo_eviction_policies.h \
+	examples/ionic/ios/DemoPlugins/Sources/DemoPluginsNative/demo_plugins.cpp \
+	examples/ionic/ios/DemoPlugins/Sources/DemoPluginsNative/demo_plugins.h \
+	examples/ionic/ios/DemoPlugins/Sources/DemoPluginsNative/demo_eviction_policies.cpp \
+	examples/ionic/ios/DemoPlugins/Sources/DemoPluginsNative/demo_eviction_policies.h \
 	examples/ionic/android/app/src/main/cpp/demo_plugins.cpp \
 	examples/ionic/android/app/src/main/cpp/demo_plugins.h \
 	examples/ionic/android/app/src/main/cpp/demo_eviction_policies.cpp \
@@ -794,8 +795,8 @@ PLUGIN_LINKS := \
 	examples/flutter/demo_plugins/ios/demo_plugins/Sources/demo_plugins/sqlite_adapters_example.h \
 	examples/flutter/android/app/src/main/cpp/sqlite_adapters_example.cpp \
 	examples/flutter/android/app/src/main/cpp/sqlite_adapters_example.h \
-	examples/ionic/ios/DemoPlugins/sqlite_adapters_example.cpp \
-	examples/ionic/ios/DemoPlugins/sqlite_adapters_example.h \
+	examples/ionic/ios/DemoPlugins/Sources/DemoPluginsNative/sqlite_adapters_example.cpp \
+	examples/ionic/ios/DemoPlugins/Sources/DemoPluginsNative/sqlite_adapters_example.h \
 	examples/ionic/android/app/src/main/cpp/sqlite_adapters_example.cpp \
 	examples/ionic/android/app/src/main/cpp/sqlite_adapters_example.h
 
@@ -1003,12 +1004,12 @@ build-bridge-rn-ios: build-xcframework install-test-app-rn
 		xcodebuild -project Pods/Pods.xcodeproj -target media-cache-react-native \
 			-configuration Debug -sdk iphonesimulator build"
 
-build-bridge-capacitor-ios: build-xcframework install-test-app-ionic
-	@echo "🔨 Compiling the Capacitor iOS bridge (pod MediaCacheCapacitor)..."
+build-bridge-capacitor-ios: install-test-app-ionic-ios
+	@echo "🔨 Compiling the Capacitor iOS bridge (Swift package MediaCacheCapacitor)..."
 	@$(QUIET) capacitor-ios-bridge -- bash -c "\
-		cd examples/ionic/ios/App && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install && \
-		xcodebuild -project Pods/Pods.xcodeproj -target MediaCacheCapacitor \
-			-configuration Debug -sdk iphonesimulator build"
+		cd examples/ionic && npm run build && npx cap sync ios && \
+		xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator \
+			-configuration Debug -derivedDataPath ios/build build"
 
 build-bridge-flutter-ios: install-test-app-flutter-ios
 	@echo "🔨 Compiling the Flutter iOS bridge (Swift package media_cache)..."
@@ -1421,6 +1422,15 @@ install-test-app-flutter-ios: publish-local-spm install-test-app-flutter
 		esac; \
 	done
 
+# The Ionic app uses Capacitor's Swift Package Manager template: the plugin's
+# Package.swift depends on the root package by URL, so it gets the same mirror.
+# The make targets build into ios/build, which holds SwiftPM's clones.
+IONIC_IOS := examples/ionic/ios/App
+install-test-app-ionic-ios: publish-local-spm install-test-app-ionic
+	@./scripts/build_spm_local.sh --mirror $(IONIC_IOS)
+	@rm -f $(IONIC_IOS)/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+	@rm -rf $(IONIC_IOS)/../build/SourcePackages
+
 install-test-apps: install-test-app-rn install-test-app-ionic install-test-app-flutter
 
 # ── Launch demo apps (interactive dev loop) ───────────────────
@@ -1509,9 +1519,9 @@ launch-test-app-ionic-android: build-aar install-test-app-ionic verify-tester-pl
 	@adb shell monkey -p dev.mediacache.demo.ionic.android -c android.intent.category.LAUNCHER 1 >/dev/null
 	@echo "✅ examples/ionic launched. Test server on :4567 (stop with 'make stop-test-server')."
 
-launch-test-app-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins ensure-ios-simulator start-test-server
+launch-test-app-ionic-ios: install-test-app-ionic-ios verify-tester-plugins ensure-ios-simulator start-test-server
 	@$(QUIET) ionic-ios-launch-build -- \
-		bash -c "cd examples/ionic && npm run build && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 npx cap sync ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath ios/build -quiet build"
+		bash -c "cd examples/ionic && npm run build && npx cap sync ios && xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath ios/build -quiet build"
 	@echo "🚀 Installing + launching dev.mediacache.demo.ionic.ios on the simulator..."
 	@xcrun simctl install booted examples/ionic/ios/build/Build/Products/Debug-iphonesimulator/App.app
 	@xcrun simctl launch booted dev.mediacache.demo.ionic.ios
@@ -1843,13 +1853,7 @@ e2e-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure
 		adb install -r examples/ionic/android/app/build/outputs/apk/debug/app-debug.apk
 	cd examples/ionic && npm run e2e:test:android
 
-e2e-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins ensure-ios-simulator start-test-server
-	@# `cap sync` only re-runs `pod install` when Podfile.lock diverges from
-	@# the on-disk manifest - so adding/removing sources inside a
-	@# `:path`-based pod (like DemoPlugins) leaves the Runner's Pods
-	@# xcodeproj stale. Force it here so every e2e run rediscovers the
-	@# symlinked tester-plugins/ tree.
-	cd examples/ionic/ios/App && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
+e2e-ionic-ios: install-test-app-ionic-ios verify-tester-plugins ensure-ios-simulator start-test-server
 	@$(QUIET) ionic-ios-build -- \
 		bash -c "cd examples/ionic && npm run e2e:build:ios"
 	cd examples/ionic && npm run e2e:test:ios
