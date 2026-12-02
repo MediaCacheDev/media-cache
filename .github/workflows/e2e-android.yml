@@ -122,6 +122,22 @@ jobs:
             /opt/hostedtoolcache/CodeQL
           df -h /
 
+      # The emulator stays booted through the app build, and on the rn leg that
+      # build (a Gradle daemon plus parallel clang) ran a 16 GB runner out of
+      # memory: the VM was killed ("lost communication with the server") with
+      # the 4 GB of default swap full. More swap turns a spike into a slowdown,
+      # and two Gradle workers keep the spike smaller. The user-level
+      # gradle.properties overrides each app's own.
+      - name: Add swap and cap Gradle workers
+        run: |
+          sudo fallocate -l 8G /mnt/ci-swap
+          sudo chmod 600 /mnt/ci-swap
+          sudo mkswap /mnt/ci-swap
+          sudo swapon /mnt/ci-swap
+          free -m
+          mkdir -p ~/.gradle
+          echo "org.gradle.workers.max=2" >> ~/.gradle/gradle.properties
+
       # Without this the emulator falls back to software rendering and the
       # suites take long enough to hit the job timeout.
       - name: Enable KVM
