@@ -112,7 +112,9 @@ npm run build
 
 The Capacitor plugin's Android module references `media-cache-android` as a project dependency. The iOS module depends on `MediaCacheKit` through its `Package.swift` (Swift Package Manager) or its podspec (CocoaPods). After `npx cap sync` in your Ionic app, both native SDKs are compiled alongside the plugin.
 
-The tester app (`examples/ionic`) is on Capacitor 7 with Swift Package Manager. Its C++ tester plugins are a local Swift package, `ios/DemoPlugins`, and `make install-test-app-ionic-ios` points the plugin's dependency on the root package at the local stand-in built in `dist/spm`, as for Flutter.
+The tester app (`examples/ionic`) is on Capacitor 7 with Swift Package Manager. Its C++ tester plugins are a local Swift package, `ios/DemoPlugins`, and `make install-test-app-ionic-ios` points the plugin's dependency on the root package at the local stand-in built in `dist/spm`, as for Flutter. Its Android project needs JDK 21, as every Capacitor 7+ app does; the make targets use the one `/usr/libexec/java_home -v 21` or Homebrew's `openjdk@21` provides, leaving the rest of the repo on your default JDK.
+
+The tester app pins one Capacitor version. `make verify-capacitor-consumer-android` and `make verify-capacitor-consumer-ios` build a stock app from Capacitor's own template against the locally published packages: Capacitor 8 by default, another major with `CAPACITOR=7`. The iOS check needs Xcode 26 for Capacitor 8. The manual `capacitor-consumer.yml` workflow runs both.
 
 </TabItem>
 <TabItem value="vanilla" label="TypeScript">

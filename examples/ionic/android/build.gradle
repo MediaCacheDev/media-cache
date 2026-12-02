@@ -7,10 +7,11 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        // 8.5.1+ aligns uncompressed native libraries to 16 KB inside the APK.
-        classpath 'com.android.tools.build:gradle:8.5.2'
-        classpath 'com.google.gms:google-services:4.4.0'
-        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.22'
+        // Capacitor 7's template has 8.7.2; this is Capacitor 8's, which 7
+        // also builds with. 8.5.1+ aligns native libraries to 16 KB in the APK.
+        classpath 'com.android.tools.build:gradle:8.13.0'
+        classpath 'com.google.gms:google-services:4.4.2'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20'
     }
 }
 
@@ -27,5 +28,5 @@ allprojects {
 }
 
 task clean(type: Delete) {
-    delete rootProject.buildDir
+    delete rootProject.layout.buildDirectory
 }

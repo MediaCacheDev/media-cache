@@ -1099,6 +1099,19 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | Ionic / Capacitor APK | `make build-test-app-ionic-android` | ours, `libtester_plugins.so` |
 | Flutter APK | `make build-test-app-flutter-android` | ours, `libtester_plugins.so`, Flutter engine, `libdartjni.so` |
 | React Native APK | `make build-test-app-rn-android` (`RN_ARCH`, `RN_JS_ENGINE`) | ours incl. the JSI library, `libtester_plugins.so`, React Native, Expo, alpha-video |
+| Stock Capacitor app APK | `make verify-capacitor-consumer-android` | ours |
+
+### Capacitor versions
+
+The plugin supports Capacitor 6, 7 and 8. `scripts/verify_capacitor_consumer.sh` builds an app made from Capacitor's own template for one major, after type-checking a use of the plugin against that major's `@capacitor/core`.
+
+| Capacitor | Android | iOS |
+| --- | --- | --- |
+| 6 | ✅ stock app builds (6.2.4, JDK 17; its AGP 8.2.1 leaves the APK zip unaligned) | CocoaPods only; not covered |
+| 7 | ✅ stock app builds (7.6.11); Ionic tester app, 124/124 Maestro flows | ✅ stock SPM app builds (7.6.11, Xcode 16.2); Ionic tester app (SPM), 124/124 Maestro flows |
+| 8 | ✅ stock app builds (8.6.3) | `verify-capacitor-consumer-ios` (SPM, Xcode 26): `capacitor-consumer.yml` on GitHub's macos-26 |
+
+Stock Capacitor 6 and 7 apps need the two steps the README gives (iOS 15 deployment target, `minSdkVersion` 24); the script applies them. All runs 2 Dec 2026.
 
 ### iOS CocoaPods setup (spec repo `source` line)
 
@@ -1107,7 +1120,7 @@ The React Native and Capacitor packages add the spec repo to an app's Podfile th
 | Layer | Covered by | Gap |
 | --- | --- | --- |
 | Podfile transform | ✅ RN `podfile-sources.test.ts` (5: no sources, existing sources, idempotent, quoting variants, commented lines) | |
-| `setup-ios` command | Manual run against the RN, Ionic and a fresh Podfile (1 Dec 2026) | No automated test |
+| `setup-ios` command | Manual run against the RN, Ionic and a fresh Podfile (1 Dec 2026); the no-op on an SPM app is asserted by `verify-capacitor-consumer-ios` | No automated test of the Podfile path |
 | Expo config plugin | Manual run through `withPodfile` with the next mod stubbed | No `expo prebuild` run in a tester app |
 | Tester apps | Their Podfiles list the local spec repo by hand | They don't go through `setup-ios` or the plugin |
 

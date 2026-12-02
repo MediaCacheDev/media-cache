@@ -950,7 +950,12 @@ npm install media-cache media-cache-capacitor
 ```
 
 The plugin supports Capacitor 6, 7 and 8, on iOS 15 or later and Android API 24
-or later.
+or later. Capacitor 8 apps start there. Capacitor 6 and 7 apps start lower, so
+raise them before `npx cap sync`:
+
+- iOS: the app's iOS Deployment Target to 15.0 in Xcode, and with CocoaPods,
+  `platform :ios, '15.0'` in the Podfile.
+- Android: `minSdkVersion = 24` in `android/variables.gradle`.
 
 On iOS, it works with either of Capacitor's package managers:
 

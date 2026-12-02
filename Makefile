@@ -14,6 +14,10 @@
 #   make check-core-headers    # assert the public headers stay nlohmann-free
 #   make verify-cpp-consumer   # install + build a throwaway out-of-tree consumer
 #
+# Capacitor consumers (a stock app from Capacitor's template; CAPACITOR=7 for another major):
+#   make verify-capacitor-consumer-android  # Capacitor 8 app → APK, with the local AAR
+#   make verify-capacitor-consumer-ios      # Capacitor 8 SPM app → simulator build (Xcode 26+)
+#
 # React Native packaging:
 #   make gen-rn-shared             # copy what both RN packages need
 #   make check-rn-shared           # fail if a generated copy drifted
@@ -204,6 +208,7 @@ QUIET := scripts/quiet-build.sh
 
 .PHONY: test-js test-js-e2e test-cpp test-kotlin test-dart test-dart-ffi test-unit test-all \
         build-desktop-example check-core-headers verify-cpp-consumer \
+        verify-capacitor-consumer-android verify-capacitor-consumer-ios \
         coverage-js coverage-cpp coverage-swift coverage \
         e2e-all e2e-android e2e-ios e2e-web \
         e2e-native-android e2e-native-ios e2e-android-playback e2e-ios-playback \
@@ -366,6 +371,16 @@ check-core-headers:
 # consumer against both find_package and FetchContent.
 verify-cpp-consumer: check-core-headers
 	./scripts/verify_cpp_consumer.sh
+
+# The Ionic tester app pins one Capacitor major and carries tester-only native
+# code; this builds an app straight from Capacitor's template instead, on the
+# newest major unless CAPACITOR says otherwise.
+CAPACITOR ?= 8
+verify-capacitor-consumer-android: build-aar publish-local-npm
+	$(CAPACITOR_JAVA) ./scripts/verify_capacitor_consumer.sh android $(CAPACITOR)
+
+verify-capacitor-consumer-ios: publish-local-spm publish-local-npm
+	./scripts/verify_capacitor_consumer.sh ios $(CAPACITOR)
 
 # ── All unit tests ───────────────────────────────────────────
 
@@ -983,7 +998,7 @@ build-bridge-rn-android: build-aar install-test-app-rn
 build-bridge-capacitor-android: build-aar install-test-app-ionic
 	@echo "🔨 Compiling the Capacitor Android bridge (:media-cache-capacitor)..."
 	@$(QUIET) capacitor-android-bridge -- \
-		bash -c "cd examples/ionic/android && ./gradlew :media-cache-capacitor:assembleDebug"
+		bash -c "cd examples/ionic/android && $(CAPACITOR_JAVA) ./gradlew :media-cache-capacitor:assembleDebug"
 
 build-bridge-flutter-android: build-aar install-test-app-flutter
 	@echo "🔨 Compiling the Flutter Android bridge (:media_cache)..."
@@ -1422,6 +1437,14 @@ install-test-app-flutter-ios: publish-local-spm install-test-app-flutter
 		esac; \
 	done
 
+# Capacitor 7+ compiles its Android library for Java 21, so Capacitor apps'
+# Gradle runs on JDK 21 while the rest of the repo stays on 17. The macOS
+# registry first, then Homebrew's keg-only openjdk@21; when neither has one
+# (CI's setup-java), JAVA_HOME is left as it is.
+JDK21_HOME = $(shell /usr/libexec/java_home -v 21 2>/dev/null || \
+	{ p=$$(brew --prefix openjdk@21 2>/dev/null)/libexec/openjdk.jdk/Contents/Home; [ -d "$$p" ] && echo "$$p"; })
+CAPACITOR_JAVA = $(if $(JDK21_HOME),JAVA_HOME=$(JDK21_HOME))
+
 # The Ionic app uses Capacitor's Swift Package Manager template: the plugin's
 # Package.swift depends on the root package by URL, so it gets the same mirror.
 # The make targets build into ios/build, which holds SwiftPM's clones.
@@ -1509,12 +1532,12 @@ launch-test-app-rn-web: install-test-app-rn start-test-server
 # As build-test-app-android: the APK without an emulator, then check-16kb on it.
 build-test-app-ionic-android: build-aar install-test-app-ionic verify-tester-plugins
 	@$(QUIET) ionic-android-assemble -- \
-		bash -c "cd examples/ionic && npm run build && npx cap sync android && cd android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:assembleDebug"
+		bash -c "cd examples/ionic && npm run build && npx cap sync android && cd android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} $(CAPACITOR_JAVA) ./gradlew :app:assembleDebug"
 	@./scripts/check_16kb_alignment.sh examples/ionic/android/app/build/outputs/apk/debug/app-debug.apk
 
 launch-test-app-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure-android-emulator start-test-server
 	@$(QUIET) ionic-android-launch-build -- \
-		bash -c "cd examples/ionic && npm run build && npx cap sync android && cd android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew installDebug"
+		bash -c "cd examples/ionic && npm run build && npx cap sync android && cd android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} $(CAPACITOR_JAVA) ./gradlew installDebug"
 	@echo "🚀 Launching dev.mediacache.demo.ionic.android on the emulator..."
 	@adb shell monkey -p dev.mediacache.demo.ionic.android -c android.intent.category.LAUNCHER 1 >/dev/null
 	@echo "✅ examples/ionic launched. Test server on :4567 (stop with 'make stop-test-server')."
@@ -1838,7 +1861,7 @@ e2e-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure
 	@# every test app resolves the SDK through mavenLocal, so there's no
 	@# shared mutable `:media-cache-android` build dir to collide on.
 	@$(QUIET) ionic-android-assemble -- \
-		bash -c "cd examples/ionic && npm run e2e:assemble:android"
+		bash -c "cd examples/ionic && $(CAPACITOR_JAVA) npm run e2e:assemble:android"
 	@# Emulator may have died during the long gradle build – ensure it is healthy
 	@device_id=$$(adb devices 2>/dev/null | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1); \
 	if [ -z "$$device_id" ] || [ "$$(adb -s $$device_id shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; then \

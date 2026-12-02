@@ -8,14 +8,15 @@ ext {
 buildscript {
     // An app that sets `kotlin_version` (or already has the Kotlin plugin on
     // its root classpath) decides the version; Capacitor's app template has
-    // neither, so the plugin brings its own.
+    // neither, so the plugin brings its own. The Android Gradle Plugin always
+    // comes from the app: a newer one here breaks older Gradle (Capacitor 6's
+    // 8.2 can't read AGP 8.13's dependencies).
     ext.kotlin_version = project.hasProperty('kotlin_version') ? rootProject.ext.kotlin_version : '2.2.20'
     repositories {
         google()
         mavenCentral()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.13.0'
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
     }
 }

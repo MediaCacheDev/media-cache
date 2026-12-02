@@ -2,8 +2,8 @@ apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
 android {
-    namespace "dev.mediacache.demo.ionic.android"
-    compileSdk rootProject.ext.compileSdkVersion
+    namespace = "dev.mediacache.demo.ionic.android"
+    compileSdk = rootProject.ext.compileSdkVersion
     // The libc++_shared.so this app's native build packages comes from its NDK,
     // and only r28's is 16 KB-aligned, which Google Play requires for Android 15+.
     ndkVersion '28.2.13676358'
@@ -35,14 +35,6 @@ android {
         }
     }
 
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = '17'
-    }
-
     // Consume the prefab module published by :media-cache-android (see
     // media-cache-android/build.gradle → `prefabPublishing`).
     buildFeatures {
@@ -63,6 +55,13 @@ android {
             // one copy rather than failing the merge task.
             pickFirsts += '**/libc++_shared.so'
         }
+    }
+}
+
+// Java's target (21) is set by the generated capacitor.build.gradle; Kotlin's must match.
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
     }
 }
 

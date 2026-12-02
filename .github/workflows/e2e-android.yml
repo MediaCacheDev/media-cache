@@ -121,10 +121,12 @@ jobs:
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
+      # Capacitor 7+ compiles its Android library for Java 21; the other suites
+      # stay on 17.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: ${{ env.JAVA_VERSION }}
+          java-version: ${{ matrix.suite == 'ionic' && '21' || env.JAVA_VERSION }}
       - uses: gradle/actions/setup-gradle@v4
 
       - uses: pnpm/action-setup@v4

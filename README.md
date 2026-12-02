@@ -1724,7 +1724,12 @@ npm install media-cache media-cache-capacitor
 ```
 
 The plugin supports Capacitor 6, 7 and 8, on iOS 15 or later and Android API 24
-or later.
+or later. Capacitor 8 apps start there. Capacitor 6 and 7 apps start lower, so
+raise them before `npx cap sync`:
+
+- iOS: the app's iOS Deployment Target to 15.0 in Xcode, and with CocoaPods,
+  `platform :ios, '15.0'` in the Podfile.
+- Android: `minSdkVersion = 24` in `android/variables.gradle`.
 
 On iOS, it works with either of Capacitor's package managers:
 
@@ -14957,7 +14962,9 @@ npm run build
 
 The Capacitor plugin's Android module references `media-cache-android` as a project dependency. The iOS module depends on `MediaCacheKit` through its `Package.swift` (Swift Package Manager) or its podspec (CocoaPods). After `npx cap sync` in your Ionic app, both native SDKs are compiled alongside the plugin.
 
-The tester app (`examples/ionic`) is on Capacitor 7 with Swift Package Manager. Its C++ tester plugins are a local Swift package, `ios/DemoPlugins`, and `make install-test-app-ionic-ios` points the plugin's dependency on the root package at the local stand-in built in `dist/spm`, as for Flutter.
+The tester app (`examples/ionic`) is on Capacitor 7 with Swift Package Manager. Its C++ tester plugins are a local Swift package, `ios/DemoPlugins`, and `make install-test-app-ionic-ios` points the plugin's dependency on the root package at the local stand-in built in `dist/spm`, as for Flutter. Its Android project needs JDK 21, as every Capacitor 7+ app does; the make targets use the one `/usr/libexec/java_home -v 21` or Homebrew's `openjdk@21` provides, leaving the rest of the repo on your default JDK.
+
+The tester app pins one Capacitor version. `make verify-capacitor-consumer-android` and `make verify-capacitor-consumer-ios` build a stock app from Capacitor's own template against the locally published packages: Capacitor 8 by default, another major with `CAPACITOR=7`. The iOS check needs Xcode 26 for Capacitor 8. The manual `capacitor-consumer.yml` workflow runs both.
 
 ### Web (TypeScript)
 
@@ -15677,7 +15684,7 @@ The **public API** is what this documentation and the [API reference](https://me
 | Flutter (`media_cache_video_player`) | Flutter 3.38 / Dart 3.10 |
 | C++ core | C++17, CMake 3.16 |
 
-**Android native libraries.** The Android SDK ships native libraries for arm64-v8a, armeabi-v7a, x86_64 and x86. The Android libraries are 16 KB page aligned, as Google Play requires for Android 15+. That covers the SDK that React Native, Capacitor and Flutter use too, and the JSI library that `media-cache-react-native` compiles inside your app is linked for 16 KB pages as well. Google Play checks every native library in your app, including React Native's own, which supports 16 KB pages from React Native 0.77.
+**Android native libraries.** The Android SDK ships native libraries for arm64-v8a, armeabi-v7a, x86_64 and x86. The Android libraries are 16 KB page aligned, as Google Play requires for Android 15+. That covers the SDK that React Native, Capacitor and Flutter use too, and the JSI library that `media-cache-react-native` compiles inside your app is linked for 16 KB pages as well. Google Play checks every native library in your app, including React Native's own, which supports 16 KB pages from React Native 0.77. It also needs the libraries placed on 16 KB boundaries inside the APK, which the Android Gradle Plugin does from 8.5.1: Capacitor 7 and 8 apps have a newer one, but Capacitor 6's template has 8.2.1, so raise `com.android.tools.build:gradle` in `android/build.gradle`.
 
 ---
 

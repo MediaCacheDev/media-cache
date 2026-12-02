@@ -1,0 +1,100 @@
+# Builds a stock Capacitor app, created from Capacitor's own template, that
+# uses media-cache-capacitor: `make verify-capacitor-consumer-{ios,android}`.
+# The Ionic tester app pins one Capacitor major; this covers the others.
+#
+# ⚠️  Cost. The iOS job on GitHub's macOS runners bills at 10× while the repo is
+# private (see e2e-ios.yml). Capacitor 8 needs Xcode 26, so the iOS job runs on
+# GitHub's macos-26 image unless you pick the self-hosted Mac.
+
+name: Capacitor consumer
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Which platform to build"
+        type: choice
+        default: android
+        options: [android, ios, both]
+      capacitor:
+        description: "Capacitor major version (iOS: 7 or 8, the SPM template)"
+        type: choice
+        default: "8"
+        options: ["8", "7", "6"]
+      runner:
+        description: "Where the iOS job runs - your own Mac (needs Xcode 26 for Capacitor 8), or GitHub's macOS runners at 10× billing"
+        type: choice
+        default: self-hosted
+        options: [self-hosted, github]
+
+concurrency:
+  group: capacitor-consumer-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # 22: Verdaccio 8 and the Capacitor 8 CLI both refuse anything older.
+  NODE_VERSION: "22"
+  PNPM_VERSION: "9.15.0"
+  CAPACITOR: ${{ inputs.capacitor }}
+
+jobs:
+  android:
+    if: ${{ inputs.platform != 'ios' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      # Capacitor 7+ compiles its Android library for Java 21.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: make verify-capacitor-consumer-android
+      - name: Collect logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: capacitor-${{ inputs.capacitor }}-android-logs
+          path: .build-logs/
+          if-no-files-found: ignore
+
+  ios:
+    if: ${{ inputs.platform != 'android' }}
+    # A single label, as in e2e-ios.yml.
+    runs-on: ${{ inputs.runner == 'github' && 'macos-26' || 'mc-mac' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: xcodebuild -version
+      # build-xcframework generates its project with xcodegen.
+      - name: Install xcodegen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: make verify-capacitor-consumer-ios
+      - name: Collect logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: capacitor-${{ inputs.capacitor }}-ios-logs
+          path: .build-logs/
+          if-no-files-found: ignore
