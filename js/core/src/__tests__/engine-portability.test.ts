@@ -10,6 +10,12 @@ import { describe, expect, it } from "vitest";
 const SRC = join(__dirname, "..");
 const BIGINT = /\b\d[\d_]*n\b|\b0[xob][\da-f_]+n\b|\bBigInt\s*\(|\b[gs]etBig(Ui|I)nt64\b/i;
 const ATOB = /\b(atob|btoa)\s*\(/;
+// Metro tries to resolve every literal `import()` specifier, and Expo's release
+// serializer fails the whole bundle on one it can't ("Chunk containing module
+// not found"), so a Node built-in imported by name breaks every Expo app's
+// release build. Code that needs one at runtime goes through an opaque import.
+const NODE_BUILTIN_IMPORT =
+  /\bimport\s*\(\s*(\/\*.*?\*\/\s*)?["'`](node:|(fs|path|os|crypto|stream|url|child_process)(\/|["'`]))/;
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -39,5 +45,9 @@ describe("shipped core source", () => {
   it("calls atob/btoa only in browser-only code", () => {
     // Service workers only run in browsers, which always have both.
     expect(hits(ATOB, (rel) => rel.startsWith("sw/"))).toEqual([]);
+  });
+
+  it("imports no Node built-in by name with a dynamic import outside the Node entry", () => {
+    expect(hits(NODE_BUILTIN_IMPORT, (rel) => rel.startsWith("node/"))).toEqual([]);
   });
 });

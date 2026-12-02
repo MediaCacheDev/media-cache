@@ -3226,15 +3226,27 @@ function stripFileUriScheme(p: string): string {
  * Best-effort dynamic import of `node:fs/promises`. Returns `null` outside
  * of Node-like environments (browsers, service workers, RN JSC) so the
  * caller can throw a clear "no FS here" error.
+ *
+ * No literal `import()`: Metro resolves every one, and Expo's release
+ * serializer fails the app's bundle on one it can't resolve. Node 20.16+
+ * hands out built-ins through `process.getBuiltinModule`; older Node gets an
+ * indirect import, which bundlers can't see.
  */
 async function loadNodeFs(): Promise<{
   readFile(p: string): Promise<{ buffer: ArrayBufferLike; byteOffset: number; byteLength: number }>;
   unlink(p: string): Promise<void>;
 } | null> {
-  const G = globalThis as unknown as { process?: { versions?: { node?: string } } };
+  type NodeFs = { readFile: unknown; unlink: unknown };
+  const G = globalThis as unknown as {
+    process?: { versions?: { node?: string }; getBuiltinModule?: (id: string) => unknown };
+  };
   if (!G.process?.versions?.node) return null;
   try {
-    const mod = await import(/* @vite-ignore */ "node:fs/promises");
+    let mod = G.process.getBuiltinModule?.("node:fs/promises") as NodeFs | undefined;
+    if (!mod) {
+      const nativeImport = new Function("s", "return import(s);") as (s: string) => Promise<NodeFs>;
+      mod = await nativeImport("node:fs/promises");
+    }
     return { readFile: mod.readFile as never, unlink: mod.unlink as never };
   } catch {
     return null;
