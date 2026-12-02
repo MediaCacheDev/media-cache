@@ -1109,7 +1109,7 @@ The plugin supports Capacitor 6, 7 and 8. `scripts/verify_capacitor_consumer.sh`
 | --- | --- | --- |
 | 6 | ✅ stock app builds (6.2.4, JDK 17; its AGP 8.2.1 leaves the APK zip unaligned) | CocoaPods only; not covered |
 | 7 | ✅ stock app builds (7.6.11); Ionic tester app, 124/124 Maestro flows | ✅ stock SPM app builds (7.6.11, Xcode 16.2); Ionic tester app (SPM), 124/124 Maestro flows |
-| 8 | ✅ stock app builds (8.6.3) | `verify-capacitor-consumer-ios` (SPM, Xcode 26): `capacitor-consumer.yml` on GitHub's macos-26 |
+| 8 | ✅ stock app builds (8.6.3) | ✅ stock SPM app builds (8.6.3, Xcode 26.6, `capacitor-consumer.yml` on GitHub's macos-26) |
 
 Stock Capacitor 6 and 7 apps need the two steps the README gives (iOS 15 deployment target, `minSdkVersion` 24); the script applies them. All runs 2 Dec 2026.
 
