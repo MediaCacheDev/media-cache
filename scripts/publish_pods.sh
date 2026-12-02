@@ -94,6 +94,10 @@ cd "$REPO_ROOT"
 
 # shellcheck source=/dev/null
 . "$REPO_ROOT/versions.env"
+
+# shellcheck source=lib/dev_machine_only.sh
+. "$REPO_ROOT/scripts/lib/dev_machine_only.sh"
+dev_machine_only "The podspecs repo"
 # CMediaCache + MediaCacheKit binary podspecs share the native version
 # (their xcframeworks are built from the same C++ tree).
 VERSION="${MEDIA_CACHE_NATIVE_VERSION:?versions.env did not set MEDIA_CACHE_NATIVE_VERSION}"

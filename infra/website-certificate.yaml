@@ -1,0 +1,31 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  The TLS certificate for the media-cache website, for the domain and www.<domain>.
+  CloudFront only takes certificates from us-east-1, so this stack lives there
+  while the site's lives in eu-west-2. Validated through DNS records in the
+  hosted zone, which only works once the registrar delegates to that zone.
+  Deployed by scripts/website_infra.sh.
+
+Parameters:
+  DomainName:
+    Type: String
+    Default: mediacache.dev
+  HostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+
+Resources:
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref DomainName
+      SubjectAlternativeNames: [!Sub 'www.${DomainName}']
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref DomainName
+          HostedZoneId: !Ref HostedZoneId
+        - DomainName: !Sub www.${DomainName}
+          HostedZoneId: !Ref HostedZoneId
+
+Outputs:
+  CertificateArn:
+    Value: !Ref Certificate

@@ -61,8 +61,7 @@
 #   scripts/publish_local_npm.sh --tag dev      # publish under `dev` dist-tag
 #
 # All flags except `--no-force` pass through to publish_npm.sh; see
-# that script for the full list (--dry-run, --skip <pkg>, --tag <tag>,
-# --provenance).
+# that script for the full list (--dry-run, --skip <pkg>, --tag <tag>).
 
 set -euo pipefail
 

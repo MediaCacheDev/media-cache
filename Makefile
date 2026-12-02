@@ -234,7 +234,7 @@ QUIET := scripts/quiet-build.sh
         build-bridges build-bridges-android build-bridges-ios build-bridges-web \
         build-bridge-rn-android build-bridge-capacitor-android build-bridge-flutter-android \
         build-bridge-rn-ios build-bridge-capacitor-ios build-bridge-flutter-ios \
-        publish publish-spm publish-pods publish-maven publish-npm publish-pub bump-versions \
+        publish publish-spm publish-pods publish-maven publish-npm publish-pub publish-website website-infra bump-versions \
         publish-local publish-local-npm publish-local-pub \
         publish-local-maven publish-local-pods publish-local-spm \
         verdaccio-start verdaccio-stop verdaccio-status verdaccio-restart verdaccio-logs \
@@ -638,9 +638,10 @@ check-api:
 # `media-cache/react`, and npm resolves that to js/core/dist - which is
 # gitignored, so on a clean checkout it has to be built before Docusaurus can
 # bundle the page.
+# GEN_API_ARGS=--all makes a missing generator an error (publish-website).
 docs: $(JS_CORE_DIST)
 	@cd website && npm run sync
-	@$(MAKE) --no-print-directory gen-api
+	@$(MAKE) --no-print-directory gen-api ARGS="$(GEN_API_ARGS)"
 	@cd website && npm run build
 
 # ── Docs smoke test (Playwright over a served build) ──────────
@@ -1040,6 +1041,9 @@ build-bridges-web:
 
 # ── Publish to public registries ──────────────────────────────
 #
+# Every release is built and published from a maintainer's machine, never from
+# CI: the scripts refuse to run when CI or GITHUB_ACTIONS is set.
+#
 # The full release publishes to five registries in order. Each registry can
 # also be driven on its own if a single channel needs to be republished:
 #
@@ -1049,6 +1053,8 @@ build-bridges-web:
 #   make publish-maven    # Maven Central via the Vanniktech plugin
 #   make publish-npm      # npm - 3 packages in dep order
 #   make publish-pub      # pub.dev - 4 packages in dep order
+#   make publish-website  # mediacache.dev: docs + API reference → S3 + CloudFront (dev machine only)
+#   make website-infra    # the AWS stacks behind it (infra/*.yaml)
 #
 # Versions come from versions.env; each script runs `scripts/bump_versions.sh`
 # to apply them. Re-running any sub-target is idempotent: existing-version
@@ -1110,6 +1116,16 @@ publish-npm:
 
 publish-pub:
 	./scripts/publish_pub.sh $(ARGS)
+
+# The site and its API reference, to S3 + CloudFront. Separate from `publish`:
+# on release day it goes up after the packages it documents.
+publish-website:
+	./scripts/publish_website.sh $(ARGS)
+
+# The bucket, CloudFront, certificate and Route 53 zone publish-website uses
+# (infra/*.yaml). Once, and again whenever a template changes.
+website-infra:
+	./scripts/website_infra.sh
 
 # ── LOCAL publish umbrella (mirrors `publish`) ────────────────
 #

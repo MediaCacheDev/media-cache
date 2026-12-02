@@ -91,6 +91,10 @@ done
 
 # Resolve the registry URL. CLI flag wins; else env var; else pub.dev default.
 PUB_HOSTED_URL="${HOSTED_URL_OVERRIDE:-${PUB_HOSTED_URL:-https://pub.dev}}"
+
+# shellcheck source=lib/dev_machine_only.sh
+. "$REPO_ROOT/scripts/lib/dev_machine_only.sh"
+[ "$PUB_HOSTED_URL" = "https://pub.dev" ] && dev_machine_only "pub.dev"
 export PUB_HOSTED_URL
 
 # ── Pre-flight ────────────────────────────────────────────────────────

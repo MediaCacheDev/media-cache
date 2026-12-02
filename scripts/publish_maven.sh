@@ -57,7 +57,7 @@
 #       gpg --armor --export-secret-keys $KEYID > /tmp/mediacache-signing-key.asc
 #       cat /tmp/mediacache-signing-key.asc | pbcopy
 #
-# 5. Set environment variables in your shell rc (or CI secret store).
+# 5. Set environment variables in your shell rc.
 #    Vanniktech's plugin reads from the standard ORG_GRADLE_PROJECT_*
 #    namespace, which Gradle then exposes as project properties.
 #
@@ -110,6 +110,10 @@ done
 
 # shellcheck source=/dev/null
 . "$REPO_ROOT/versions.env"
+
+# shellcheck source=lib/dev_machine_only.sh
+. "$REPO_ROOT/scripts/lib/dev_machine_only.sh"
+dev_machine_only "Maven Central"
 # media-cache-android shares the native version (one C++ source tree).
 VERSION="${MEDIA_CACHE_NATIVE_VERSION:?versions.env did not set MEDIA_CACHE_NATIVE_VERSION}"
 

@@ -34,13 +34,10 @@
 #        media-cache-capacitor, with publish permission). Set
 #        `export NPM_TOKEN=npm_…` in your shell rc, and add to ~/.npmrc:
 #            //registry.npmjs.org/:_authToken=${NPM_TOKEN}
-#        Required for CI publishing.
 #
-# 3. (Optional but recommended) 2FA enforcement. npm respects the
-#    "auth-only" 2FA mode, which lets automation tokens bypass the OTP
-#    prompt while still requiring a code for human logins. Configure
-#    on your npmjs.com account → Two-Factor Authentication. Without
-#    this, `npm publish` will block on an OTP prompt and fail in CI.
+# 3. (Recommended) 2FA on your npmjs.com account. `npm publish` then asks
+#    for a one-time code, which is fine: this runs on a maintainer's
+#    machine, never in CI (scripts/lib/dev_machine_only.sh).
 #
 # Usage
 # ─────
@@ -48,7 +45,6 @@
 #    scripts/publish_npm.sh --dry-run         # `npm publish --dry-run` only
 #    scripts/publish_npm.sh --skip <pkg>      # e.g. --skip media-cache-capacitor
 #    scripts/publish_npm.sh --tag next        # publish under `next` dist-tag (default: latest)
-#    scripts/publish_npm.sh --provenance      # add --provenance flag (only valid in GitHub Actions)
 #
 # Environment variables
 # ─────────────────────
@@ -64,7 +60,6 @@ cd "$REPO_ROOT"
 DRY_RUN=0
 DIST_TAG="latest"
 SKIP_LIST=""
-PROVENANCE=0
 NPM_PUBLISH_RETRIES="${NPM_PUBLISH_RETRIES:-5}"
 NPM_PUBLISH_DELAY_S="${NPM_PUBLISH_DELAY_S:-15}"
 # Internal env var - set by publish_local_npm.sh to redirect publishes
@@ -74,7 +69,6 @@ NPM_REGISTRY="${NPM_REGISTRY:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run)    DRY_RUN=1 ;;
-    --provenance) PROVENANCE=1 ;;
     --tag)        DIST_TAG="${2:?--tag needs an argument}"; shift ;;
     --skip)       SKIP_LIST="${SKIP_LIST}${SKIP_LIST:+ }${2:?--skip needs an arg}"; shift ;;
     --registry)   NPM_REGISTRY="${2:?--registry needs an argument}"; shift ;;
@@ -90,6 +84,10 @@ done
 
 # shellcheck source=/dev/null
 . "$REPO_ROOT/versions.env"
+
+# shellcheck source=lib/dev_machine_only.sh
+. "$REPO_ROOT/scripts/lib/dev_machine_only.sh"
+[ -z "$NPM_REGISTRY" ] && dev_machine_only "npm"
 
 # ── Pre-flight ────────────────────────────────────────────────────────
 
@@ -126,15 +124,6 @@ if [ "$DRY_RUN" -eq 0 ]; then
     fi
   else
     echo "🔐  Authenticated to npm as: $(npm whoami "${REGISTRY_ARGS[@]}")"
-  fi
-fi
-
-# Provenance only works inside GitHub Actions. Soft-warn elsewhere.
-if [ "$PROVENANCE" -eq 1 ]; then
-  if [ -z "${GITHUB_ACTIONS:-}" ]; then
-    echo "⚠️   --provenance only works in GitHub Actions runners (npm signs the package against the runner's OIDC identity)." >&2
-    echo "    Continuing without --provenance." >&2
-    PROVENANCE=0
   fi
 fi
 
@@ -218,7 +207,6 @@ publish_one() {
 
   local args=(publish --access public --tag "$DIST_TAG" "${REGISTRY_ARGS[@]}")
   [ "$DRY_RUN" -eq 1 ] && args+=(--dry-run)
-  [ "$PROVENANCE" -eq 1 ] && args+=(--provenance)
 
   echo ""
   echo "🚀  npm publish $pkg_name@$pkg_version (dist-tag=$DIST_TAG${NPM_REGISTRY:+, registry=$NPM_REGISTRY})..."

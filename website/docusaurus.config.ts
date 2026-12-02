@@ -48,7 +48,8 @@ const config: Config = {
   // matched `organizationName` below but not the domain.
   url: "https://mediacache.dev",
   baseUrl: "/",
-  // GitHub Pages serves `/foo/` from `foo/index.html` and 301s `/foo` to it.
+  // CloudFront serves `/foo/` from `foo/index.html` and 301s `/foo` to it
+  // (the viewer-request function in infra/website.yaml).
   // Left unset, canonical links and the sitemap name `/foo`, so every URL a
   // crawler is given redirects to one it was not told about.
   trailingSlash: true,
@@ -107,10 +108,8 @@ const config: Config = {
     },
   ],
 
-  // The GitHub owner/repo, which is also the `docusaurus deploy` push target
-  // (github.com/<organizationName>/<projectName>) - so a wrong value here fails
-  // the deploy outright rather than producing a subtly wrong site. Kept in step
-  // with `REPO_URL` in `typedoc.base.mjs` and `REPO_TREE_URL` in
+  // The GitHub owner/repo. Kept in step with `REPO_URL` in `typedoc.base.mjs`
+  // and `REPO_TREE_URL` in
   // `website/scripts/sync-docs.mjs`, which encode the same repo separately.
   organizationName: "MediaCacheDev",
   projectName: "media-cache",

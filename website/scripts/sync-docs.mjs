@@ -347,7 +347,7 @@ function titleOf(page) {
 }
 
 // Top-level pages (no category folder) live between the intro and the
-// categories; each renders as a bare sidebar link at /docs/<slug>.
+// categories; each renders as a bare sidebar link at /<slug>.
 const topPages = MAP.topPages ?? [];
 
 // flat list of page defs, parallel to the `pages` array built below

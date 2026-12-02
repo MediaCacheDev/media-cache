@@ -21,7 +21,8 @@
  * Every generator is optional. A missing toolchain is reported and skipped, not
  * fatal - a contributor without Doxygen installed can still regenerate the
  * TypeScript reference. Only an explicitly requested generator (`--only`)
- * failing is an error.
+ * failing is an error, or any generator under `--all`, which a website publish
+ * uses so the site never ships without a language's reference.
  *
  * Generators are selected by PACKAGE NAME - the same names `platforms.ts` and
  * the Version dropdown use, so there is one vocabulary rather than a set of
@@ -33,6 +34,7 @@
  *   node scripts/gen-api.mjs                       # everything available
  *   node scripts/gen-api.mjs --only media-cache    # one package
  *   node scripts/gen-api.mjs --only swift,libmediacache
+ *   node scripts/gen-api.mjs --all                 # everything, or fail
  *   node scripts/gen-api.mjs --list                # names, aliases, availability
  *   node scripts/gen-api.mjs --check               # entry-point drift (cheap, for CI)
  */
@@ -540,6 +542,11 @@ const argv = process.argv.slice(2);
 const only = (argv.find((a) => a.startsWith("--only="))?.slice(7) ??
   (argv.includes("--only") ? argv[argv.indexOf("--only") + 1] : ""))
   .split(",").filter(Boolean);
+const requireAll = argv.includes("--all");
+if (requireAll && only.length) {
+  console.error(C.red("--all and --only can't be combined"));
+  process.exit(2);
+}
 
 if (argv.includes("--check")) {
   const problems = checkEntryPoints();
@@ -593,15 +600,16 @@ if (driftProblems.length) {
   console.log(C.yellow("\n⚠ entry-point drift (docs will be incomplete):"));
   for (const p of driftProblems) console.log(`  ${p}`);
   console.log();
+  if (requireAll) process.exit(1);
 }
 
 const results = [];
 for (const g of selected) {
   const why = g.detect();
   if (why) {
-    // An explicit --only request for an unavailable toolchain is a real error;
-    // a full run just reports and moves on.
-    if (only.length) {
+    // An explicit --only request for an unavailable toolchain is a real error,
+    // as is any under --all; a plain full run just reports and moves on.
+    if (only.length || requireAll) {
       console.error(C.red(`✗ ${g.id}: ${why}`));
       process.exit(1);
     }

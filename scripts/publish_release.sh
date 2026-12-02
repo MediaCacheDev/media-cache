@@ -90,6 +90,10 @@ done
 
 # shellcheck source=/dev/null
 . "$REPO_ROOT/versions.env"
+
+# shellcheck source=lib/dev_machine_only.sh
+. "$REPO_ROOT/scripts/lib/dev_machine_only.sh"
+dev_machine_only "The GitHub Release"
 VERSION="${MEDIA_CACHE_NATIVE_VERSION:?versions.env did not set MEDIA_CACHE_NATIVE_VERSION}"
 
 GITHUB_REPO_URL="${GITHUB_REPO_URL:-https://github.com/MediaCacheDev/media-cache}"

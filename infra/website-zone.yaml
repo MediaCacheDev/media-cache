@@ -1,0 +1,27 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  The Route 53 hosted zone for the media-cache website's domain. The domain stays
+  registered where it is; its registrar's name servers are set to this zone's
+  (the NameServers output). Kept if the stack is deleted, since recreating it
+  would change those name servers. Deployed by scripts/website_infra.sh.
+
+Parameters:
+  DomainName:
+    Type: String
+    Default: mediacache.dev
+
+Resources:
+  HostedZone:
+    Type: AWS::Route53::HostedZone
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Ref DomainName
+      HostedZoneConfig:
+        Comment: media-cache website
+
+Outputs:
+  HostedZoneId:
+    Value: !Ref HostedZone
+  NameServers:
+    Value: !Join [',', !GetAtt HostedZone.NameServers]
