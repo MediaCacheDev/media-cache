@@ -44,8 +44,9 @@ on:
         default: hermes
         options: [hermes, jsc]
 
+# Per variant, so dispatching several rn variants at once doesn't cancel them.
 concurrency:
-  group: e2e-android-${{ github.ref }}
+  group: e2e-android-${{ github.ref }}-${{ inputs.suite }}-${{ inputs.rn-arch }}-${{ inputs.rn-js-engine }}
   cancel-in-progress: true
 
 permissions:
