@@ -187,6 +187,9 @@ jobs:
             exit 0
           fi
           brew tap mongodb/brew
+          # Newer Homebrew loads a third-party tap's formulae only once trusted;
+          # older versions have no `trust` and need nothing.
+          if brew commands --quiet | grep -qx trust; then brew trust --tap mongodb/brew; fi
           brew install mongodb-community@7.0
           brew services start mongodb-community@7.0
           for _ in $(seq 1 30); do
@@ -213,6 +216,8 @@ jobs:
         run: |
           if ! command -v applesimutils >/dev/null; then
             brew tap wix/brew
+            # As for mongodb/brew above.
+            if brew commands --quiet | grep -qx trust; then brew trust --tap wix/brew; fi
             brew install applesimutils
           fi
 
