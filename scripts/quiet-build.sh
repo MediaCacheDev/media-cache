@@ -38,19 +38,17 @@ logfile="$log_dir/$label.log"
 
 tail_lines="${QUIET_BUILD_TAIL_LINES:-200}"
 
-# Capturing output is right on a dev machine, where `tail -f` is a keystroke
-# away. On CI it is the opposite: nobody can attach to the log, so a 40-minute
-# RN/Gradle build shows one "→ rn-android-build" line and then nothing, which is
-# indistinguishable from a hang - and if the job is cancelled or times out the
-# log dies with the workspace, taking the only copy of the output with it.
-# Stream there, and keep writing the file so the artifact upload still gets it.
+# Output is captured on CI too: streamed, one xcodebuild alone is ~70k lines,
+# which buries the test results. Nobody can `tail -f` on CI, so a long build
+# prints a heartbeat line instead of going silent (indistinguishable from a
+# hang), and the workflows upload .build-logs/ when a job fails, times out or
+# is cancelled.
 #
-# Set QUIET_BUILD_VERBOSE=0 to force capture on CI, or =1 to stream locally.
+# QUIET_BUILD_VERBOSE=1 streams instead. QUIET_BUILD_HEARTBEAT=<seconds> sets
+# the heartbeat interval (default 60 on CI, off locally; 0 turns it off).
 verbose="${QUIET_BUILD_VERBOSE:-}"
-if [ -z "$verbose" ] && [ -n "${CI:-}" ]; then
-  verbose=1
-fi
 [ "$verbose" = "0" ] && verbose=""
+heartbeat="${QUIET_BUILD_HEARTBEAT:-$([ -n "${CI:-}" ] && echo 60 || echo 0)}"
 
 indent() { sed 's/^/    /'; }
 
@@ -59,7 +57,20 @@ run_step() {
     "$@" 2>&1 | tee "$logfile"
     return "${PIPESTATUS[0]}"
   fi
-  "$@" >"$logfile" 2>&1
+  if [ "$heartbeat" -le 0 ] 2>/dev/null || [ -z "$heartbeat" ]; then
+    "$@" >"$logfile" 2>&1
+    return
+  fi
+  "$@" >"$logfile" 2>&1 &
+  local pid=$! waited=0
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+    waited=$((waited + 1))
+    if [ $((waited % heartbeat)) -eq 0 ]; then
+      echo "    … $label still running (${waited}s, $(wc -l <"$logfile" | tr -d ' ') log lines)"
+    fi
+  done
+  wait "$pid"
 }
 
 if [ -n "$verbose" ]; then

@@ -110,9 +110,9 @@
 #   is dumped inline so you can see the real error without scrolling. Actual test
 #   runs (jest, maestro, flutter test, swift test) keep their normal live output.
 #   To watch a build live while it's running:   tail -f .build-logs/<step>.log
-#   Under CI ($CI set) the wrapper streams instead of capturing - there is no
-#   second terminal to tail from there, and a silent 40-minute build reads as a
-#   hang. Force either way with QUIET_BUILD_VERBOSE=1 / =0.
+#   Under CI ($CI set) it captures too, printing a heartbeat line every minute,
+#   and the e2e workflows upload .build-logs/ when a job fails, times out or is
+#   cancelled. QUIET_BUILD_VERBOSE=1 streams instead.
 #
 # Prerequisites:
 #   - none for RN: `make e2e-rn-*` starts Metro itself (`make stop-metro` ends

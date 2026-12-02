@@ -238,7 +238,7 @@ jobs:
           script: ./scripts/ci_android_e2e.sh ${{ matrix.suite }}
 
       - name: Collect logs
-        if: ${{ failure() }}
+        if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: android-${{ matrix.suite }}${{ matrix.suite == 'rn' && format('-{0}-{1}', inputs.rn-arch, inputs.rn-js-engine) || '' }}-logs
