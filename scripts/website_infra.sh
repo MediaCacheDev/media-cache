@@ -15,9 +15,22 @@
 # Re-running is safe: an unchanged stack is left alone. Runs on a maintainer's
 # machine only, like every publish step.
 #
-# Usage:  scripts/website_infra.sh        (AWS_PROFILE picks the CLI profile)
+# --no-site stops after the certificate. The site stack points the domain at
+# CloudFront, which serves an empty bucket until `make publish-website`, so
+# it's created on release day rather than ahead of it.
+#
+# Usage:  scripts/website_infra.sh [--no-site]   (AWS_PROFILE picks the CLI profile)
 
 set -euo pipefail
+
+NO_SITE=0
+for arg in "$@"; do
+  case "$arg" in
+    --no-site) NO_SITE=1 ;;
+    -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    *) echo "❌  Unknown argument: $arg" >&2; exit 2 ;;
+  esac
+done
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
@@ -54,7 +67,10 @@ deploy "$GLOBAL_REGION" "$STACK-zone" infra/website-zone.yaml
 ZONE_ID="$(output "$GLOBAL_REGION" "$STACK-zone" HostedZoneId)"
 NAME_SERVERS="$(output "$GLOBAL_REGION" "$STACK-zone" NameServers | tr ',' '\n' | sort)"
 
-delegated="$(dig +short NS "$DOMAIN" @1.1.1.1 | sed 's/\.$//' | sort)"
+# Asks the TLD's own server: a public resolver can serve the old name servers
+# for hours after the registry has the new ones.
+TLD_NS="$(dig +short NS "${DOMAIN#*.}" | head -1)"
+delegated="$(dig +norec +noall +authority NS "$DOMAIN" @"$TLD_NS" | awk '$4 == "NS" { sub(/\.$/, "", $5); print $5 }' | sort)"
 if [ "$delegated" != "$NAME_SERVERS" ]; then
   echo ""
   echo "⏸   $DOMAIN isn't delegated to the Route 53 zone yet. At the registrar, set its"
@@ -69,6 +85,13 @@ echo "✅  $DOMAIN is delegated to zone $ZONE_ID"
 
 deploy "$GLOBAL_REGION" "$STACK-certificate" infra/website-certificate.yaml "HostedZoneId=$ZONE_ID"
 CERT_ARN="$(output "$GLOBAL_REGION" "$STACK-certificate" CertificateArn)"
+
+if [ "$NO_SITE" = 1 ]; then
+  echo ""
+  echo "✅  Certificate issued: $CERT_ARN"
+  echo "    Create the site with:  make website-infra"
+  exit 0
+fi
 
 deploy "$SITE_REGION" "$STACK" infra/website.yaml "HostedZoneId=$ZONE_ID" "CertificateArn=$CERT_ARN"
 

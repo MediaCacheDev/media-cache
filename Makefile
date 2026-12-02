@@ -1123,9 +1123,10 @@ publish-website:
 	./scripts/publish_website.sh $(ARGS)
 
 # The bucket, CloudFront, certificate and Route 53 zone publish-website uses
-# (infra/*.yaml). Once, and again whenever a template changes.
+# (infra/*.yaml). Once, and again whenever a template changes. ARGS=--no-site
+# stops before the site, which serves nothing until publish-website.
 website-infra:
-	./scripts/website_infra.sh
+	./scripts/website_infra.sh $(ARGS)
 
 # ── LOCAL publish umbrella (mirrors `publish`) ────────────────
 #
