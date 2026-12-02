@@ -161,6 +161,11 @@ jobs:
       - name: Install ffmpeg
         run: command -v ffmpeg >/dev/null || brew install ffmpeg
 
+      # The xcframework build and the native tester's project both generate
+      # their Xcode projects with it; GitHub's image doesn't have it.
+      - name: Install xcodegen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+
       - uses: pnpm/action-setup@v4
         with:
           version: ${{ env.PNPM_VERSION }}
