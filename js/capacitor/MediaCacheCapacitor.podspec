@@ -36,7 +36,7 @@ Pod::Spec.new do |s|
     :git => package['repository']['url'].sub(/\Agit\+/, ''),
     :tag => "v#{s.version}",
   }
-  s.source_files = 'ios/Plugin/**/*.{swift,h,m,mm}'
+  s.source_files = 'ios/Sources/**/*.swift'
 
   s.ios.deployment_target = '15.0'
 

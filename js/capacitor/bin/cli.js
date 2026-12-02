@@ -9,6 +9,8 @@ const PACKAGE = require('../package.json').name;
 
 // React Native keeps the Podfile in ios/, Capacitor in ios/App/.
 const DEFAULT_PODFILES = ['ios/Podfile', 'ios/App/Podfile'];
+// The package Capacitor's Swift Package Manager template links plugins through.
+const SPM_APP_PACKAGE = 'ios/App/CapApp-SPM/Package.swift';
 
 const USAGE = `Usage: npx ${PACKAGE} setup-ios [path/to/Podfile]
 
@@ -29,6 +31,13 @@ function main(argv) {
 
   const candidates = podfileArg ? [podfileArg] : DEFAULT_PODFILES;
   const podfile = candidates.map((p) => path.resolve(p)).find((p) => fs.existsSync(p));
+  if (!podfile && !podfileArg && fs.existsSync(path.resolve(SPM_APP_PACKAGE))) {
+    console.log(
+      `${SPM_APP_PACKAGE} found and no Podfile: this app uses Swift Package Manager, ` +
+        'which fetches MediaCacheKit by itself. Nothing to set up.',
+    );
+    return 0;
+  }
   if (!podfile) {
     console.error(`No Podfile found at ${candidates.join(' or ')}. Pass its path.`);
     return 1;

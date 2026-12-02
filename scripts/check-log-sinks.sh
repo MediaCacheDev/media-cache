@@ -51,7 +51,7 @@ check 'android.util.Log' '(^|[^a-zA-Z.])(android\.util\.)?Log\.[dwiev]\(' '*.kt'
 
 check 'os_log/NSLog/print' 'os_log|NSLog\(|(^|[^a-zA-Z.])print\(' '*.swift' \
   apple/MediaCacheKit/Sources \
-  js/capacitor/ios/Plugin
+  js/capacitor/ios/Sources
 
 # The ObjC++ bridges, where a stray NSLog is just as invisible to a host's sink.
 check 'os_log/NSLog' 'os_log|NSLog\(' '*.mm' \

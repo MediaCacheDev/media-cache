@@ -1,1 +1,0 @@
-../../../../cpp/tester-plugins/sqlite_adapters_example.h

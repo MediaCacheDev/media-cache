@@ -308,6 +308,7 @@ bump_kit_dep "js/capacitor/MediaCacheCapacitor.podspec" "'"
 bump_kit_dep "dart/media_cache/ios/media_cache.podspec" "'"
 bump_kit_dep "dart/media_cache_video_player_avfoundation/darwin/media_cache_video_player_avfoundation.podspec" "'"
 
+bump_spm_dep "js/capacitor/Package.swift"
 bump_spm_dep "dart/media_cache/ios/media_cache/Package.swift"
 bump_spm_dep "dart/media_cache_video_player_avfoundation/darwin/media_cache_video_player_avfoundation/Package.swift"
 bump_spm_dep "examples/flutter/demo_plugins/ios/demo_plugins/Package.swift"

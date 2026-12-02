@@ -58,7 +58,7 @@ hits="$(grep -rnE "[\"']mediacache[\"']" \
   js/react-native/ios \
   js/react-native/android/src/main \
   js/capacitor/src \
-  js/capacitor/ios/Plugin \
+  js/capacitor/ios/Sources \
   js/capacitor/android/src/main \
   --include="*.kt" --include="*.swift" --include="*.mm" \
   --include="*.dart" --include="*.ts" 2>/dev/null \

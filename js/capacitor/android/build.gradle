@@ -6,12 +6,17 @@ ext {
 }
 
 buildscript {
+    // An app that sets `kotlin_version` (or already has the Kotlin plugin on
+    // its root classpath) decides the version; Capacitor's app template has
+    // neither, so the plugin brings its own.
+    ext.kotlin_version = project.hasProperty('kotlin_version') ? rootProject.ext.kotlin_version : '2.2.20'
     repositories {
         google()
         mavenCentral()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.4.0'
+        classpath 'com.android.tools.build:gradle:8.13.0'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
     }
 }
 
@@ -19,46 +24,45 @@ apply plugin: 'com.android.library'
 apply plugin: 'org.jetbrains.kotlin.android'
 
 android {
-    namespace "dev.mediacache.capacitor"
-    compileSdk project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 34
+    namespace = "dev.mediacache.capacitor"
+    compileSdk = project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 36
     defaultConfig {
-        minSdkVersion project.hasProperty('minSdkVersion') ? rootProject.ext.minSdkVersion : 22
-        targetSdkVersion project.hasProperty('targetSdkVersion') ? rootProject.ext.targetSdkVersion : 34
-        versionCode 1
-        versionName "1.0"
+        minSdkVersion = project.hasProperty('minSdkVersion') ? rootProject.ext.minSdkVersion : 24
+        targetSdkVersion = project.hasProperty('targetSdkVersion') ? rootProject.ext.targetSdkVersion : 36
+        versionCode = 1
+        versionName = "1.0"
     }
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled = false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = '17'
+}
+
+// `kotlinOptions` is an error from Kotlin 2.2 (Capacitor 8); the task-level
+// `compilerOptions` works on every Kotlin a Capacitor 6-8 app brings.
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
 repositories {
     google()
     mavenCentral()
-    // mavenLocal() is added by the consuming app's allprojects.repositories
-    // block; duplicated here so `:media-cache-capacitor` can resolve the
-    // media-cache-android AAR when built in isolation.
-    mavenLocal()
 }
 
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
     implementation project(':capacitor-android')
 
-    // Consume the published media-cache-android AAR from whichever Maven
-    // repo the downstream Ionic app has configured. During dev the app
-    // Podfile / build.gradle adds `mavenLocal()` and `make build-aar`
-    // stages `dev.mediacache:media-cache:1.0.0` in ~/.m2.
+    // Resolved from the app's repositories: Maven Central for users, plus
+    // mavenLocal() in the tester app, where `make build-aar` stages it.
     implementation 'dev.mediacache:media-cache:1.0.0'
 
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
