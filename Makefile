@@ -1830,7 +1830,7 @@ e2e-rn-android: build-aar install-test-app-rn verify-tester-plugins $(RN_DEBUG_K
 	@# if a prior (cancelled) detox session left the port bound, every test in
 	@# the current run fails with `cannot bind listener: Address already in use`.
 	@adb reverse --remove-all 2>/dev/null || true
-	cd examples/rn && npx detox test -c $(RN_DETOX_ANDROID)
+	cd examples/rn && AVD_NAME="$(AVD_NAME)" npx detox test -c $(RN_DETOX_ANDROID)
 
 e2e-rn-ios: build-xcframework install-test-app-rn verify-tester-plugins ensure-ios-simulator start-test-server $(RN_METRO_IOS)
 	@$(QUIET) rn-ios-pod-install -- \
