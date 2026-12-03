@@ -2015,8 +2015,10 @@ describe("Alpha tab", () => {
     await waitForLoad("alpha-ktx2-status", load);
   }
 
+  // A fresh instance: in a debug build the earlier suites' expected warnings
+  // stack up as LogBox bars over the tab bar.
   beforeAll(async () => {
-    await device.launchApp({ newInstance: false });
+    await device.launchApp({ newInstance: true });
     await device.disableSynchronization();
   });
   afterAll(async () => {
