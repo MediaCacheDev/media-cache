@@ -155,6 +155,15 @@ describe("withTransportTimeouts", () => {
     const response = await withTransportTimeouts(async () => plain)("https://cdn.test/a");
     expect(response).toBe(plain);
   });
+
+  it("passes a 304 through even when it carries an empty body stream", async () => {
+    // What Chrome hands the page for a 304 answered through a Service Worker.
+    const notModified = new Response(null, { status: 304, headers: { ETag: '"v1"' } });
+    Object.defineProperty(notModified, "body", { value: new ReadableStream() });
+    const response = await withTransportTimeouts(async () => notModified)("https://cdn.test/a");
+    expect(response.status).toBe(304);
+    expect(response.headers.get("ETag")).toBe('"v1"');
+  });
 });
 
 describe("MediaCache with transport timeouts", () => {

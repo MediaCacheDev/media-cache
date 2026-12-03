@@ -5,6 +5,8 @@ import type { Fetcher, TransportTimeouts } from "./types.js";
 export const DEFAULT_CONNECT_TIMEOUT_MS = 15_000;
 export const DEFAULT_STALL_TIMEOUT_MS = 30_000;
 
+const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
+
 function positive(ms: number | undefined): number | undefined {
   return typeof ms === "number" && ms > 0 ? ms : undefined;
 }
@@ -102,8 +104,10 @@ export function withTransportTimeouts(fetcher: Fetcher, cacheTimeouts?: Transpor
     }
 
     // React Native's fetch has no body stream; there is nothing to time there.
+    // Nor does a null-body status, which `new Response` refuses to give a
+    // stream, though Chrome hands a 304 through a Service Worker with an empty one.
     const source = response.body;
-    if (typeof source?.getReader !== "function") {
+    if (typeof source?.getReader !== "function" || NULL_BODY_STATUSES.has(response.status)) {
       release();
       return response;
     }
