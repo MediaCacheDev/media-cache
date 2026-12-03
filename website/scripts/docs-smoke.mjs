@@ -522,4 +522,4 @@ await page.screenshot({ path: "/tmp/docs-multiselect.png" });
 
 await browser.close();
 console.log(results.join("\n"));
-process.exit(results.some((r) => r.startsWith("FAIL")) ? 1 : 0);
+process.exitCode = results.some((r) => r.startsWith("FAIL")) ? 1 : 0;

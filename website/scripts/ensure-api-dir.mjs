@@ -38,7 +38,11 @@ sidebar_position: 0
 
 # API reference
 
+:::note[Not generated yet]
+
 The generated reference is not in this checkout yet.
+
+:::
 
 It is built from the source of each published package by five separate
 toolchains - TypeDoc, Doxygen, DocC, Dokka and dartdoc - and the output is
