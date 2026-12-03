@@ -44,7 +44,13 @@ android {
 
         // Only the ABIs the AAR was built for, when CI narrows them to its
         // emulator's (`make ANDROID_ABIS=...`): this links against its .so.
-        (project.findProperty("mediacacheAbis") as String?)?.let { ndk { abiFilters += it.split(",") } }
+        // Replaced, not added to: the Flutter plugin has already set its three.
+        (project.findProperty("mediacacheAbis") as String?)?.let {
+            ndk {
+                abiFilters.clear()
+                abiFilters += it.split(",")
+            }
+        }
     }
 
     externalNativeBuild {
