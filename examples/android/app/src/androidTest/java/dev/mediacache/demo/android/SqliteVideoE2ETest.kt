@@ -375,7 +375,7 @@ class SqliteVideoE2ETest {
             val entryRows = countRows(db, "entries")
             assertTrue("expected at least one entries row, got $entryRows", entryRows >= 1)
             // The streamed entry's record must reference our key.
-            val cursor = db.rawQuery("SELECT key, record FROM entries", null)
+            val cursor = db.rawQuery("SELECT cache_key, record FROM entries", null)
             var found = false
             cursor.use {
                 while (it.moveToNext()) {
