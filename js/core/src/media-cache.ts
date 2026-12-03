@@ -2030,8 +2030,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   function getMetadataSync(url: string): import("./types.js").CacheEntry | null {
-    const cacheKey = resolveCacheKey(url, {}, config);
-    return metadata.get(cacheKey);
+    return getEntrySync(resolveCacheKey(url, {}, config));
   }
 
   function getEntrySync(cacheKey: string): import("./types.js").CacheEntry | null {

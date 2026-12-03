@@ -20,7 +20,7 @@ async function expectBothLoaded(page: Page, load: number) {
   }
 }
 
-/** The players fetch as they play, so a file is only all cached once its requests stop. */
+/** alpha-video reads ahead of playback and then stops; wait for it to. */
 async function waitForRequestsToStop(quietMs = 3000, timeoutMs = 60_000) {
   const total = async () => (await Promise.all(CLIPS.map(requestsFor))).reduce((a, b) => a + b, 0);
   const deadline = Date.now() + timeoutMs;
@@ -34,11 +34,16 @@ async function waitForRequestsToStop(quietMs = 3000, timeoutMs = 60_000) {
 }
 
 test('both players play through the cache, and a reload asks the server for nothing', async ({ page }) => {
+  // Two loads plus waiting out the first: about 15 s locally, double the default on a CI runner.
+  test.setTimeout(90_000);
   await fetch(`${SERVER}/_counts/reset`, { method: 'POST' });
   await page.goto('/');
   await page.getByText('Alpha', { exact: true }).click();
   await expectBothLoaded(page, 1);
   for (const clip of CLIPS) expect(await requestsFor(clip), clip).toBeGreaterThan(0);
+  // The players fetch as they play, so a reload too soon would ask for what the first load
+  // hadn't reached yet. alpha-video-gpu reads its whole file, which takes longest.
+  await expect(page.getByTestId('alpha-ktx2-cached')).toHaveText('KTX2 cached in full: yes', { timeout: 60_000 });
   await waitForRequestsToStop();
 
   await fetch(`${SERVER}/_counts/reset`, { method: 'POST' });

@@ -104,6 +104,15 @@ describe("get({ range }) - byte-range path", () => {
     expect(result!.metadata.size).toBe(fetched!.size);
   });
 
+  it("getMetadataSync() reports a partly cached asset's bytes, and not as complete", async () => {
+    await cache.get(URL_, { range: { fromBytes: 0, toBytes: 64 } });
+
+    const byUrl = cache.getMetadataSync(URL_);
+    expect(byUrl!.size).toBe(64);
+    expect(byUrl!.bytesReceived).toBe(64);
+    expect(byUrl!.complete).toBe(false);
+  });
+
   it("grows as more of the asset is cached", async () => {
     const first = await cache.get(URL_, { range: { fromBytes: 0, toBytes: 64 } });
     expect(first!.metadata.size).toBe(64);

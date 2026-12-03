@@ -57,6 +57,20 @@ describe("mediaCacheByteSource", () => {
     cache.destroy();
   });
 
+  it("the entry reports the bytes read so far, and complete once all are", async () => {
+    const { cache } = setup();
+    const source = mediaCacheByteSource(cache, URL);
+    await source.read(0, 1000);
+    expect(cache.getMetadataSync(URL)).toMatchObject({ complete: false });
+    expect(cache.getMetadataSync(URL)!.bytesReceived).toBeGreaterThanOrEqual(1000);
+    expect(cache.getMetadataSync(URL)!.bytesReceived).toBeLessThan(SIZE);
+
+    await source.read(0, SIZE);
+    expect(cache.getMetadataSync(URL)).toMatchObject({ bytesReceived: SIZE, complete: true });
+    source.close!();
+    cache.destroy();
+  });
+
   it("reads without open, as a player may", async () => {
     const { cache } = setup();
     const source = mediaCacheByteSource(cache, URL);
@@ -121,6 +135,10 @@ describe("mediaCacheByteSource", () => {
       expect(await cache.registerRangeDataSource("rn-web")).toBe(true);
       const source = registered("rn-web")!(URL);
       expect(await source.read(100, 10)).toEqual(body.subarray(100, 110));
+      // What the facade reports for a streamed file is what the core reports.
+      const entry = cache.getMetadataSync(URL)!;
+      expect(entry.cachedBytes).toBeGreaterThanOrEqual(10);
+      expect(entry).toMatchObject({ totalSize: SIZE, complete: false });
       source.close!();
       await cache.destroy();
       expect(registered("rn-web")).toBeUndefined();
