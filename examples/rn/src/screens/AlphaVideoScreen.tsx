@@ -33,29 +33,6 @@ export function AlphaVideoScreen() {
     };
   }, [cache]);
 
-  // alpha-video-gpu reads its whole file while it plays, so a test can wait for
-  // the cache to hold all of it before reloading, rather than guess from a pause
-  // in requests. (alpha-video reads only ahead of playback.) Polling stops when
-  // it's there or after a minute: a running timer keeps Detox from seeing the
-  // app idle.
-  const [ktx2Cached, setKtx2Cached] = useState(false);
-  useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let checks = 0;
-    const check = () => {
-      if (!active) return;
-      const complete = cache.getMetadataSync(KTX2)?.complete === true;
-      setKtx2Cached(complete);
-      if (!complete && ++checks < 120) timer = setTimeout(check, 500);
-    };
-    check();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [cache, generation]);
-
   const reload = () => {
     setWebmStatus('Loading…');
     setKtx2Status('Loading…');
@@ -98,8 +75,6 @@ export function AlphaVideoScreen() {
         />
       </View>
       <Text testID="alpha-ktx2-status" style={styles.status}>{ktx2Status}</Text>
-
-      <Text testID="alpha-ktx2-cached" style={styles.status}>KTX2 cached in full: {ktx2Cached ? 'yes' : 'no'}</Text>
 
       <View style={styles.buttons}>
         <Pressable testID="alpha-reload" style={styles.button} onPress={reload}>

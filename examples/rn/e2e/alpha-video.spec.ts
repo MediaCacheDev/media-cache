@@ -1,17 +1,11 @@
 /**
  * The Alpha tab on react-native-web: alpha-video and alpha-video-gpu read their
  * files through the cache, registered as the range-source data source
- * 'mediacache', and a reload plays from the cache without asking the server.
+ * 'mediacache', and a reload reads from the cache what the first load fetched.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Request } from '@playwright/test';
 
-const SERVER = 'http://localhost:4567';
-const CLIPS = ['/media/alpha/manta_1080p_yuva.webm', '/media/alpha/test_stream.ktx2'];
-
-async function requestsFor(path: string): Promise<number> {
-  const r = await fetch(`${SERVER}/_counts?url=${encodeURIComponent(path)}`);
-  return ((await r.json()) as { count: number }).count;
-}
+const CLIPS = ['manta_1080p_yuva.webm', 'test_stream.ktx2'];
 
 /** The status names the load it's from, so a reload can't pass on the last one's. */
 async function expectBothLoaded(page: Page, load: number) {
@@ -20,34 +14,65 @@ async function expectBothLoaded(page: Page, load: number) {
   }
 }
 
-/** alpha-video reads ahead of playback and then stops; wait for it to. */
-async function waitForRequestsToStop(quietMs = 3000, timeoutMs = 60_000) {
-  const total = async () => (await Promise.all(CLIPS.map(requestsFor))).reduce((a, b) => a + b, 0);
-  const deadline = Date.now() + timeoutMs;
-  let last = await total();
-  let quietSince = Date.now();
-  while (Date.now() < deadline && Date.now() - quietSince < quietMs) {
-    await new Promise((r) => setTimeout(r, 250));
-    const now = await total();
-    if (now !== last) [last, quietSince] = [now, Date.now()];
-  }
+interface Fetch {
+  clip: string;
+  method: string;
+  from: number;
+  to: number;
 }
 
-test('both players play through the cache, and a reload asks the server for nothing', async ({ page }) => {
-  // Two loads plus waiting out the first: about 15 s locally, double the default on a CI runner.
+/** A request for one of the clips, as the bytes it asks for (a HEAD asks for none). */
+function asFetch(request: Request): Fetch | null {
+  const clip = CLIPS.find((c) => request.url().endsWith(`/alpha/${c}`));
+  if (!clip) return null;
+  const range = (request.headers()['range'] ?? '').match(/bytes=(\d+)-(\d*)/);
+  const from = range ? Number(range[1]) : 0;
+  const to = range?.[2] ? Number(range[2]) + 1 : Infinity;
+  return { clip, method: request.method(), from, to };
+}
+
+const overlaps = (a: Fetch, b: Fetch) =>
+  a.clip === b.clip && (a.method === 'HEAD' ? b.method === 'HEAD' : b.method !== 'HEAD' && a.from < b.to && b.from < a.to);
+
+const describe = (f: Fetch) => `${f.method} ${f.clip}${f.method === 'HEAD' ? '' : ` ${f.from}-${f.to - 1}`}`;
+
+// The players read as they play, alpha-video only ahead of playback, so a reload
+// may ask for bytes the first load never reached. What it must not do is fetch
+// again anything the first load did.
+test('both players play through the cache, and a reload refetches nothing', async ({ page }) => {
   test.setTimeout(90_000);
-  await fetch(`${SERVER}/_counts/reset`, { method: 'POST' });
+  let load: 1 | 2 = 1;
+  const fetches: Record<1 | 2, Fetch[]> = { 1: [], 2: [] };
+  let inFlight = 0;
+  let lastActivity = Date.now();
+  page.context().on('request', (request) => {
+    const f = asFetch(request);
+    if (!f) return;
+    fetches[load].push(f);
+    inFlight++;
+    lastActivity = Date.now();
+  });
+  const settled = (request: Request) => {
+    if (!asFetch(request)) return;
+    inFlight--;
+    lastActivity = Date.now();
+  };
+  page.context().on('requestfinished', settled);
+  page.context().on('requestfailed', settled);
+
   await page.goto('/');
   await page.getByText('Alpha', { exact: true }).click();
   await expectBothLoaded(page, 1);
-  for (const clip of CLIPS) expect(await requestsFor(clip), clip).toBeGreaterThan(0);
-  // The players fetch as they play, so a reload too soon would ask for what the first load
-  // hadn't reached yet. alpha-video-gpu reads its whole file, which takes longest.
-  await expect(page.getByTestId('alpha-ktx2-cached')).toHaveText('KTX2 cached in full: yes', { timeout: 60_000 });
-  await waitForRequestsToStop();
+  for (const clip of CLIPS) expect(fetches[1].some((f) => f.clip === clip), clip).toBe(true);
+  // Reloading mid-request would drop bytes the first load asked for, and the
+  // second would rightly ask again.
+  await expect.poll(() => inFlight === 0 && Date.now() - lastActivity > 2000, { timeout: 60_000 }).toBe(true);
 
-  await fetch(`${SERVER}/_counts/reset`, { method: 'POST' });
+  load = 2;
   await page.getByTestId('alpha-reload').click();
   await expectBothLoaded(page, 2);
-  for (const clip of CLIPS) expect(await requestsFor(clip), clip).toBe(0);
+  await expect.poll(() => inFlight === 0 && Date.now() - lastActivity > 2000, { timeout: 60_000 }).toBe(true);
+
+  const refetched = fetches[2].filter((f) => fetches[1].some((g) => overlaps(f, g)));
+  expect(refetched.map(describe)).toEqual([]);
 });
