@@ -89,11 +89,28 @@ void DownloadManager::workerLoop() {
             activeUrls_[entry.request.cacheKey] = entry.request.url;
         }
 
-        executeDownload(entry);
-
-        {
+        // The slot is given back before the outcome is delivered, not after
+        // executeDownload returns: whoever hears it (a resolved get(), a
+        // DownloadCompleted listener) may read stats() at once, and nothing
+        // follows the last completion to correct a read that still counted it.
+        auto released = std::make_shared<std::atomic<bool>>(false);
+        auto releaseSlot = [this, released] {
+            if (released->exchange(true)) return;
             std::lock_guard<std::mutex> lock(mutex_);
             activeCount_--;
+        };
+        if (entry.onComplete) {
+            entry.onComplete = [releaseSlot, deliver = std::move(entry.onComplete)](const DownloadResult& r) {
+                releaseSlot();
+                deliver(r);
+            };
+        }
+
+        executeDownload(entry);
+
+        releaseSlot();
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
             activeUrls_.erase(entry.request.cacheKey);
             pruneCancelEpochLocked(entry.request.cacheKey);
         }

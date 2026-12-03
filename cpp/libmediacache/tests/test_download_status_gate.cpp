@@ -146,6 +146,35 @@ protected:
     }
 };
 
+// Whoever hears a download's outcome may read the queue state at once (the RN
+// store refreshes stats() on the completion event), and nothing follows the
+// last completion to correct a read that still counted it as active.
+TEST_F(DownloadStatusGateTest, OutcomeIsDeliveredAfterTheDownloadStopsCountingAsActive) {
+    HttpResponse ok;
+    ok.statusCode = 200;
+    ok.body.assign(16, 0x11);
+    mockHttp->setResponse("https://cdn.test/ok.bin", ok);
+    HttpResponse forbidden;
+    forbidden.statusCode = 403;
+    forbidden.error = "Forbidden";
+    mockHttp->setResponse("https://cdn.test/forbidden.bin", forbidden);
+
+    for (const auto& [url, cacheKey] : {std::pair<std::string, std::string>{"https://cdn.test/ok.bin", "ok.bin"},
+                                        {"https://cdn.test/forbidden.bin", "forbidden.bin"}}) {
+        DownloadRequest req;
+        req.cacheKey = cacheKey;
+        req.url = url;
+        req.retryOverride = noRetries();
+        std::promise<int> activeWhenDelivered;
+        downloads->enqueue(req, nullptr, [&](const DownloadResult&) {
+            activeWhenDelivered.set_value(downloads->getQueueState().active);
+        });
+        auto fut = activeWhenDelivered.get_future();
+        ASSERT_EQ(fut.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+        EXPECT_EQ(fut.get(), 0) << cacheKey;
+    }
+}
+
 // A 403 with an error body must not overwrite the previously cached bytes.
 TEST_F(DownloadStatusGateTest, Non2xxDoesNotClobberCachedRange) {
     const std::string cacheKey = "video.mp4";
