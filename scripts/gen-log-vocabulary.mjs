@@ -325,26 +325,31 @@ ${codes}
 
 // ─── Dart ────────────────────────────────────────────────────
 
+// The output must already be `dart format`-clean: pub.dev scores formatting,
+// and the --check here runs where no Dart SDK is installed to format it.
 function genDart(v) {
+  const constant = (name, value) => {
+    const line = `  static const String ${name} = '${value}';`;
+    return line.length <= 80 ? line : `  static const String ${name} =\n      '${value}';`;
+  };
   const levelCases = Object.entries(v.levels)
-    .map(([n, val]) => `  ${camel(n)}(${val}),`)
-    .join("\n");
+    .map(([n, val]) => `  ${camel(n)}(${val})`)
+    .join(",\n");
   const events = v.events
-    .map((e) => `  /// ${e.doc}\n  static const String ${camel(e.name)} = '${e.name}';`)
-    .join("\n");
+    .map((e) => `  /// ${e.doc}\n${constant(camel(e.name), e.name)}`)
+    .join("\n\n");
   const fields = Object.keys(v.fields)
-    .map((f) => `  static const String ${camel(f)} = '${f}';`)
+    .map((f) => constant(camel(f), f))
     .join("\n");
   const codes = Object.entries(v.errorCodes)
-    .map(([c, doc]) => `  /// ${doc}\n  static const String ${camel(c)} = '${c}';`)
-    .join("\n");
+    .map(([c, doc]) => `  /// ${doc}\n${constant(camel(c), c)}`)
+    .join("\n\n");
 
   return `${slashBanner()}
 /// Numeric log severities. [value] is the wire representation shared with the
 /// C++ core and every other MediaCache SDK.
 enum LogLevel {
-${levelCases}
-  ;
+${levelCases};
 
   const LogLevel(this.value);
 
