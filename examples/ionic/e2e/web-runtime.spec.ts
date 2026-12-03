@@ -571,6 +571,7 @@ const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
   // instead - browsers have no on-disk path to rename or copy from.
   ['put-from-file-copy', 'no real-FS path on web; putFromPath throws'],
   ['put-from-file-move', 'no real-FS path on web; putFromPath throws'],
+  ['cache-layout-naming', 'asserts on the on-disk path; the web keeps no files'],
   // `Cookie` is a forbidden header name: fetch drops it silently, so the
   // request reaches the fixture without a session and gets a 401. The other
   // two cookie ops run on web (see the group above) now that `cookies` reaches
