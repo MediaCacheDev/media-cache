@@ -1451,8 +1451,8 @@ install-test-app-flutter: publish-local-pub
 	@# re-download even after we wipe the tarball. (A stale glob here is
 	@# exactly why the Flutter e2e silently built against old bytes.)
 	@for pkg in media_cache media_cache_video_player media_cache_video_player_android media_cache_video_player_avfoundation; do \
-		rm -rf "$$HOME/.pub-cache/hosted/"localhost*"/$${pkg}"-* 2>/dev/null || true; \
-		rm -f "$$HOME/.pub-cache/hosted-hashes/"localhost*"/$${pkg}"-*.sha256 2>/dev/null || true; \
+		rm -rf "$${PUB_CACHE:-$$HOME/.pub-cache}/hosted/"localhost*"/$${pkg}"-* 2>/dev/null || true; \
+		rm -f "$${PUB_CACHE:-$$HOME/.pub-cache}/hosted-hashes/"localhost*"/$${pkg}"-*.sha256 2>/dev/null || true; \
 	done
 	@cd examples/flutter && PUB_HOSTED_URL=http://localhost:4000 flutter pub get
 	@echo "✅ examples/flutter installed (unpub @ http://localhost:4000):"

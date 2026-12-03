@@ -122,18 +122,21 @@ jobs:
             /opt/hostedtoolcache/CodeQL
           df -h /
 
-      # Even so, by the time the emulator starts the flutter leg's setup has used
-      # / down to ~7.2 GB, just under what the AVD's userdata wants (the profile's
-      # 7.2 GB wins over `disk-size` below). The AVDs go on the runner's
-      # scratch disk instead, which the swap file already uses.
-      - name: Put AVDs on /mnt
+      # Even so, the flutter leg filled /: first the AVD's 7.2 GB userdata (the
+      # profile's size wins over `disk-size` below), then the build, until the
+      # runner itself died writing its log. The AVDs and the Gradle and pub
+      # caches go on the runner's scratch disk instead, which the swap file
+      # already uses. flutter-action keeps a PUB_CACHE that is already set.
+      - name: Put AVDs and caches on /mnt
         run: |
-          sudo mkdir -p /mnt/avd
-          sudo chown "$USER" /mnt/avd
+          sudo mkdir -p /mnt/avd /mnt/gradle /mnt/pub-cache
+          sudo chown "$USER" /mnt/avd /mnt/gradle /mnt/pub-cache
           mkdir -p ~/.android
           rm -rf ~/.android/avd
           ln -s /mnt/avd ~/.android/avd
-          df -h /mnt
+          echo "GRADLE_USER_HOME=/mnt/gradle" >> "$GITHUB_ENV"
+          echo "PUB_CACHE=/mnt/pub-cache" >> "$GITHUB_ENV"
+          df -h / /mnt
 
       # The emulator stays booted through the app build, and on the rn leg that
       # build (a Gradle daemon plus parallel clang) ran a 16 GB runner out of
@@ -148,8 +151,7 @@ jobs:
           sudo mkswap /mnt/ci-swap
           sudo swapon /mnt/ci-swap
           free -m
-          mkdir -p ~/.gradle
-          echo "org.gradle.workers.max=2" >> ~/.gradle/gradle.properties
+          echo "org.gradle.workers.max=2" >> "$GRADLE_USER_HOME/gradle.properties"
 
       # Without this the emulator falls back to software rendering and the
       # suites take long enough to hit the job timeout.
