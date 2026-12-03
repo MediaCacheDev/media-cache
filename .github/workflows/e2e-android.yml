@@ -122,6 +122,19 @@ jobs:
             /opt/hostedtoolcache/CodeQL
           df -h /
 
+      # Even so, by the time the emulator starts the flutter leg's setup has used
+      # / down to ~7.2 GB, just under what the AVD's userdata wants (the profile's
+      # 7.2 GB wins over `disk-size` below). The AVDs go on the runner's
+      # scratch disk instead, which the swap file already uses.
+      - name: Put AVDs on /mnt
+        run: |
+          sudo mkdir -p /mnt/avd
+          sudo chown "$USER" /mnt/avd
+          mkdir -p ~/.android
+          rm -rf ~/.android/avd
+          ln -s /mnt/avd ~/.android/avd
+          df -h /mnt
+
       # The emulator stays booted through the app build, and on the rn leg that
       # build (a Gradle daemon plus parallel clang) ran a 16 GB runner out of
       # memory: the VM was killed ("lost communication with the server") with
