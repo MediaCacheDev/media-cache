@@ -917,13 +917,19 @@ AAR_PATH := $(HOME)/.m2/repository/dev/mediacache/media-cache/1.0.0/media-cache-
 # it and skip the rebuild.
 MAVEN_LOCAL_GROUP_DIR := $(HOME)/.m2/repository/dev/mediacache
 
+# Comma-separated ABIs to build the AAR and the SDK's instrumented tests for,
+# e.g. AAR_ABIS=x86_64 for an emulator; empty builds all four. The AAR records
+# what it was built for, so a partial one is rebuilt rather than reused.
+AAR_ABIS ?=
+
 build-aar:
-	@if [ -f "$(AAR_PATH)" ] && \
+	@if [ -f "$(AAR_PATH)" ] && [ "$$(cat $(AAR_PATH).abis 2>/dev/null)" = "$(AAR_ABIS)" ] && \
 	   [ -z "$$(find cpp/libmediacache/src cpp/libmediacache/include android/media-cache/src android/media-cache/build.gradle android/media-cache/CMakeLists.txt build.gradle settings.gradle -newer $(AAR_PATH) 2>/dev/null | head -1)" ]; then \
 		echo "✅ media-cache-android AAR up-to-date → $(AAR_PATH)"; \
 	else \
 		echo "📦 Building & publishing media-cache-android AAR → mavenLocal (dev.mediacache:media-cache:1.0.0)..."; \
-		GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache:publishToMavenLocal -q && \
+		GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache:publishToMavenLocal -q $(if $(AAR_ABIS),-PmediacacheAbis=$(AAR_ABIS)) && \
+		echo "$(AAR_ABIS)" > $(AAR_PATH).abis && \
 		echo "✅ $(AAR_PATH)"; \
 	fi
 	@./scripts/check_16kb_alignment.sh $(AAR_PATH)
@@ -1780,7 +1786,7 @@ e2e-native-android: build-aar verify-tester-plugins ensure-android-emulator star
 	@# include media-cache-android as a subproject anymore - they consume the
 	@# AAR from mavenLocal just like downstream users will.
 	@$(QUIET) native-android-gradle -- \
-		bash -c "GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache:connectedDebugAndroidTest"
+		bash -c "GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache:connectedDebugAndroidTest$(if $(AAR_ABIS), -PmediacacheAbis=$(AAR_ABIS))"
 	$(call android-test-summary,android/media-cache/build/outputs/androidTest-results/connected/debug)
 
 # ── Native ExoPlayer video playback E2E (examples/android) ───

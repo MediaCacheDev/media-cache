@@ -100,18 +100,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The runner image ships ~30 GB of toolchains, leaving barely 7 GB free -
-      # less than the AVD's userdata partition wants. The emulator then dies at
-      # creation ("Not enough space to create userdata partition") and every
-      # later `adb` call waits on a device that was never made, so the job fails
-      # a hundred lines from the actual cause. Dropping what this job cannot use
-      # also gives the Gradle / RN / Flutter builds room.
+      # The runner image ships ~60 GB of toolchains on a 72 GB disk, and this
+      # runner has no second disk: /mnt is the same filesystem. The flutter leg
+      # filled it twice - once before the emulator could create its 7.2 GB
+      # userdata ("Not enough space to create userdata partition"), once mid-run,
+      # taking the runner and its log with it. Dropping what this job cannot use
+      # is the only way to make room.
       #
       # Deliberately not touching the Android SDK, or the hostedtoolcache
-      # entries setup-java and setup-node populate below.
+      # entries setup-java, setup-node and flutter-action populate below.
       - name: Free disk space
         run: |
           df -h /
+          lsblk -o NAME,SIZE,MOUNTPOINT
           sudo rm -rf \
             /usr/share/dotnet \
             /usr/share/swift \
@@ -119,31 +120,30 @@ jobs:
             /opt/ghc \
             /usr/local/share/boost \
             /usr/local/share/powershell \
-            /opt/hostedtoolcache/CodeQL
+            /usr/local/share/chromium \
+            /usr/local/share/vcpkg \
+            /usr/local/julia* \
+            /usr/local/aws-cli \
+            /opt/az \
+            /opt/microsoft \
+            /opt/google \
+            /usr/lib/firefox \
+            /opt/hostedtoolcache/CodeQL \
+            /opt/hostedtoolcache/Python \
+            /opt/hostedtoolcache/PyPy \
+            /opt/hostedtoolcache/go \
+            /opt/hostedtoolcache/Ruby
+          # Only the flutter leg runs a container (MongoDB), pulled after this.
+          docker image prune --all --force >/dev/null
           df -h /
-
-      # Even so, the flutter leg filled /: first the AVD's 7.2 GB userdata (the
-      # profile's size wins over `disk-size` below), then the build, until the
-      # runner itself died writing its log. The AVDs and the Gradle and pub
-      # caches go on the runner's scratch disk instead, which the swap file
-      # already uses. flutter-action keeps a PUB_CACHE that is already set.
-      - name: Put AVDs and caches on /mnt
-        run: |
-          sudo mkdir -p /mnt/avd /mnt/gradle /mnt/pub-cache
-          sudo chown "$USER" /mnt/avd /mnt/gradle /mnt/pub-cache
-          mkdir -p ~/.android
-          rm -rf ~/.android/avd
-          ln -s /mnt/avd ~/.android/avd
-          echo "GRADLE_USER_HOME=/mnt/gradle" >> "$GITHUB_ENV"
-          echo "PUB_CACHE=/mnt/pub-cache" >> "$GITHUB_ENV"
-          df -h / /mnt
 
       # The emulator stays booted through the app build, and on the rn leg that
       # build (a Gradle daemon plus parallel clang) ran a 16 GB runner out of
       # memory: the VM was killed ("lost communication with the server") with
       # the 4 GB of default swap full. More swap turns a spike into a slowdown,
-      # and two Gradle workers keep the spike smaller. The user-level
-      # gradle.properties overrides each app's own.
+      # and two Gradle workers keep the spike smaller. The swap file comes out
+      # of the same disk as everything else, so it is no bigger than it has to
+      # be. The user-level gradle.properties overrides each app's own.
       - name: Add swap and cap Gradle workers
         run: |
           sudo fallocate -l 8G /mnt/ci-swap
@@ -151,7 +151,8 @@ jobs:
           sudo mkswap /mnt/ci-swap
           sudo swapon /mnt/ci-swap
           free -m
-          echo "org.gradle.workers.max=2" >> "$GRADLE_USER_HOME/gradle.properties"
+          mkdir -p ~/.gradle
+          echo "org.gradle.workers.max=2" >> ~/.gradle/gradle.properties
 
       # Without this the emulator falls back to software rendering and the
       # suites take long enough to hit the job timeout.

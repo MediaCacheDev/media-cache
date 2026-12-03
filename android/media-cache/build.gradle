@@ -49,6 +49,13 @@ android {
                 arguments '-DANDROID_STL=c++_shared'
             }
         }
+
+        // `-PmediacacheAbis=x86_64` builds only those ABIs: CI's emulator loads
+        // one, and compiling the other three filled its runner. Never for a
+        // published AAR, which must carry all four.
+        if (project.hasProperty('mediacacheAbis')) {
+            ndk { abiFilters.addAll(project.property('mediacacheAbis').toString().split(',') as List) }
+        }
     }
 
     externalNativeBuild {

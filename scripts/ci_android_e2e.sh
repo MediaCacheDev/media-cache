@@ -66,6 +66,9 @@ logcat_pid=$!
 device_abi=$(adb shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r\n')
 if [ -n "$device_abi" ]; then
   export RN_ANDROID_ABI="$device_abi"
+  # Our own AAR too: all four ABIs of the C++ core is the bulk of every leg's
+  # build, and on the flutter leg it ran the runner out of disk and memory.
+  export AAR_ABIS="$device_abi"
   echo "[ci] building native code for $device_abi only"
 fi
 
@@ -115,6 +118,13 @@ if [ "$status" -ne 0 ]; then
   cp -r "$HOME/.maestro/tests" ci-failure/maestro-tests 2>/dev/null || true
   cp -r examples/ionic/maestro-output ci-failure/maestro-output 2>/dev/null || true
 fi
+
+# Where the disk went: the flutter leg has run / out of space twice, the second
+# time taking the runner and its log with it.
+echo "[disk] after the suite"
+df -h / /mnt
+sudo du -xsh "$PWD" "$HOME" /usr/local/lib/android/sdk /opt/hostedtoolcache /tmp /var/lib/docker 2>/dev/null | sort -h
+du -xh -d 2 "$PWD" 2>/dev/null | sort -h | tail -12
 
 kill "$sampler_pid" 2>/dev/null || true
 kill "$logcat_pid" 2>/dev/null || true
