@@ -31,6 +31,7 @@ import {
 import { asError } from "../errors.js";
 import { logOf } from "../logging/index.js";
 import type { MediaCache } from "../media-cache.js";
+import { utf8Encode } from "../utf8.js";
 
 // ─── dash.js types (inlined to avoid hard dependency) ─────────
 
@@ -210,7 +211,7 @@ export function attachDashCacheInterceptor(
     store.note(response.url, kind === "manifest");
     try {
       const buf = typeof response.data === "string"
-        ? new TextEncoder().encode(response.data).buffer as ArrayBuffer
+        ? utf8Encode(response.data).buffer as ArrayBuffer
         : response.data;
 
       await store.write(response.url, buf, kind);

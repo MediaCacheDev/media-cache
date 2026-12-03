@@ -21,6 +21,7 @@ import {
   type VideoMemberStoreConfig,
 } from "../video/video-member-store.js";
 import type { MediaCache } from "../media-cache.js";
+import { utf8Decode } from "../utf8.js";
 
 // ─── Public config ────────────────────────────────────────────
 
@@ -205,7 +206,7 @@ export function createHlsCacheLoader(config: HlsCacheLoaderConfig) {
             url: context.url,
             data: context.responseType === "arraybuffer"
               ? data
-              : new TextDecoder().decode(data),
+              : utf8Decode(data),
           };
 
           callbacks.onSuccess(response, this.stats, context, null);

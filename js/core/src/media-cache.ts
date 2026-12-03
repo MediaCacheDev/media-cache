@@ -99,6 +99,7 @@ import {
 import { MemoryStorageAdapter } from "./storage/memory-storage.js";
 import { isReactNativeRuntime } from "./platform-tag.js";
 import { CacheApiStorageAdapter } from "./web/storage/cache-api-storage.js";
+import { utf8Decode } from "./utf8.js";
 
 /**
  * Pick a sensible default `StorageAdapter` for the current runtime.
@@ -898,10 +899,10 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         return bytes;
       },
       async text() {
-        return new TextDecoder().decode(bytes);
+        return utf8Decode(bytes);
       },
       async json<T = unknown>() {
-        return JSON.parse(new TextDecoder().decode(bytes)) as T;
+        return JSON.parse(utf8Decode(bytes)) as T;
       },
       // A window already has a blob URL as its `src`; hand back that one
       // rather than minting a second over the same bytes.
@@ -1297,7 +1298,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         { ...baseCtx, ttl: manifestTtl },
       );
       const manifestBytes = manifest.data;
-      const manifestText = new TextDecoder().decode(manifestBytes);
+      const manifestText = utf8Decode(manifestBytes);
       let downloaded = manifest.fetched;
       if (warm) warm.warmed++;
 
@@ -1447,7 +1448,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         { id: variantUrl, url: variantUrl, kind: "playlist" },
         { ...baseCtx, ttl: options.composite?.manifestTtl },
       );
-      const media = parseHlsManifest(new TextDecoder().decode(playlist2.data), variantUrl);
+      const media = parseHlsManifest(utf8Decode(playlist2.data), variantUrl);
       if (media.type !== "media") return [];
       return planHlsMediaMembers(media, range);
     }

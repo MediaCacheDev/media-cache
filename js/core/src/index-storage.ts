@@ -12,6 +12,7 @@
  */
 import type { CacheEntry, ChunkMeta } from "./types.js";
 import type { EvictionPolicy } from "./eviction-policy.js";
+import { utf8Decode, utf8Encode } from "./utf8.js";
 
 /**
  * Declared, explicit capability flags (no duck-typing). The core reads these to
@@ -224,11 +225,11 @@ export class StorageBackedIndexAdapter implements IndexAdapter {
   async getBlob(cacheKey: string): Promise<string | null> {
     const data = await this.storage.read(cacheKey);
     if (!data) return null;
-    return new TextDecoder().decode(data);
+    return utf8Decode(data);
   }
 
   async setBlob(cacheKey: string, value: string): Promise<void> {
-    const data = new TextEncoder().encode(value).buffer as ArrayBuffer;
+    const data = utf8Encode(value).buffer as ArrayBuffer;
     await this.storage.write(cacheKey, data);
   }
 

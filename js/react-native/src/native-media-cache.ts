@@ -56,6 +56,7 @@ import { Handle, createHandle, makeThrottled } from './Handle';
 import type { SubscribeOptions } from './Handle';
 import { asError, createLog, type Log, type LogContext } from './logging';
 import { LogEvent, type EmittableLevel } from './log-vocabulary';
+import { utf8Decode } from './utf8';
 
 /**
  * Parse the public `bitrate` string into the wire pair the native
@@ -157,21 +158,10 @@ export function attachBodyMethods(
       return readBytes();
     },
     async text(): Promise<string> {
-      const buf = await readBytes();
-      // TextDecoder is available on Hermes + JSC + web. Falls through to
-      // a Response wrapper if absent (e.g. exotic JS engine).
-      if (typeof TextDecoder !== 'undefined') {
-        return new TextDecoder('utf-8').decode(buf);
-      }
-      return new Response(buf).text();
+      return utf8Decode(await readBytes());
     },
     async json<T = unknown>(): Promise<T> {
-      const buf = await readBytes();
-      const txt =
-        typeof TextDecoder !== 'undefined'
-          ? new TextDecoder('utf-8').decode(buf)
-          : await new Response(buf).text();
-      return JSON.parse(txt) as T;
+      return JSON.parse(utf8Decode(await readBytes())) as T;
     },
   };
 }

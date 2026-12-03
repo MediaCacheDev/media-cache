@@ -1,6 +1,7 @@
 import { MemoryStorageAdapter } from "./storage/memory-storage.js";
 import { MediaCache } from "./media-cache.js";
 import type { MediaCacheConfig } from "./types.js";
+import { utf8Encode } from "./utf8.js";
 
 export { MemoryStorageAdapter } from "./storage/memory-storage.js";
 export { MediaCache } from "./media-cache.js";
@@ -55,10 +56,9 @@ export function createTestCache(
   return {
     ...cache,
     async seed(url, options = {}) {
-      const encoder = new TextEncoder();
       const data =
         typeof options.data === "string"
-          ? (encoder.encode(options.data).buffer as ArrayBuffer)
+          ? (utf8Encode(options.data).buffer as ArrayBuffer)
           : options.data ?? new ArrayBuffer(0);
 
       // Seed via the public put() so the data + index land through the cache's
@@ -124,7 +124,7 @@ export function createMockNetwork(): MockNetwork {
         route.status = options.status ?? 200;
         route.headers = options.headers ?? {};
         if (typeof options.body === "string") {
-          route.body = new TextEncoder().encode(options.body).buffer as ArrayBuffer;
+          route.body = utf8Encode(options.body).buffer as ArrayBuffer;
         } else if (options.body) {
           route.body = options.body;
         }

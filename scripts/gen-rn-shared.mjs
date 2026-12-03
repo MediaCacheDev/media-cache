@@ -94,6 +94,13 @@ const SOURCES = [
     },
   },
   {
+    source: "js/core/src/utf8.ts",
+    target: "js/react-native/src/utf8.ts",
+    note:
+      "UTF-8 with a fallback for JavaScriptCore, which lacks TextEncoder and\n" +
+      "// TextDecoder - no engine, wanted by both packages. The core owns the original.",
+  },
+  {
     source: "js/react-native/src/buffer-timeline.ts",
     target: "js/core/src/react-native/buffer-timeline.ts",
     note:

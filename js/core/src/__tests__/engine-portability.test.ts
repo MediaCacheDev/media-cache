@@ -10,6 +10,9 @@ import { describe, expect, it } from "vitest";
 const SRC = join(__dirname, "..");
 const BIGINT = /\b\d[\d_]*n\b|\b0[xob][\da-f_]+n\b|\bBigInt\s*\(|\b[gs]etBig(Ui|I)nt64\b/i;
 const ATOB = /\b(atob|btoa)\s*\(/;
+// Its JavaScriptCore on iOS and Android also lacks TextEncoder and TextDecoder,
+// which also fail only at the call; utf8.ts falls back when they're missing.
+const TEXT_CODEC = /\bnew\s+Text(En|De)coder\b/;
 // Metro tries to resolve every literal `import()` specifier, and Expo's release
 // serializer fails the whole bundle on one it can't ("Chunk containing module
 // not found"), so a Node built-in imported by name breaks every Expo app's
@@ -45,6 +48,12 @@ describe("shipped core source", () => {
   it("calls atob/btoa only in browser-only code", () => {
     // Service workers only run in browsers, which always have both.
     expect(hits(ATOB, (rel) => rel.startsWith("sw/"))).toEqual([]);
+  });
+
+  it("constructs TextEncoder/TextDecoder only in utf8.ts and browser-only code", () => {
+    expect(
+      hits(TEXT_CODEC, (rel) => rel === "utf8.ts" || rel.startsWith("web/") || rel.startsWith("sw/")),
+    ).toEqual([]);
   });
 
   it("imports no Node built-in by name with a dynamic import outside the Node entry", () => {

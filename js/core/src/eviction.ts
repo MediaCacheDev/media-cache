@@ -4,6 +4,7 @@ import { silentLog, type Log } from "./logging/index.js";
 import type { MetadataStore } from "./metadata-store.js";
 import type { CacheEventEmitter } from "./event-emitter.js";
 import type { PluginRunner } from "./plugin-runner.js";
+import { utf8Decode, utf8Encode } from "./utf8.js";
 
 const DEFAULT_LAST_ACTIVE_KEY = "__mediacache_lastActiveAt__";
 
@@ -508,7 +509,7 @@ export class EvictionManager {
     try {
       const raw = await this.storage.read(this.lastActiveKey);
       if (raw) {
-        const text = new TextDecoder().decode(raw);
+        const text = utf8Decode(raw);
         const val = parseInt(text, 10);
         if (!isNaN(val) && val > 0) {
           this.lastActiveAt = val;
@@ -526,7 +527,7 @@ export class EvictionManager {
 
   private async persistLastActiveAt(): Promise<void> {
     try {
-      const buf = new TextEncoder().encode(String(this.lastActiveAt)).buffer as ArrayBuffer;
+      const buf = utf8Encode(String(this.lastActiveAt)).buffer as ArrayBuffer;
       await this.storage.write(this.lastActiveKey, buf);
     } catch (err) {
       this.log.warn("index.flush_failed", {

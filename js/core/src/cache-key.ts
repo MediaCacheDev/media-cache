@@ -6,6 +6,7 @@ import type {
   StorageLayout,
 } from "./types.js";
 import { silentLog, type Log } from "./logging/index.js";
+import { utf8Encode } from "./utf8.js";
 
 /**
  * Resolves the cache key for a given URL and request options.
@@ -445,10 +446,7 @@ export function fnv1a64Hex(input: string): string {
   // Hash the UTF-8 byte sequence (not UTF-16 code units) so the result is
   // byte-for-byte identical to libmediacache's `fnv1a64(std::string)`, which
   // walks `unsigned char` over a UTF-8 byte buffer.
-  const bytes =
-    typeof TextEncoder !== "undefined"
-      ? new TextEncoder().encode(input)
-      : utf8EncodeFallback(input);
+  const bytes = utf8Encode(input);
   // Offset basis 0xcbf29ce484222325.
   let h0 = 0x2325;
   let h1 = 0x8422;
@@ -468,30 +466,6 @@ export function fnv1a64Hex(input: string): string {
     h3 = (t3 + (t2 >>> 16)) & 0xffff;
   }
   return [h3, h2, h1, h0].map((limb) => limb.toString(16).padStart(4, "0")).join("");
-}
-
-function utf8EncodeFallback(s: string): Uint8Array {
-  const out: number[] = [];
-  for (let i = 0; i < s.length; i++) {
-    let c = s.charCodeAt(i);
-    if (c < 0x80) {
-      out.push(c);
-    } else if (c < 0x800) {
-      out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
-    } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
-      const lo = s.charCodeAt(++i);
-      c = 0x10000 + (((c - 0xd800) << 10) | (lo - 0xdc00));
-      out.push(
-        0xf0 | (c >> 18),
-        0x80 | ((c >> 12) & 0x3f),
-        0x80 | ((c >> 6) & 0x3f),
-        0x80 | (c & 0x3f),
-      );
-    } else {
-      out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
-    }
-  }
-  return new Uint8Array(out);
 }
 
 function shortHash(input: string): string {

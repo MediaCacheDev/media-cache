@@ -50,6 +50,7 @@ import {
 } from "./negative-cache.js";
 import { ttlIsSet } from "./ttl.js";
 import { objectUrlFor, resolveWholeEntrySrc } from "./src-resolution.js";
+import { utf8Decode } from "./utf8.js";
 
 /**
  * Build the `init.onProgress` callback wired into the fetcher when at
@@ -746,8 +747,8 @@ async function networkOnly(
     } as CacheEntry,
     fromCache: false,
     data: () => readOnce(),
-    text: () => readOnce().then((buf) => new TextDecoder().decode(buf)),
-    json: <T = unknown>() => readOnce().then((buf) => JSON.parse(new TextDecoder().decode(buf)) as T),
+    text: () => readOnce().then((buf) => utf8Decode(buf)),
+    json: <T = unknown>() => readOnce().then((buf) => JSON.parse(utf8Decode(buf)) as T),
     objectUrl: () =>
       objectUrlFor(
         media,
@@ -1250,8 +1251,8 @@ async function buildResult(
     metadata,
     fromCache,
     data: () => readOnce(),
-    text: () => readOnce().then((buf) => new TextDecoder().decode(buf)),
-    json: <T = unknown>() => readOnce().then((buf) => JSON.parse(new TextDecoder().decode(buf)) as T),
+    text: () => readOnce().then((buf) => utf8Decode(buf)),
+    json: <T = unknown>() => readOnce().then((buf) => JSON.parse(utf8Decode(buf)) as T),
     objectUrl: () =>
       objectUrlFor(media, readOnce, metadata.contentType ?? "application/octet-stream"),
   };

@@ -7,6 +7,7 @@ import { RangeMap } from "./range-map.js";
 import type { TeeBuffer } from "./tee-buffer.js";
 import { asError } from "./errors.js";
 import { silentLog, type Log } from "./logging/index.js";
+import { utf8Decode, utf8Encode } from "./utf8.js";
 
 const RANGE_PREFIX = ":range:";
 const SEG_PREFIX = ":seg:";
@@ -587,7 +588,7 @@ export class RangeStore {
     if (!data) return { ranges: [], fragments: [] };
 
     try {
-      const json = new TextDecoder().decode(data);
+      const json = utf8Decode(data);
       const parsed = JSON.parse(json);
       return {
         ranges: parsed.ranges ?? [],
@@ -616,7 +617,7 @@ export class RangeStore {
 
   private async saveManifest(cacheKey: string, manifest: RangeManifest): Promise<void> {
     const json = JSON.stringify(manifest);
-    const data = new TextEncoder().encode(json).buffer as ArrayBuffer;
+    const data = utf8Encode(json).buffer as ArrayBuffer;
     await this.storage.write(`${cacheKey}${RANGEMAP_SUFFIX}`, data);
   }
 }

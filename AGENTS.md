@@ -97,7 +97,7 @@ Most features can be configured at the cache level (the cache's configuration) a
 Users run React Native in many configurations, and each must get the same features. Never drop one or let it fall behind.
 
 - **Architectures:** the new architecture bridgeless (the default from RN 0.76), the new architecture in bridge mode, and the old architecture (Paper plus the bridge, through `NativeModules`).
-- **JS engines:** Hermes and JavaScriptCore. Android's JavaScriptCore lacks `BigInt` and `atob`/`btoa`, so the core must not use them (`engine-portability.test.ts` enforces this).
+- **JS engines:** Hermes and JavaScriptCore. Android's JavaScriptCore lacks `BigInt` and `atob`/`btoa`, and JavaScriptCore on both platforms lacks `TextEncoder`/`TextDecoder` (Expo polyfills only the decoder), so the core must not use them directly: `base64.ts` and `utf8.ts` fall back to pure JS (`engine-portability.test.ts` enforces this).
 - **Transports:** the JSI fast path (`__mc_writeBytes`, `__mc_readBytes`, the shared index) and the async bridge fallback that ships bytes as base64. Anything that crosses JSI also works through the fallback, with the same results.
 - **Component styles:** hooks for function components, and a matching `with*` HOC for class components, for every hook. This applies to the React, Preact and React Native entry points.
 

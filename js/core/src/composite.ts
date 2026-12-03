@@ -43,6 +43,7 @@ import {
 } from "./video-shape.js";
 import { asError } from "./errors.js";
 import { silentLog, type Log } from "./logging/index.js";
+import { utf8Decode, utf8Encode } from "./utf8.js";
 
 /** Persisted member map lives alongside the RangeStore manifest. */
 const MEMBERS_SUFFIX = ":members";
@@ -175,7 +176,7 @@ export function createCompositeManager(
     const data = await deps.storage.read(`${parentCacheKey}${MEMBERS_SUFFIX}`);
     if (!data) return { nextOffset: 0, members: {} };
     try {
-      const parsed = JSON.parse(new TextDecoder().decode(data));
+      const parsed = JSON.parse(utf8Decode(data));
       return {
         nextOffset: parsed.nextOffset ?? 0,
         members: parsed.members ?? {},
@@ -197,7 +198,7 @@ export function createCompositeManager(
     parentCacheKey: string,
     map: MemberMap,
   ): Promise<void> {
-    const data = new TextEncoder().encode(JSON.stringify(map))
+    const data = utf8Encode(JSON.stringify(map))
       .buffer as ArrayBuffer;
     await deps.storage.write(`${parentCacheKey}${MEMBERS_SUFFIX}`, data);
   }

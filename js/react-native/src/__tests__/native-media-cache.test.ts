@@ -383,6 +383,23 @@ describe("attachBodyMethods", () => {
       expect(readBytes).toHaveBeenCalledTimes(1);
     });
 
+    it("text() and json() decode multibyte UTF-8 without TextDecoder (JavaScriptCore)", async () => {
+      // RN's Response polyfill decodes bytes as Latin-1, so it's no fallback either.
+      const g = globalThis as { TextDecoder?: unknown; Response?: unknown; __mc_readBytes?: unknown };
+      const saved = { TextDecoder: g.TextDecoder, Response: g.Response };
+      g.TextDecoder = undefined;
+      g.Response = undefined;
+      try {
+        g.__mc_readBytes = () => utf8("hello, 世界 — résumé 🎬");
+        expect(await attachBodyMethods(wire).text()).toBe("hello, 世界 — résumé 🎬");
+        g.__mc_readBytes = () => utf8('{"msg":"世界"}');
+        expect(await attachBodyMethods(wire).json()).toEqual({ msg: "世界" });
+      } finally {
+        g.TextDecoder = saved.TextDecoder;
+        g.Response = saved.Response;
+      }
+    });
+
     it("text() decodes JSI bytes via TextDecoder", async () => {
       (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes = () => utf8("résumé"); // multibyte
       expect(await attachBodyMethods(wire).text()).toBe("résumé");
