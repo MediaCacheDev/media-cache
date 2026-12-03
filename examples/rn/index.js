@@ -1,3 +1,4 @@
+import './src/polyfills';
 // Loads the web bundle's split chunks (alpha-video-web imports its demuxer lazily).
 // Without it Metro requires a chunk it never fetched: "Requiring unknown module".
 import '@expo/metro-runtime';
