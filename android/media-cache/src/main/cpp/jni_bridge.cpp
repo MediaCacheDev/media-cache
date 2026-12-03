@@ -770,30 +770,30 @@ Java_dev_mediacache_NativeBridge_deleteAll(JNIEnv*, jobject, jlong ptr) {
     toCache(ptr)->clear();
 }
 
-// Inline-only helper: serialize the persistable request-defaults bucket
-// onto an existing JSON entry object. Mirrors the new mc_entry_t fields
-// in the C API and the JS `entry.requestDefaults` shape - Kotlin `CacheEntry`
-// builds a `RequestDefaults` from these keys.
+// The entry's persisted request defaults, as the nested `requestDefaults`
+// object every binding's entry carries (JS, React Native, Capacitor, Flutter
+// iOS). The Flutter Android plugin passes this JSON to Dart as it is, so the
+// keys and value types must match those bindings', not just what Kotlin reads.
 static void appendRequestDefaultsJson(json& obj, const mediacache::CacheEntry& e) {
-    if (!e.strategy.empty()) obj["strategy"] = e.strategy;
-    if (e.priority >= 0) obj["priority"] = e.priority;
-    if (e.ignoreServerHeaders >= 0) obj["ignoreServerHeaders"] = (e.ignoreServerHeaders != 0);
-    if (e.includeQueryString >= 0) obj["includeQueryString"] = (e.includeQueryString != 0);
-    if (!e.credentials.empty()) obj["credentials"] = e.credentials;
-    if (!e.naming.empty()) obj["naming"] = e.naming;
-    if (!e.version.empty()) obj["version"] = e.version;
+    json rd = json::object();
+    if (!e.strategy.empty()) rd["strategy"] = e.strategy;
+    static const char* const kPriorities[] = {"high", "normal", "low", "background"};
+    if (e.priority >= 0 && e.priority < 4) rd["priority"] = kPriorities[e.priority];
+    if (e.ignoreServerHeaders >= 0) rd["ignoreServerHeaders"] = (e.ignoreServerHeaders != 0);
+    if (e.includeQueryString >= 0) rd["includeQueryString"] = (e.includeQueryString != 0);
+    if (!e.credentials.empty()) rd["credentials"] = e.credentials;
+    if (!e.naming.empty()) rd["naming"] = e.naming;
+    if (!e.version.empty()) rd["version"] = e.version;
     if (!e.requestHeaders.empty()) {
         json h = json::object();
         for (const auto& [k, v] : e.requestHeaders) h[k] = v;
-        obj["requestHeaders"] = h;
+        rd["headers"] = h;
     }
-    // The C ABI has carried this on every entry all along; Swift was the only
-    // binding that surfaced it. Emitted through the shared serializer rather
-    // than a fourth hand-rolled copy.
     if (e.retry.has_value()) {
-        obj["retry"] = json::parse(mediacache::retryPolicyToJsonString(*e.retry));
+        rd["retry"] = json::parse(mediacache::retryPolicyToJsonString(*e.retry));
     }
-    obj["refetchable"] = !e.url.empty();
+    rd["refetchable"] = !e.url.empty();
+    obj["requestDefaults"] = rd;
 }
 
 JNIEXPORT jstring JNICALL

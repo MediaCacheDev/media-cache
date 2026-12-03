@@ -3392,17 +3392,15 @@ class MediaCache private constructor(nativePtr: Long) {
                 cachedChunkCount = obj.optInt("cachedChunkCount", 0),
                 videoEvictionMode = VideoShape.fromWire(obj.optString("videoEvictionMode", "")),
                 filename = obj.optString("filename", "").let { if (it.isEmpty()) null else it },
-                requestDefaults = parseRequestDefaults(obj)
+                requestDefaults = parseRequestDefaults(obj.optJSONObject("requestDefaults") ?: JSONObject())
             )
         }
 
         internal fun parseRequestDefaults(obj: JSONObject): RequestDefaults {
             val strategy = obj.optString("strategy", "").takeIf { it.isNotEmpty() }
                 ?.let { CacheStrategy.fromType(it) }
-            val priority: DownloadPriority? = if (obj.has("priority") && !obj.isNull("priority")) {
-                val v = obj.optInt("priority", -1)
-                DownloadPriority.entries.firstOrNull { it.value == v }
-            } else null
+            val priority = obj.optString("priority", "").takeIf { it.isNotEmpty() }
+                ?.let { p -> DownloadPriority.entries.firstOrNull { it.name.equals(p, ignoreCase = true) } }
             val ignoreServerHeaders: Boolean? =
                 if (obj.has("ignoreServerHeaders") && !obj.isNull("ignoreServerHeaders"))
                     obj.optBoolean("ignoreServerHeaders") else null
@@ -3412,7 +3410,7 @@ class MediaCache private constructor(nativePtr: Long) {
             val credentials = obj.optString("credentials", "").let { if (it.isEmpty()) null else it }
             val naming = obj.optString("naming", "").let { if (it.isEmpty()) null else it }
             val version = obj.optString("version", "").let { if (it.isEmpty()) null else it }
-            val headers: Map<String, String>? = obj.optJSONObject("requestHeaders")?.let { hObj ->
+            val headers: Map<String, String>? = obj.optJSONObject("headers")?.let { hObj ->
                 val out = mutableMapOf<String, String>()
                 val keys = hObj.keys()
                 while (keys.hasNext()) {

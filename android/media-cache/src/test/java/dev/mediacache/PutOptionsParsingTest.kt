@@ -82,14 +82,16 @@ class PutOptionsParsingTest {
         val json = JSONObject().apply {
             put("cacheKey", "k1")
             put("url", "https://e.test/x")
-            put("strategy", "network-first")
-            put("priority", DownloadPriority.LOW.value)
-            put("ignoreServerHeaders", true)
-            put("includeQueryString", false)
-            put("credentials", "include")
-            put("naming", "uuid")
-            put("requestHeaders", JSONObject(mapOf("X-Auth" to "tok")))
-            put("refetchable", true)
+            put("requestDefaults", JSONObject().apply {
+                put("strategy", "network-first")
+                put("priority", "low")
+                put("ignoreServerHeaders", true)
+                put("includeQueryString", false)
+                put("credentials", "include")
+                put("naming", "uuid")
+                put("headers", JSONObject(mapOf("X-Auth" to "tok")))
+                put("refetchable", true)
+            })
         }
 
         val entry = invokeParseCacheEntry(json)
@@ -132,20 +134,22 @@ class PutOptionsParsingTest {
         val json = JSONObject().apply {
             put("cacheKey", "k3")
             put("url", "https://e.test/y")
-            put("version", "v9")
             put("tags", org.json.JSONArray(listOf("hero", "above-fold")))
-            put("retry", JSONObject().apply {
-                put("transport", JSONObject().apply {
-                    put("enabled", true)
-                    put("maxRetries", 5)
-                    put("backoff", "linear")
+            put("requestDefaults", JSONObject().apply {
+                put("version", "v9")
+                put("retry", JSONObject().apply {
+                    put("transport", JSONObject().apply {
+                        put("enabled", true)
+                        put("maxRetries", 5)
+                        put("backoff", "linear")
+                    })
+                    put("http", JSONObject().apply {
+                        put("enabled", true)
+                        put("maxRetries", 2)
+                    })
                 })
-                put("http", JSONObject().apply {
-                    put("enabled", true)
-                    put("maxRetries", 2)
-                })
+                put("refetchable", true)
             })
-            put("refetchable", true)
         }
 
         val entry = invokeParseCacheEntry(json)
