@@ -10299,8 +10299,8 @@ export function ConfiguratorPage() {
                     <ul className="cfg-sw-explainer-list">
                       <li>
                         The SW intercepts the browser&apos;s fetch and streams cached bytes straight into
-                        the image / audio / video decoder - <strong>no blob URLs, no extra in-memory
-                        copies, nothing to clean up</strong>. <code>handle.src</code> is simply the
+                        the image / audio / video decoder - <strong>no blob URLs, no extra copy in
+                        memory, nothing to clean up</strong>. <code>handle.src</code> is simply the
                         original URL.
                       </li>
                       <li>
@@ -10312,8 +10312,10 @@ export function ConfiguratorPage() {
                     <ul className="cfg-sw-explainer-list">
                       <li>
                         Everything still works without the SW - but <code>handle.src</code> becomes a{" "}
-                        <code>blob:</code> URL, which <strong>pins the full payload in memory until it is
-                        released</strong> (a couple of extra in-memory copies per displayed asset).
+                        <code>blob:</code> URL, so <strong>each displayed asset also uses its file size in
+                        memory until it is released</strong>. Any cache costs this without a SW: a{" "}
+                        <code>blob:</code> URL is the only way a page can hand cached bytes to an image or
+                        audio element.
                       </li>
                       <li>
                         Framework hooks call <code>handle.release()</code> automatically on unmount; in

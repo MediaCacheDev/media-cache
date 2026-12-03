@@ -9895,30 +9895,52 @@ delay your first frame.
 MediaCache is fully usable on the web **with or without** a Service Worker -
 the API is identical either way and nothing breaks if you skip it. What
 changes is *how cached bytes reach your media elements*, and that has one
-important consequence: **blob URLs, and the memory they pin**.
+important consequence: **blob URLs, and the memory they hold**.
 
 ### The two serving modes
 
-**Without a SW**, `cache.get()` reads the cached bytes from storage, wraps
-them in a `Blob`, and hands you a `blob:` URL as `handle.src`. That URL is
-registered in the browser's blob URL store and **pins the full payload in
-memory until it is revoked** (or the page unloads). This costs a couple of
-extra in-memory copies per asset and puts a cleanup obligation on whoever
-consumed the URL - see [Blob URL lifecycle & `release()`](#blob-url-lifecycle--release-without-a-sw)
+**Without a SW**, `cache.get()` reads the cached bytes from storage, puts them
+in a `Blob`, and hands you a `blob:` URL as `handle.src`. The browser keeps
+that `Blob` in memory for as long as the URL exists, so each asset you display
+uses its file size in memory until the URL is released. The framework hooks
+release it when the component unmounts; in vanilla JS you call
+`handle.release()` - see [Blob URL lifecycle & `release()`](#blob-url-lifecycle--release-without-a-sw)
 below.
 
-**With a SW**, `handle.src` is simply the original URL. The SW intercepts the
-browser's fetch and streams the cached `Response` straight into the image /
-audio decoder - no blob URLs, no extra copies, nothing to clean up.
+This is how any cache works without a SW, not a shortcut taken here. Without a
+SW, only your page's JavaScript can read the cache, and a `blob:` URL is the
+only way a page can hand bytes it holds to an `<img>` or `<audio>` element.
+
+**With a SW**, `handle.src` is simply the original URL. The SW answers the
+browser's request from the Cache API and streams the cached `Response` straight
+to the image / audio decoder, so the page never holds the bytes - no blob URLs,
+nothing to clean up.
 
 | | Without SW | With SW |
 |---|---|---|
 | `handle.src` | `blob:` URL | original URL |
-| Extra in-memory copies | 2–3 per asset (read + Blob + decode) | 0 (native decode from `Response`) |
+| Extra memory per displayed asset | its file size, until `release()` | none |
 | Cleanup | `handle.release()` - automatic in framework hooks, manual in vanilla JS | none |
 | Setup | none | SW script + registration; HTTPS (or `localhost`) |
 | First-ever visit | works immediately | ~50–100 ms SW activation (or `waitForControl: true`) |
 | Availability | everywhere | not in some embedded WebViews (e.g. Capacitor iOS WKWebView), sandboxed iframes, non-secure origins |
+
+#### Where the bytes are, and for how long
+
+Take a 2 MB image displayed without a SW:
+
+| What | Where | For how long |
+|---|---|---|
+| The cached file | IndexedDB, OPFS or the Cache API, on disk | until it's evicted (the same with a SW) |
+| The bytes read from storage | an `ArrayBuffer` in your page's JavaScript | a moment: the garbage collector frees it once the `Blob` exists |
+| The `Blob` behind `handle.src` | browser memory | until `release()`, or the page unloads |
+| The decoded image | browser memory | while the browser displays it (the same with a SW, or with no cache at all) |
+
+So skipping the SW costs one copy of the file per displayed asset, 2 MB here,
+for as long as it's displayed. Ten such images on screen hold about 20 MB;
+images that have been released hold nothing. The optional `memoryReadCache`
+(off by default) is separate: it keeps recently used files in memory, up to
+its `maxBytes`, whichever mode you use.
 
 Video is orthogonal to this choice: MSE playback never uses blob-per-file
 URLs (it feeds a `MediaSource`), and [`cache.stream()`](#web-cachestream-mse--service-worker-auto-selected)
@@ -9952,9 +9974,8 @@ section below.
 ### Blob URL lifecycle & `release()` (without a SW)
 
 Without a Service Worker, `handle.src` is a `blob:` URL - the cached bytes are
-materialised into a `Blob` and registered in the browser's blob URL store,
-which **pins the full payload in memory until the URL is revoked** (or the
-page unloads). The handle owns that URL and exposes `handle.release()` to
+copied into a `Blob` and registered in the browser's blob URL store, which
+**keeps the bytes in memory until the URL is revoked** (or the page unloads). The handle owns that URL and exposes `handle.release()` to
 revoke it:
 
 ```typescript
