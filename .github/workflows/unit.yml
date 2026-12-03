@@ -40,7 +40,8 @@ jobs:
   js:
     name: JS/TS (vitest)
     if: ${{ inputs.suite == 'all' || inputs.suite == 'js' }}
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: Playwright 1.59 has no Chromium build for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -56,7 +57,7 @@ jobs:
   cpp:
     name: C++ (GTest)
     if: ${{ inputs.suite == 'all' || inputs.suite == 'cpp' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -73,7 +74,7 @@ jobs:
   kotlin:
     name: Kotlin (Robolectric)
     if: ${{ inputs.suite == 'all' || inputs.suite == 'kotlin' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -92,7 +93,7 @@ jobs:
   dart:
     name: Dart (flutter test)
     if: ${{ inputs.suite == 'all' || inputs.suite == 'dart' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -104,7 +105,7 @@ jobs:
   browser:
     name: Browser e2e (Playwright)
     if: ${{ inputs.suite == 'all' || inputs.suite == 'browser' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

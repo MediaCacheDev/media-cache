@@ -69,7 +69,7 @@ jobs:
   # means an unselected suite is never scheduled at all.
   matrix:
     name: Select suites
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       suites: ${{ steps.pick.outputs.suites }}
     steps:
@@ -84,7 +84,7 @@ jobs:
   e2e:
     name: ${{ matrix.suite }}${{ matrix.suite == 'rn' && format(' ({0} arch, {1})', inputs.rn-arch, inputs.rn-js-engine) || '' }}
     needs: matrix
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false

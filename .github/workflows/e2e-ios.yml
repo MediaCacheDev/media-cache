@@ -94,7 +94,7 @@ jobs:
     # Stays on GitHub's Linux even for a self-hosted dispatch: it is seconds of
     # 1×-billed time, against the 10× macOS minutes this whole input exists to
     # avoid, and keeping it here means the Mac only ever runs the real work.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       suites: ${{ steps.pick.outputs.suites }}
     steps:
