@@ -26,7 +26,8 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: "20"
+  # Node 20 (end-of-life) segfaults on exit after the Playwright docs smoke run.
+  NODE_VERSION: "22"
   PNPM_VERSION: "9.15.0"
 
 jobs:
