@@ -50,7 +50,7 @@ android {
             }
         }
 
-        // `-PmediacacheAbis=x86_64` builds only those ABIs: CI's emulator loads
+        // `-PmediacacheAbis=x86_64` (`make ANDROID_ABIS=x86_64`) builds only those ABIs: CI's emulator loads
         // one, and compiling the other three filled its runner. Never for a
         // published AAR, which must carry all four.
         if (project.hasProperty('mediacacheAbis')) {

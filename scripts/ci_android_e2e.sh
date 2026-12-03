@@ -66,9 +66,10 @@ logcat_pid=$!
 device_abi=$(adb shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r\n')
 if [ -n "$device_abi" ]; then
   export RN_ANDROID_ABI="$device_abi"
-  # Our own AAR too: all four ABIs of the C++ core is the bulk of every leg's
-  # build, and on the flutter leg it ran the runner out of disk and memory.
-  export AAR_ABIS="$device_abi"
+  # Our own AAR and the tester apps' native code too: all four ABIs of the C++
+  # core is the bulk of every leg's build, and on the flutter leg it ran the
+  # runner out of disk and memory.
+  export ANDROID_ABIS="$device_abi"
   echo "[ci] building native code for $device_abi only"
 fi
 

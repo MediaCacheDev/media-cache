@@ -25,6 +25,10 @@ android {
                 arguments("-DANDROID_STL=c++_shared")
             }
         }
+
+        // Only the ABIs the AAR was built for, when CI narrows them to its
+        // emulator's (`make ANDROID_ABIS=...`): this links against its .so.
+        (project.findProperty("mediacacheAbis") as String?)?.let { ndk { abiFilters += it.split(",") } }
     }
 
     externalNativeBuild {

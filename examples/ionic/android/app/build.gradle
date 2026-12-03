@@ -27,6 +27,12 @@ android {
                 arguments '-DANDROID_STL=c++_shared'
             }
         }
+
+        // Only the ABIs the AAR was built for, when CI narrows them to its
+        // emulator's (`make ANDROID_ABIS=...`): this links against its .so.
+        if (project.hasProperty('mediacacheAbis')) {
+            ndk { abiFilters.addAll(project.property('mediacacheAbis').toString().split(',') as List) }
+        }
     }
     buildTypes {
         release {
