@@ -679,6 +679,9 @@ docs: $(JS_CORE_DIST)
 # backgrounding a compound makes $! the subshell, so the trap killed the wrapper
 # and orphaned the server, leaving the port held for the next run.
 #
+# No `pkill -f "http.server …"` as a fallback: on Linux that pattern matches
+# this recipe's own shell, and dash re-entered the trap until it segfaulted.
+#
 # Assumes a build is present and does NOT make one: the build needs `gen-api`
 # and its toolchains, and quietly rebuilding here would hide which step failed.
 # Run `make docs docs-smoke` on a clean checkout, or in CI.
@@ -690,7 +693,7 @@ docs-smoke: $(WEBSITE_DEPS)
 	@cd website && npx playwright install chromium >/dev/null 2>&1 || true
 	@python3 -m http.server $(DOCS_SMOKE_PORT) --directory website/build >/dev/null 2>&1 & \
 	  server_pid=$$!; \
-	  trap 'kill $$server_pid 2>/dev/null; pkill -f "http.server $(DOCS_SMOKE_PORT)" 2>/dev/null; true' EXIT INT TERM; \
+	  trap 'trap - EXIT INT TERM; kill $$server_pid 2>/dev/null; true' EXIT INT TERM; \
 	  for i in $$(seq 1 30); do \
 	    curl -sf -o /dev/null http://localhost:$(DOCS_SMOKE_PORT)/ && break; \
 	    sleep 1; \
