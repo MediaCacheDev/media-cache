@@ -36,7 +36,7 @@ private final class TestHTTPServer {
         lock.lock(); defer { lock.unlock() }
         responses.append(Response(
             status: status, body: Data(body.utf8), headers: headers,
-            delay: delay, chunkSize: 0, interChunkDelay: 0,
+            delay: delay, chunkSize: 0, interChunkDelay: 0
         ))
     }
 
@@ -70,7 +70,7 @@ private final class TestHTTPServer {
         lock.lock(); defer { lock.unlock() }
         responses.append(Response(
             status: status, body: payload, headers: headers,
-            delay: 0, chunkSize: chunkSize, interChunkDelay: interChunkDelay,
+            delay: 0, chunkSize: chunkSize, interChunkDelay: interChunkDelay
         ))
     }
 
@@ -103,7 +103,7 @@ private final class TestHTTPServer {
             } else {
                 r = Response(
                     status: 500, body: Data("No response queued".utf8),
-                    headers: [:], delay: 0, chunkSize: 0, interChunkDelay: 0,
+                    headers: [:], delay: 0, chunkSize: 0, interChunkDelay: 0
                 )
             }
             self.lock.unlock()
