@@ -6,7 +6,9 @@
   <a href="https://mediacache.dev"><strong>mediacache.dev</strong></a>
 </p>
 <p align="center">
-  <a href="https://www.npmjs.com/package/media-cache"><img src="https://img.shields.io/npm/v/media-cache?label=npm" alt="npm" /></a>
+  <a href="https://www.npmjs.com/package/media-cache"><img src="https://img.shields.io/npm/v/media-cache?label=npm%3A%20media-cache" alt="npm: media-cache" /></a>
+  <a href="https://www.npmjs.com/package/media-cache-react-native"><img src="https://img.shields.io/npm/v/media-cache-react-native?label=npm%3A%20react-native" alt="npm: media-cache-react-native" /></a>
+  <a href="https://www.npmjs.com/package/media-cache-capacitor"><img src="https://img.shields.io/npm/v/media-cache-capacitor?label=npm%3A%20capacitor" alt="npm: media-cache-capacitor" /></a>
   <a href="https://pub.dev/packages/media_cache"><img src="https://img.shields.io/pub/v/media_cache?label=pub.dev" alt="pub.dev" /></a>
   <a href="https://central.sonatype.com/artifact/dev.mediacache/media-cache"><img src="https://img.shields.io/maven-central/v/dev.mediacache/media-cache?label=Maven%20Central" alt="Maven Central" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
