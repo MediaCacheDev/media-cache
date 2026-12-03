@@ -48,7 +48,8 @@
 #   make e2e-rn-android       # just React Native on Android
 #   make e2e-rn-web           # just RN-Web (expo export → Playwright)
 #   make e2e-ionic-web        # just Capacitor Web (vite preview → Playwright)
-#   make e2e-native-ios       # just the native Swift/C++ SDK tests
+#   make e2e-native-ios       # just native iOS: MediaCacheKit's tests and examples/ios's plugin tests
+#   make e2e-ios-demo-plugins # just examples/ios's plugin tests, on the simulator
 #
 # Everything:
 #   make test-all             # unit + e2e (all platforms)
@@ -223,7 +224,7 @@ QUIET := scripts/quiet-build.sh
         coverage-js coverage-cpp coverage-swift coverage \
         e2e-all e2e-android e2e-ios e2e-web \
         e2e-native-android e2e-native-ios e2e-android-playback e2e-ios-playback \
-        e2e-android-alpha e2e-ios-alpha \
+        e2e-android-alpha e2e-ios-alpha e2e-ios-demo-plugins \
         e2e-rn-android e2e-rn-ios e2e-rn-web \
         e2e-flutter-android e2e-flutter-ios \
         e2e-ionic-android e2e-ionic-ios e2e-ionic-web \
@@ -1638,6 +1639,7 @@ clean:
 	-rm -rf examples/rn/ios/Pods examples/rn/ios/build
 	-rm -rf examples/flutter/ios/Pods
 	-rm -rf examples/ionic/ios/App/Pods examples/ionic/ios/build
+	-rm -rf examples/ios/build examples/ios/.build examples/ios/MediaCacheDemo.xcodeproj
 	@# Android build / gradle / cxx caches
 	-rm -rf examples/rn/android/.gradle examples/rn/android/app/build examples/rn/android/build examples/rn/android/app/.cxx
 	-rm -rf examples/android/.gradle examples/android/app/build examples/android/build
@@ -1821,6 +1823,20 @@ e2e-native-ios: sync-cpp verify-tester-plugins ensure-ios-simulator start-test-s
 	@mkdir -p cpp/libmediacache/build && cd cpp/libmediacache/build && cmake .. -DCMAKE_BUILD_TYPE=Debug >/dev/null 2>&1
 	@$(QUIET) native-ios-swift-resolve -- bash -c "cd apple/MediaCacheKit && swift package resolve"
 	cd apple/MediaCacheKit && set -o pipefail && swift test 2>&1 | tee /dev/stderr | tail -5
+	@$(MAKE) --no-print-directory e2e-ios-demo-plugins
+	@# Not e2e-ios-alpha yet: alpha-video needs Swift tools 6.1 (Xcode 16.3+),
+	@# and the self-hosted runner has Xcode 16.2.
+
+# examples/ios's package tests: the tester C++ plugins and adapters registered by
+# name, linked against the xcframeworks the way an app links them. On the
+# simulator, because the xcframeworks have no macOS slice for `swift test`.
+e2e-ios-demo-plugins: build-xcframework ensure-ios-simulator start-test-server
+	@# xcodebuild prefers a generated MediaCacheDemo.xcodeproj over Package.swift
+	@# when both sit in the directory, and then has no package scheme.
+	@rm -rf examples/ios/MediaCacheDemo.xcodeproj
+	@$(QUIET) native-ios-demo-plugins -- \
+		bash -c "cd examples/ios && xcodebuild test -scheme MediaCacheDemo-Package \
+			-destination 'platform=iOS Simulator,name=$(IOS_SIMULATOR)' -derivedDataPath build/package"
 
 # ── React Native (Detox) ─────────────────────────────────────
 # install-test-app-rn implies pack-core + pack-rn (which itself implies sync-cpp).

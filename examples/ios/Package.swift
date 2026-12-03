@@ -76,16 +76,11 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "CMediaCache",
-            path: "../dist/CMediaCache.xcframework"
+            path: "../../dist/CMediaCache.xcframework"
         ),
         .binaryTarget(
             name: "MediaCacheKit",
-            path: "../dist/MediaCacheKit.xcframework"
-        ),
-        .executableTarget(
-            name: "MediaCacheDemo",
-            dependencies: ["MediaCacheKit", "CMediaCache"],
-            path: "Sources"
+            path: "../../dist/MediaCacheKit.xcframework"
         ),
         // Demonstrates how a real app ships its own C++ `CachePlugin`
         // subclasses. Sources are a symlink to the shared
