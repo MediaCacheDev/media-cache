@@ -8,6 +8,13 @@
   <a href="https://central.sonatype.com/artifact/dev.mediacache/media-cache"><img src="https://img.shields.io/maven-central/v/dev.mediacache/media-cache?label=Maven%20Central" alt="Maven Central" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
 </p>
+<p align="center">
+  <a href="https://github.com/MediaCacheDev/media-cache/actions/workflows/unit.yml"><img src="https://github.com/MediaCacheDev/media-cache/actions/workflows/unit.yml/badge.svg?branch=main" alt="Unit tests" /></a>
+  <a href="https://github.com/MediaCacheDev/media-cache/actions/workflows/guards.yml"><img src="https://github.com/MediaCacheDev/media-cache/actions/workflows/guards.yml/badge.svg?branch=main" alt="Guards" /></a>
+  <a href="https://github.com/MediaCacheDev/media-cache/actions/workflows/e2e-web.yml"><img src="https://github.com/MediaCacheDev/media-cache/actions/workflows/e2e-web.yml/badge.svg?branch=main" alt="E2E - Web" /></a>
+  <a href="https://github.com/MediaCacheDev/media-cache/actions/workflows/e2e-android.yml"><img src="https://github.com/MediaCacheDev/media-cache/actions/workflows/e2e-android.yml/badge.svg?branch=main" alt="E2E - Android" /></a>
+  <a href="https://github.com/MediaCacheDev/media-cache/actions/workflows/e2e-ios.yml"><img src="https://github.com/MediaCacheDev/media-cache/actions/workflows/e2e-ios.yml/badge.svg?branch=main" alt="E2E - iOS" /></a>
+</p>
 <!-- docs:/skip -->
 
 # MediaCache
