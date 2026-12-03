@@ -44,6 +44,7 @@
 #    scripts/publish_npm.sh
 #    scripts/publish_npm.sh --dry-run         # `npm publish --dry-run` only
 #    scripts/publish_npm.sh --skip <pkg>      # e.g. --skip media-cache-capacitor
+#    scripts/publish_npm.sh --only <pkg>      # publish just one, e.g. --only media-cache
 #    scripts/publish_npm.sh --tag next        # publish under `next` dist-tag (default: latest)
 #
 # Environment variables
@@ -60,6 +61,7 @@ cd "$REPO_ROOT"
 DRY_RUN=0
 DIST_TAG="latest"
 SKIP_LIST=""
+ONLY=""
 NPM_PUBLISH_RETRIES="${NPM_PUBLISH_RETRIES:-5}"
 NPM_PUBLISH_DELAY_S="${NPM_PUBLISH_DELAY_S:-15}"
 # Internal env var - set by publish_local_npm.sh to redirect publishes
@@ -71,6 +73,7 @@ while [ $# -gt 0 ]; do
     --dry-run)    DRY_RUN=1 ;;
     --tag)        DIST_TAG="${2:?--tag needs an argument}"; shift ;;
     --skip)       SKIP_LIST="${SKIP_LIST}${SKIP_LIST:+ }${2:?--skip needs an arg}"; shift ;;
+    --only)       ONLY="${2:?--only needs an arg}"; shift ;;
     --registry)   NPM_REGISTRY="${2:?--registry needs an argument}"; shift ;;
     --help|-h)
       sed -n '2,/^set -euo pipefail$/p' "$0" | sed -E 's/^# ?//'
@@ -111,7 +114,7 @@ if [ -n "$NPM_REGISTRY" ]; then
 fi
 
 if [ "$DRY_RUN" -eq 0 ]; then
-  if ! npm whoami "${REGISTRY_ARGS[@]}" >/dev/null 2>&1; then
+  if ! npm whoami ${REGISTRY_ARGS[@]+"${REGISTRY_ARGS[@]}"} >/dev/null 2>&1; then
     if [ -n "$NPM_REGISTRY" ]; then
       # Local registries (Verdaccio) often allow anonymous publishes -
       # don't hard-fail on whoami; let the publish itself fail if auth
@@ -123,7 +126,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
       exit 1
     fi
   else
-    echo "🔐  Authenticated to npm as: $(npm whoami "${REGISTRY_ARGS[@]}")"
+    echo "🔐  Authenticated to npm as: $(npm whoami ${REGISTRY_ARGS[@]+"${REGISTRY_ARGS[@]}"})"
   fi
 fi
 
@@ -150,6 +153,7 @@ pnpm install --frozen-lockfile=false --silent
 
 skip_pkg() {
   local name="$1"
+  if [ -n "$ONLY" ] && [ "$ONLY" != "$name" ]; then return 0; fi
   for s in $SKIP_LIST; do
     [ "$s" = "$name" ] && return 0
   done
@@ -168,7 +172,7 @@ wait_for_npm_index() {
   echo "⏳  Polling registry for $pkg@$ver to be visible..."
   local attempt=1
   while [ "$attempt" -le "$NPM_PUBLISH_RETRIES" ]; do
-    if npm view "${REGISTRY_ARGS[@]}" "$pkg@$ver" version >/dev/null 2>&1; then
+    if npm view ${REGISTRY_ARGS[@]+"${REGISTRY_ARGS[@]}"} "$pkg@$ver" version >/dev/null 2>&1; then
       echo "    ✅ $pkg@$ver visible"
       return 0
     fi
@@ -195,7 +199,7 @@ publish_one() {
   local pkg_version; pkg_version="$(node -p "require('./$dir/package.json').version")"
 
   if skip_pkg "$pkg_name"; then
-    echo "↪️  skip $pkg_name (--skip)"
+    echo "↪️  skip $pkg_name"
     return 0
   fi
 
@@ -205,7 +209,7 @@ publish_one() {
     return 1
   fi
 
-  local args=(publish --access public --tag "$DIST_TAG" "${REGISTRY_ARGS[@]}")
+  local args=(publish --access public --tag "$DIST_TAG" ${REGISTRY_ARGS[@]+"${REGISTRY_ARGS[@]}"})
   [ "$DRY_RUN" -eq 1 ] && args+=(--dry-run)
 
   echo ""
@@ -217,7 +221,7 @@ publish_one() {
 
   # `npm publish` returns non-zero when the version already exists.
   # Treat that as success so the script is rerun-safe.
-  if [ "$DRY_RUN" -eq 0 ] && npm view "${REGISTRY_ARGS[@]}" "$pkg_name@$pkg_version" version >/dev/null 2>&1; then
+  if [ "$DRY_RUN" -eq 0 ] && npm view ${REGISTRY_ARGS[@]+"${REGISTRY_ARGS[@]}"} "$pkg_name@$pkg_version" version >/dev/null 2>&1; then
     echo "    ↪️  $pkg_name@$pkg_version already exists - treating as success (idempotent)."
     return 0
   fi
@@ -232,7 +236,7 @@ echo ""
 echo "🚀  Publishing to npm in dependency order..."
 
 publish_one js/core     "$MEDIA_CACHE_JS_VERSION"
-[ "$DRY_RUN" -eq 0 ] && wait_for_npm_index "media-cache" "$MEDIA_CACHE_JS_VERSION"
+[ "$DRY_RUN" -eq 0 ] && ! skip_pkg media-cache && wait_for_npm_index "media-cache" "$MEDIA_CACHE_JS_VERSION"
 
 # These two are independent of each other but both peerDep `media-cache`,
 # so they can run in parallel-ish - we just publish sequentially for

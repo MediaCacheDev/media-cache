@@ -54,6 +54,7 @@
 #    scripts/publish_pub.sh                         # public pub.dev publish
 #    scripts/publish_pub.sh --dry-run               # validate without publishing
 #    scripts/publish_pub.sh --skip media_cache_video_player_android
+#    scripts/publish_pub.sh --only media_cache      # publish just one
 #    scripts/publish_pub.sh --hosted-url http://localhost:4000   # → unpub
 #
 # Environment variables
@@ -69,12 +70,14 @@ cd "$REPO_ROOT"
 
 DRY_RUN=0
 SKIP_LIST=""
+ONLY=""
 HOSTED_URL_OVERRIDE=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run)        DRY_RUN=1 ;;
     --skip)           SKIP_LIST="${SKIP_LIST}${SKIP_LIST:+ }${2:?--skip needs an arg}"; shift ;;
+    --only)           ONLY="${2:?--only needs an arg}"; shift ;;
     --hosted-url)     HOSTED_URL_OVERRIDE="${2:?--hosted-url needs an arg}"; shift ;;
     --help|-h)
       sed -n '2,/^set -euo pipefail$/p' "$0" | sed -E 's/^# ?//'
@@ -112,6 +115,7 @@ echo "✏️   Re-aligning derived files with versions.env..."
 
 skip_pkg() {
   local name="$1"
+  if [ -n "$ONLY" ] && [ "$ONLY" != "$name" ]; then return 0; fi
   for s in $SKIP_LIST; do
     [ "$s" = "$name" ] && return 0
   done
@@ -127,7 +131,7 @@ publish_one() {
   local expected_version="$3"
 
   if skip_pkg "$pkg_name"; then
-    echo "↪️  skip $pkg_name (--skip)"
+    echo "↪️  skip $pkg_name"
     return 0
   fi
 
@@ -201,12 +205,12 @@ echo ""
 echo "📦  Publishing Dart/Flutter packages to: $PUB_HOSTED_URL"
 
 publish_one dart/media_cache              media_cache              "$MEDIA_CACHE_FLUTTER_VERSION"
-[ "$DRY_RUN" -eq 0 ] && wait_for_pub_index   media_cache              "$MEDIA_CACHE_FLUTTER_VERSION"
+[ "$DRY_RUN" -eq 0 ] && ! skip_pkg media_cache && wait_for_pub_index   media_cache              "$MEDIA_CACHE_FLUTTER_VERSION"
 
 publish_one dart/media_cache_video_player_android      media_cache_video_player_android      "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
 publish_one dart/media_cache_video_player_avfoundation media_cache_video_player_avfoundation "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
-[ "$DRY_RUN" -eq 0 ] && wait_for_pub_index   media_cache_video_player_android      "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
-[ "$DRY_RUN" -eq 0 ] && wait_for_pub_index   media_cache_video_player_avfoundation "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
+[ "$DRY_RUN" -eq 0 ] && ! skip_pkg media_cache_video_player_android && wait_for_pub_index   media_cache_video_player_android      "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
+[ "$DRY_RUN" -eq 0 ] && ! skip_pkg media_cache_video_player_avfoundation && wait_for_pub_index   media_cache_video_player_avfoundation "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
 
 publish_one dart/media_cache_video_player      media_cache_video_player      "$MEDIA_CACHE_VIDEO_PLAYER_VERSION"
 
