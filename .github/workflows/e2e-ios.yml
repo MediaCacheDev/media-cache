@@ -242,3 +242,9 @@ jobs:
             examples/rn/metro.log
             examples/rn/artifacts/
           if-no-files-found: ignore
+
+      # The self-hosted runner reuses one checkout for every job, so without this
+      # each suite's Pods and DerivedData pile up on top of the last.
+      - name: Clean build output
+        if: ${{ always() && inputs.runner != 'github' }}
+        run: make clean
