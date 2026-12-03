@@ -191,16 +191,28 @@ jobs:
             echo "MongoDB already listening on 27017 - using it."
             exit 0
           fi
-          brew tap mongodb/brew
-          # Newer Homebrew loads a third-party tap's formulae only once trusted;
-          # older versions have no `trust` and need nothing.
-          if brew commands --quiet | grep -qx trust; then brew trust --tap mongodb/brew; fi
-          brew install mongodb-community@7.0
-          brew services start mongodb-community@7.0
+          # Use whatever mongod is installed, whatever its version, rather than
+          # installing a pinned one beside it: a second version takes over the
+          # brew links, and an older one refuses the newer one's data files.
+          if ! command -v mongod >/dev/null; then
+            brew tap mongodb/brew
+            # Newer Homebrew loads a third-party tap's formulae only once
+            # trusted; older versions have no `trust` and need nothing.
+            if brew commands --quiet | grep -qx trust; then brew trust --tap mongodb/brew; fi
+            brew install mongodb-community
+          fi
+          # A throwaway instance with its own data directory, stopped by the
+          # step below: never the machine's service or its databases.
+          mkdir -p "$RUNNER_TEMP/mongo"
+          # No --fork: mongod refuses it on macOS.
+          nohup mongod --dbpath "$RUNNER_TEMP/mongo" --port 27017 --bind_ip 127.0.0.1 \
+            --logpath "$RUNNER_TEMP/mongo.log" >/dev/null 2>&1 &
+          echo $! > "$RUNNER_TEMP/mongo.pid"
           for _ in $(seq 1 30); do
             if nc -z localhost 27017; then echo "MongoDB ready"; exit 0; fi
             sleep 2
           done
+          tail -20 "$RUNNER_TEMP/mongo.log"
           echo "::error::MongoDB did not become ready"; exit 1
 
       - name: Install Maestro
@@ -242,6 +254,12 @@ jobs:
             examples/rn/metro.log
             examples/rn/artifacts/
           if-no-files-found: ignore
+
+      - name: Stop MongoDB
+        if: ${{ always() && matrix.suite == 'flutter' }}
+        run: |
+          if [ -f "$RUNNER_TEMP/mongo.pid" ]; then kill "$(cat "$RUNNER_TEMP/mongo.pid")" 2>/dev/null || true; fi
+          rm -rf "$RUNNER_TEMP/mongo"
 
       # The self-hosted runner reuses one checkout for every job, so without this
       # each suite's Pods and DerivedData pile up on top of the last.
