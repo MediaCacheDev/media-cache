@@ -132,7 +132,15 @@
 
 SHELL := /bin/bash
 
-AVD_NAME ?= Pixel_9_Pro
+# The Android SDK under either of its variable names, else Android Studio's default.
+ANDROID_HOME := $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT),$(HOME)/Library/Android/sdk)
+export ANDROID_HOME
+# Pixel_9_Pro unless set; when it isn't installed, the first AVD that is. Lazy, so
+# only targets that start an emulator pay for the lookup.
+ifeq ($(origin AVD_NAME),undefined)
+AVD_NAME = $(or $(shell avds="$$("$(ANDROID_HOME)/emulator/emulator" -list-avds 2>/dev/null | grep -E '^[A-Za-z0-9._-]+$$')"; \
+	{ echo "$$avds" | grep -qx Pixel_9_Pro && echo Pixel_9_Pro; } || echo "$$avds" | head -1),Pixel_9_Pro)
+endif
 IOS_SIMULATOR ?= iPhone 16 Pro
 LCOV_IGNORE_ALL := mismatch,inconsistent,unsupported,format,corrupt,unused,empty,negative,category
 
@@ -1709,7 +1717,6 @@ ensure-android-emulator:
 		else \
 			echo "   Waiting for emulator to boot (log: emulator.log)..."; \
 		fi; \
-		adb wait-for-device; \
 		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do \
 			if ! kill -0 $$emu_pid 2>/dev/null; then \
 				echo "   ❌ Emulator process ($$emu_pid) died before boot completed."; \
@@ -1840,8 +1847,11 @@ e2e-flutter-android: build-aar install-test-app-flutter verify-tester-plugins en
 		echo "📱 Emulator unhealthy – restarting..."; \
 		adb -s $$device_id emu kill 2>/dev/null || true; sleep 2; \
 		$$ANDROID_HOME/emulator/emulator -avd $(AVD_NAME) $(EMULATOR_FLAGS) >emulator.log 2>&1 & \
-		adb wait-for-device; \
-		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do sleep 2; done; \
+		emu_pid=$$!; \
+		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do \
+			kill -0 $$emu_pid 2>/dev/null || { echo "   ❌ Emulator died; see emulator.log"; tail -30 emulator.log; exit 1; }; \
+			sleep 2; \
+		done; \
 		device_id=$$(adb devices | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1); \
 		echo "   Emulator restarted ($$device_id)."; \
 	fi && \
@@ -1896,8 +1906,11 @@ e2e-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure
 		echo "📱 Emulator unhealthy – restarting..."; \
 		adb -s $$device_id emu kill 2>/dev/null || true; sleep 2; \
 		$$ANDROID_HOME/emulator/emulator -avd $(AVD_NAME) $(EMULATOR_FLAGS) >emulator.log 2>&1 & \
-		adb wait-for-device; \
-		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do sleep 2; done; \
+		emu_pid=$$!; \
+		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do \
+			kill -0 $$emu_pid 2>/dev/null || { echo "   ❌ Emulator died; see emulator.log"; tail -30 emulator.log; exit 1; }; \
+			sleep 2; \
+		done; \
 		echo "   Emulator restarted."; \
 	fi
 	@$(QUIET) ionic-android-install -- \

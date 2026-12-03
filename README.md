@@ -15051,9 +15051,10 @@ manage it manually. Android emulators reach it via `10.0.2.2:4567`.
 
 ### Devices, knobs & logs
 
-- Defaults: Android AVD `Pixel_9_Pro`, iOS simulator `iPhone 16 Pro` - both
-  auto-booted when absent. Both are standard env vars (defaults live at the
-  top of the `Makefile`) - point them at your own devices:
+- Defaults: Android AVD `Pixel_9_Pro` (or, when that isn't installed, the
+  first AVD that is), iOS simulator `iPhone 16 Pro` - both auto-booted when
+  absent. Both are standard env vars (defaults live at the top of the
+  `Makefile`) - point them at your own devices:
   `AVD_NAME=My_AVD IOS_SIMULATOR="iPhone 15" make e2e-rn-android`.
 - `HEADLESS=1 make e2e-rn-android` runs the emulator CI-style (no window,
   software GPU); `VERBOSE_EMULATOR=1` streams `emulator.log` while booting.
@@ -15102,7 +15103,7 @@ What you need depends on how deep into the matrix you go:
 | C++ core | CMake + a C++17 toolchain (GTest is fetched by CMake) |
 | Fixtures / any e2e | ffmpeg + ffprobe (`brew install ffmpeg`) |
 | iOS | Xcode + an iPhone simulator; CocoaPods |
-| Android | Android SDK + NDK, `ANDROID_HOME`, an AVD named `Pixel_9_Pro` |
+| Android | Android SDK + NDK (found through `ANDROID_HOME`, `ANDROID_SDK_ROOT` or `~/Library/Android/sdk`), and an AVD (`Pixel_9_Pro` is preferred) |
 | RN e2e | Detox (dev dependency of `examples/rn`) + the platform toolchains |
 | Ionic e2e | Maestro CLI |
 | Flutter | Flutter SDK |
