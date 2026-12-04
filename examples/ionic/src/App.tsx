@@ -136,7 +136,8 @@ export default function App() {
   // existing UI assertions keep working in parallel).
   useEffect(() => {
     let cancelled = false;
-    let sub: { remove: () => void } | null = null;
+    let sub: { remove: () => Promise<void> } | null = null;
+    let rearmTimer: ReturnType<typeof setInterval> | undefined;
     const dispatch = (url: string | null | undefined) => {
       if (cancelled) return;
       // A no-op when already on that engine, so the launch URL that caused
@@ -148,13 +149,41 @@ export default function App() {
     };
     if (Capacitor.isNativePlatform()) {
       CapApp.getLaunchUrl().then((r) => dispatch(r?.url)).catch(() => {});
-      CapApp.addListener('appUrlOpen', (e: URLOpenListenerEvent) => dispatch(e.url))
-        .then((handle) => { sub = handle; });
+      // Capacitor's Android bridge drops every plugin listener when the page
+      // starts loading (BridgeWebViewClient.onPageStarted -> bridge.reset()),
+      // and on a slow emulator that lands after this effect has registered,
+      // so a test's deep link arrives to no listener and the test never runs.
+      // The App plugin keeps an unheard appUrlOpen until a listener is added,
+      // so re-adding ours for the app's first seconds recovers a link that
+      // fell in the gap. Serialised, so there is never more than one listener
+      // and a link is never dispatched twice.
+      let chain = Promise.resolve();
+      const arm = () => {
+        chain = chain.then(async () => {
+          const previous = sub;
+          sub = null;
+          await previous?.remove();
+          if (cancelled) return;
+          const handle = await CapApp.addListener('appUrlOpen', (e: URLOpenListenerEvent) => dispatch(e.url));
+          if (cancelled) await handle.remove();
+          else sub = handle;
+        }).catch(() => {});
+      };
+      arm();
+      let rearms = 0;
+      rearmTimer = setInterval(() => {
+        if (++rearms >= 10) clearInterval(rearmTimer);
+        arm();
+      }, 1000);
     } else if (typeof window !== 'undefined') {
       (window as unknown as { __mctest: typeof testRegistry }).__mctest = testRegistry;
       dispatch(window.location.href);
     }
-    return () => { cancelled = true; sub?.remove(); };
+    return () => {
+      cancelled = true;
+      clearInterval(rearmTimer);
+      void sub?.remove();
+    };
   }, []);
 
   if (initError) {
