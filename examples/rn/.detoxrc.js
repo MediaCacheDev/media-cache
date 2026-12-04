@@ -27,6 +27,13 @@ const variantArgs =
   (engine ? ` -PhermesEnabled=${engine !== "jsc"}` : "");
 const gradleArgs = abiArg + variantArgs;
 
+// The iOS counterpart of the ABI restriction above. Without a destination,
+// xcodebuild has no active architecture, so Debug's ONLY_ACTIVE_ARCH does
+// nothing: every pod is compiled for arm64 and x86_64 and then lipo'd, which
+// doubles the build's disk use (enough to fill a CI Mac's disk).
+const simulator = process.env.IOS_SIMULATOR || "iPhone 16 Pro";
+const iosDestination = ` -destination 'platform=iOS Simulator,name=${simulator}'`;
+
 /** @type {import('detox').DetoxConfig} */
 module.exports = {
   testRunner: {
@@ -58,14 +65,14 @@ module.exports = {
       binaryPath:
         "ios/build/Build/Products/Debug-iphonesimulator/MediaCacheDemo.app",
       build:
-        "xcodebuild -workspace ios/MediaCacheDemo.xcworkspace -scheme MediaCacheDemo -configuration Debug -sdk iphonesimulator -derivedDataPath ios/build",
+        `xcodebuild -workspace ios/MediaCacheDemo.xcworkspace -scheme MediaCacheDemo -configuration Debug -sdk iphonesimulator -derivedDataPath ios/build${iosDestination}`,
     },
     "ios.release": {
       type: "ios.app",
       binaryPath:
         "ios/build/Build/Products/Release-iphonesimulator/MediaCacheDemo.app",
       build:
-        "xcodebuild -workspace ios/MediaCacheDemo.xcworkspace -scheme MediaCacheDemo -configuration Release -sdk iphonesimulator -derivedDataPath ios/build",
+        `xcodebuild -workspace ios/MediaCacheDemo.xcworkspace -scheme MediaCacheDemo -configuration Release -sdk iphonesimulator -derivedDataPath ios/build${iosDestination}`,
     },
   },
 
@@ -78,7 +85,7 @@ module.exports = {
   devices: {
     simulator: {
       type: "ios.simulator",
-      device: { type: process.env.IOS_SIMULATOR || "iPhone 16 Pro" },
+      device: { type: simulator },
     },
     emulator: {
       type: "android.emulator",

@@ -261,6 +261,18 @@ jobs:
           if [ -f "$RUNNER_TEMP/mongo.pid" ]; then kill "$(cat "$RUNNER_TEMP/mongo.pid")" 2>/dev/null || true; fi
           rm -rf "$RUNNER_TEMP/mongo"
 
+      # The same machine runs the next suite: its installed apps, caches and
+      # media would otherwise stay on the device and keep their disk space.
+      # Only the device the suites run on; the Mac's other simulators are yours.
+      - name: Wipe the simulator
+        if: ${{ always() && inputs.runner != 'github' }}
+        run: |
+          xcrun simctl list devices | grep -F "    $IOS_SIMULATOR (" \
+            | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' | while read -r udid; do
+              xcrun simctl shutdown "$udid" 2>/dev/null || true
+              xcrun simctl erase "$udid"
+            done
+
       # The self-hosted runner reuses one checkout for every job, so without this
       # each suite's Pods and DerivedData pile up on top of the last.
       - name: Clean build output
