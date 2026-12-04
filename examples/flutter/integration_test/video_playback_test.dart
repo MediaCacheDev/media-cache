@@ -85,7 +85,9 @@ Future<String> _httpGet(String path) async {
   try {
     final req = await client.getUrl(Uri.parse('$_testServerBase$path'));
     final resp = await req.close();
-    return resp.transform(utf8.decoder).join();
+    // Awaited here, not returned: `finally` would otherwise force-close the
+    // client while the body is still arriving.
+    return await resp.transform(utf8.decoder).join();
   } finally {
     client.close(force: true);
   }
