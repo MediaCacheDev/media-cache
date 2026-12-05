@@ -166,9 +166,7 @@ RN_METRO_IOS := $(if $(findstring release,$(RN_DETOX_IOS)),,start-metro)
 # - and `tier3-jsi-index` fails unless the app is on the runtime asked for.
 # The builds read them from the environment make passes its command line into:
 # `.detoxrc.js` on Android, the Podfile on iOS. `start-metro` reads
-# RN_JS_ENGINE too, because Metro picks the bundle's syntax. On iOS a variant's
-# `pod install` rewrites the tracked `Podfile.lock`; the next default run's
-# `pod install` writes it back.
+# RN_JS_ENGINE too, because Metro picks the bundle's syntax.
 
 # ── Emulator UX knobs ─────────────────────────────────────────
 #

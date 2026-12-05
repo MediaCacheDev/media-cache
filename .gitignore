@@ -105,6 +105,14 @@ examples/flutter/linux/
 examples/flutter/macos/
 examples/flutter/windows/
 examples/flutter/web/
+# Tester-app lockfiles, as for Flutter above. The install targets republish our
+# packages at an unchanged version and scrub them from the lockfile first, and
+# a variant `pod install` rewrites Podfile.lock, so a tracked copy only churns.
+# Untracked, the apps resolve their dependencies fresh, as a new user's would;
+# the fragile ones are pinned exactly in each package.json.
+examples/rn/package-lock.json
+examples/rn/ios/Podfile.lock
+examples/ionic/package-lock.json
 examples/flutter/test/
 
 # React Native

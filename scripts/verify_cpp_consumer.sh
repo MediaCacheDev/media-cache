@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify_cpp_consumer.sh - prove libmediacache is consumable from outside the repo.
 #
-# The C++ core is distributed as source, consumed by CMake (RENAME_PLAN §13).
+# The C++ core is distributed as source, consumed by CMake.
 # Nothing in the repo's own build exercises that path - every SDK compiles the
 # sources directly - so this script stands in for an external project and
 # checks both supported entry points:
