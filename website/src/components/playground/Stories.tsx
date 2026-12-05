@@ -19,6 +19,7 @@
 
 import React, { useCallback, useState } from "react";
 
+import { DEMO_VIDEO_BYTES, DEMO_VIDEO_SECONDS } from "./origin/assets";
 import type { PlaygroundActions, VideoHandle } from "./types";
 import type { StageId } from "./state";
 import styles from "./playground.module.css";
@@ -59,13 +60,15 @@ async function waitForFullBuffer(video: VideoHandle | null, timeoutMs = 20000) {
 }
 
 /**
- * Slow the origin to a few times the video's own bitrate. Unthrottled, the
- * whole 720 KB arrives within a second of pressing play and there is nothing
- * to watch - the buffer bar is simply full. At 600 kbps against a ~190 kbps
- * encode it fills visibly ahead of the playhead, which is what fetch-ahead
- * actually looks like.
+ * Slow the origin to about three times the video's own bitrate. Unthrottled,
+ * the whole file arrives within a second or two of pressing play and there is
+ * nothing to watch - the buffer bar is simply full. At three times the encode
+ * it fills visibly ahead of the playhead, which is what fetch-ahead actually
+ * looks like. Worked out from the file, in the throttle's 1024-bit kilobits,
+ * so a re-encode cannot leave the stories starving or flooding it.
  */
-const STREAMING_KBPS = 600;
+const STREAMING_KBPS =
+  Math.round((3 * DEMO_VIDEO_BYTES * 8) / 1024 / DEMO_VIDEO_SECONDS / 100) * 100;
 
 /**
  * Every story sets the origin conditions it depends on, rather than inheriting

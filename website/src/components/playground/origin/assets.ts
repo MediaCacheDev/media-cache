@@ -3,19 +3,20 @@
  * and real image bytes.
  *
  * Both end up as a `Blob`, which is all the Range route needs - `blob.slice()`
- * is a view, not a copy, so serving a hundred ranges out of a 720 KB video
- * costs 720 KB once.
+ * is a view, not a copy, so serving a hundred ranges out of a 2.7 MB video
+ * costs 2.7 MB once.
  */
 
 /** Where the committed demo video lives, relative to the site's baseUrl. */
 export const DEMO_VIDEO_PATH = "media/playground-video.mp4";
 
 /**
- * The encode is pinned in scripts/generate_test_media.sh (H.264 Main@3.0 +
+ * The encode is pinned in scripts/generate_test_media.sh (H.264 Main@3.1 +
  * AAC-LC), so the codec string is a constant rather than something to probe.
- * MSE refuses a SourceBuffer without it.
+ * MSE refuses a SourceBuffer without it. Level 3.1, not the test fixtures'
+ * 3.0, because 960x540 is past what 3.0 allows.
  */
-export const DEMO_VIDEO_MIME = 'video/mp4; codecs="avc1.4D401E, mp4a.40.2"';
+export const DEMO_VIDEO_MIME = 'video/mp4; codecs="avc1.4D401F, mp4a.40.2"';
 
 /**
  * The fixture's shape, from the same pinned encode. The file is committed, so
@@ -27,7 +28,7 @@ export const DEMO_VIDEO_MIME = 'video/mp4; codecs="avc1.4D401E, mp4a.40.2"';
  * file is covered end to end by the window and nothing about seeking or
  * progressive download is observable.
  */
-export const DEMO_VIDEO_BYTES = 736_733;
+export const DEMO_VIDEO_BYTES = 2_856_192;
 export const DEMO_VIDEO_SECONDS = 30;
 
 /**

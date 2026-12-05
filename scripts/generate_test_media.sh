@@ -217,9 +217,13 @@ echo "── docs playground asset ──"
 # a seek could not land anywhere uncached - there was nothing left to
 # demonstrate. At 30 s a seek past the window leaves a real gap.
 #
-# 480x270 at 150 kbps keeps that ~720 KB, small enough to live in git. The
-# source is a synthetic test pattern, so the bitrate buys nothing but blocking
-# artefacts; bytes are what the playground is actually about.
+# The pattern is drawn at 480x270 and doubled with nearest-neighbour scaling
+# to 960x540: drawn at 960x540 directly, testsrc2's timecode stays the same
+# size in pixels and shrinks to a speck, and the doubled pixels are flat 2x2
+# blocks that compress far better. It plays at desktop width, where the old
+# 480x270 at 150 kbps read as broken rather than small. That needs level 3.1
+# (3.0 tops out near 720x480), so its codec string is avc1.4D401F - not the
+# fixtures' - and DEMO_VIDEO_MIME in the playground says so. ~2.7 MB.
 #
 # Only written when missing: ffmpeg output is not byte-reproducible across
 # versions, and a committed file that rewrites itself on every `make fixtures`
@@ -229,7 +233,9 @@ if [[ -f "$DOCS_ASSET" ]]; then
   echo "playground-video.mp4 present - delete it to regenerate"
 else
   mkdir -p "$(dirname "$DOCS_ASSET")"
-  $FF $(src 30 480x270) $V264 -b:v 150k -c:a aac -b:a 32k -movflags +faststart "$DOCS_ASSET"
+  $FF $(src 30 480x270) -vf scale=960:540:flags=neighbor \
+    -c:v libx264 -profile:v main -level 3.1 -pix_fmt yuv420p -g $GOP -keyint_min $GOP -sc_threshold 0 \
+    -preset slow -tune animation -crf 28 -c:a aac -b:a 32k -movflags +faststart "$DOCS_ASSET"
   echo "wrote $DOCS_ASSET"
 fi
 

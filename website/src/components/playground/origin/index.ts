@@ -226,8 +226,8 @@ export function createPlaygroundOrigin(): PlaygroundOrigin {
       // Content-Length is what the equivalent GET would have returned, which
       // is not what crossed the wire: a HEAD carries none of it, and neither
       // does a 304. The HUD's headline is "over the wire", so a body-less
-      // response has to count zero - three HEADs while warming this 720 KB
-      // file were reading as 2.2 MB of traffic.
+      // response has to count zero - three HEADs while warming the video
+      // were reading as three times its size in traffic.
       bytes: hasBody(method, response.status) ? declared : 0,
       ms: Math.round(performance.now() - startedAt),
     });
