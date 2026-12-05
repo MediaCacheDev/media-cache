@@ -742,28 +742,35 @@ html.docs-doc-id-configurator .theme-doc-footer {
 /* On a pill there is no label to sit beside, and an arrow on every pill
    would double the row's noise - so it waits on the pill's corner and
    shows on hover or keyboard focus. Bottom-right, because the template
-   mark has the top. */
+   mark has the top. In the theme's diamond, with the arrow turned back
+   upright inside it, like the template mark and the unseen-tab marker. */
 .cfg-pill-slot {
   position: relative;
   display: inline-flex;
 }
 
+/* Centred on the middle of the pill's 1.5px border: half the 15px box out,
+   less half the border back in. */
 .cfg-pill-slot > .cfg-doc-link {
   position: absolute;
-  right: -6px;
-  bottom: -6px;
+  right: -6.75px;
+  bottom: -6.75px;
   z-index: 1;
-  width: 18px;
-  height: 18px;
+  width: 15px;
+  height: 15px;
   margin: 0;
-  font-size: 12px;
+  font-size: 11px;
   color: var(--text);
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 50%;
+  transform: rotate(45deg);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease;
+}
+
+.cfg-pill-slot > .cfg-doc-link > svg {
+  transform: rotate(-45deg);
 }
 
 .cfg-pill-slot:hover > .cfg-doc-link,
