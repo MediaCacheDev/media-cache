@@ -12,9 +12,9 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 
 import { attachBodyMethods, attachInMemoryBody } from './attach-body-methods';
 import { base64ToArrayBuffer, stripFileUriScheme, toBase64 } from './bytes';
+import type { MediaCache } from './media-cache';
 import type {
   CompositeEntry,
-  MediaCache,
   StreamHandle,
   VideoMemberStore,
   WarmVideoSectionOptions,

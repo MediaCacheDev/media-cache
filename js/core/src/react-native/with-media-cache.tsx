@@ -69,7 +69,7 @@ import type {
   StoreEntry,
 } from "../state-store.js";
 import type { CacheBindingOptions } from "../cache-registry.js";
-import type { MediaCache } from "./backend.js";
+import type { MediaCache } from "./choose-media-cache.js";
 import {
   useCacheBackend,
   useCacheStoreContext,
@@ -95,7 +95,7 @@ export { CacheStoreContext, StoreProvider };
 
 // ─── Helpers ─────────────────────────────────────────────────
 
-type ValueOrSelector<P, T> = T | ((props: P) => T);
+export type ValueOrSelector<P, T> = T | ((props: P) => T);
 
 function resolve<P, T>(arg: ValueOrSelector<P, T>, props: P): T {
   return typeof arg === "function" ? (arg as (p: P) => T)(props) : arg;

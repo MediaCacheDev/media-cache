@@ -47,8 +47,8 @@ export function parseRangeHeader(
  * Build an HTTP 206 Partial Content response from a `Blob` slice.
  *
  * @param body        The sliced blob (already trimmed to the requested range).
- * @param start       Inclusive start byte.
- * @param end         Inclusive end byte.
+ * @param fromBytes   Inclusive start byte.
+ * @param toBytes     Inclusive end byte.
  * @param totalSize   Full resource size (used in `Content-Range`).
  * @param contentType MIME type for the `Content-Type` header.
  */

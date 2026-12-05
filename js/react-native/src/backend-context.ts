@@ -28,7 +28,7 @@
  * before the `catch` could run.
  */
 import { createContext } from "react";
-import type { MediaCache } from "./backend-contract";
+import type { MediaCache } from "./choose-media-cache";
 
 /**
  * Provider value shape for React Native - either a single backend

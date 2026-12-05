@@ -28,6 +28,8 @@ export {
   type MediaCachePlatforms,
   type MediaCacheSpec,
   type MediaCacheFrom,
+  type Built,
+  type NoExtraKeys,
 } from './media-cache';
 export type {
   CompositeEntry,
@@ -47,6 +49,9 @@ export {
   stampUri,
   deriveVersion,
   type CachedMediaState,
+  type CachedMediaStatus,
   type MediaWatcher,
 } from './use-cached-media';
 export { setAdaptiveLibs, type AdaptiveLibs } from './adaptive-libs';
+export type { PlayerHost } from './player-session';
+export { LOG_LEVELS } from './log-vocabulary';

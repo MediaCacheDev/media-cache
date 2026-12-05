@@ -93,6 +93,17 @@ export interface HlsLoaderConfig {
   highWaterMark?: number;
 }
 
+/** An instance of the loader class {@link createHlsCacheLoader} returns: hls.js's Loader contract. */
+export interface HlsCacheLoader {
+  context: HlsLoaderContext | null;
+  stats: HlsLoaderStats;
+  load(context: HlsLoaderContext, loaderConfig: HlsLoaderConfig, callbacks: HlsLoaderCallbacks): void;
+  abort(): void;
+  destroy(): void;
+  getCacheAge(): number | null;
+  getResponseHeader(name: string): string | null;
+}
+
 // ─── Helpers ──────────────────────────────────────────────────
 
 function freshStats(): HlsLoaderStats {
@@ -125,7 +136,7 @@ function classifyRequest(type?: string): "manifest" | "key" | "segment" {
  *
  * Returns a *class* (not an instance) - pass it to `new Hls({ loader: … })`.
  */
-export function createHlsCacheLoader(config: HlsCacheLoaderConfig) {
+export function createHlsCacheLoader(config: HlsCacheLoaderConfig): new () => HlsCacheLoader {
   const {
     cache,
     manifestTtl = 10,

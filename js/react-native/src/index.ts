@@ -44,7 +44,33 @@ export type {
   MediaCachePlatforms,
   MediaCacheSpec,
   MediaCacheFrom,
+  Built,
+  NoExtraKeys,
 } from './choose-media-cache';
+export type {
+  BackendCacheEvent,
+  BackendCachedMedia,
+  BackendCompositeEntry,
+  BackendCompositeMemberInfo,
+  BackendEventType,
+  BackendGetOptions,
+  BackendHandle,
+  BackendHandleControls,
+  BackendHandleState,
+  BackendHandleStatus,
+  BackendLog,
+  BackendMemberKind,
+  BackendPrefetchItem,
+  BackendProgressEvent,
+  BackendPutOptions,
+  BackendStreamHandle,
+  BackendStreamOptions,
+  BackendSubscribeOptions,
+  BackendVideoMemberStore,
+  BackendVideoMemberStoreConfig,
+  BackendWarmVideoSectionOptions,
+} from './backend-contract';
+export { LOG_LEVELS } from './log-vocabulary';
 export { Handle } from './Handle';
 export type { HandleState, HandleStatus, SubscribeOptions } from './Handle';
 

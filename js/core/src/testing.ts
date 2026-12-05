@@ -80,7 +80,7 @@ interface MockRoute {
   error: Error | null;
 }
 
-interface MockRouteBuilder {
+export interface MockRouteBuilder {
   respond(options: {
     status?: number;
     headers?: Record<string, string>;

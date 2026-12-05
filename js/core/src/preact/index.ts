@@ -32,6 +32,7 @@ export {
   withCachedEntry,
   withCacheDownload,
 } from "./with-media-cache.js";
+export type { ValueOrSelector } from "./with-media-cache.js";
 
 export type { PreactHooks } from "./types.js";
 export type { CachedMediaStatus, UseCachedMediaResult } from "./use-cached-media.js";

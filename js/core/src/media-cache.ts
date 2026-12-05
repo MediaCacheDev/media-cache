@@ -2952,7 +2952,7 @@ export interface MediaCache {
   /**
    * Subscribe to a cache-level event. Pass `opts` to throttle high-frequency
    * streams (`downloadProgress` / `cacheProgress`) at the cache level - same
-   * {@link HandleSubscribeOptions} semantics as `handle.on(...)`.
+   * {@link index!HandleSubscribeOptions} semantics as `handle.on(...)`.
    */
   on<K extends CacheEventType>(
     type: K,

@@ -1,4 +1,4 @@
-import type { Plugin, VueApi } from "./types.js";
+import type { VuePlugin, VueApi } from "./types.js";
 import {
   type CacheName,
   type CacheProviderValue,
@@ -24,7 +24,7 @@ export const CACHE_INJECT_KEY = Symbol("media-cache");
  * }));
  * ```
  */
-export function createCachePlugin(value: CacheProviderValue): Plugin {
+export function createCachePlugin(value: CacheProviderValue): VuePlugin {
   return {
     install(app: any) {
       app.provide(CACHE_INJECT_KEY, value);

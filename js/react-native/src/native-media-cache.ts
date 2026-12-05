@@ -51,7 +51,7 @@ import type {
   FailureRecord,
 } from './types';
 import { isPutFilePath } from './types';
-import type { MediaCache } from './backend-contract';
+import type { MediaCache } from './choose-media-cache';
 import { Handle, createHandle, makeThrottled } from './Handle';
 import type { SubscribeOptions } from './Handle';
 import { asError, createLog, type Log, type LogContext } from './logging';

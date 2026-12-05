@@ -206,7 +206,7 @@ export class GranularMemoryIndexAdapter implements IndexAdapter {
 }
 
 /** Minimal binary surface the blob-tier wrapper needs from a StorageAdapter. */
-interface BlobBackingStore {
+export interface BlobBackingStore {
   read(cacheKey: string): Promise<ArrayBuffer | null>;
   write(cacheKey: string, data: ArrayBuffer): Promise<void>;
   delete(cacheKey: string): Promise<void>;

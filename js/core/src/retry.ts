@@ -11,7 +11,8 @@ import {
   HttpError,
 } from "./errors.js";
 
-type BackoffKind = "fixed" | "exponential" | "linear";
+/** How the delay between retries grows. */
+export type BackoffKind = "fixed" | "exponential" | "linear";
 
 /** Fully-resolved HTTP-lane options (all fields concrete). */
 export interface HttpRetryOptions {

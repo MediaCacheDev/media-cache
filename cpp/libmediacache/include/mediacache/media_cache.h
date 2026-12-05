@@ -92,11 +92,11 @@ struct MediaCacheConfig {
     /**
      * On-disk layout for cached entries inside `basePath`. Defaults to
      * `Mirror` so the libmediacache C++ engine matches the JS Node
-     * `FilesystemStorageAdapter` byte-for-byte. See {@link StorageLayout}.
+     * `FilesystemStorageAdapter` byte-for-byte. See `StorageLayout`.
      */
     StorageLayout layout = StorageLayout::Mirror;
     /**
-     * Default {@link NamingStrategy} (as a string for ABI compatibility with
+     * Default `NamingStrategy` (as a string for ABI compatibility with
      * the JS surface): `"original"` (default - URL basename) or `"uuid"`.
      * Per-call `GetOptions::naming` always wins; this is the
      * fallback when the call-level value is empty. Mirrors
@@ -159,7 +159,7 @@ struct MediaCacheConfig {
     TransportTimeouts timeouts{kDefaultConnectTimeoutMs, kDefaultStallTimeoutMs};
     /**
      * Negative caching - stop re-requesting an asset that keeps failing.
-     * Off until `enabled` is set; see {@link NegativeCachePolicy}.
+     * Off until `enabled` is set; see `NegativeCachePolicy`.
      */
     NegativeCachePolicy negativeCache;
     std::shared_ptr<ConnectivityObserver> connectivity;
@@ -178,7 +178,7 @@ struct MediaCacheConfig {
     StoragePressureConfig storagePressure;
     /**
      * How a streamed video's bytes are laid out. `std::nullopt` (default) means
-     * "not specified", which resolves to {@link VideoShape::Whole} - one
+     * "not specified", which resolves to `VideoShape::Whole` - one
      * growable file - except where the storage adapter cannot honour it or
      * `videoEvictionMode` asks for `Chunk` (see `MediaCache::resolveVideoShapes`).
      *
@@ -189,7 +189,7 @@ struct MediaCacheConfig {
     std::optional<VideoShape> videoStorageMode;
     /**
      * What unit eviction reclaims from a video. `std::nullopt` (default) means
-     * "not specified", resolving to {@link VideoShape::Whole} - the whole video
+     * "not specified", resolving to `VideoShape::Whole` - the whole video
      * is one eviction candidate. `Chunk` makes individual chunks candidates and
      * is what turns on the per-write chunk-row bookkeeping, so it costs nothing
      * unless asked for.
@@ -263,7 +263,7 @@ struct MediaCacheConfig {
     /** Scalar config forwarded to the storage-adapter factory. */
     ScalarConfig storageAdapterConfig;
 
-    /** Metadata-index backend. Null → filesystem (entries/<h>.json + meta). */
+    /** Metadata-index backend. Null → filesystem (`entries/<h>.json` + meta). */
     std::shared_ptr<IIndexAdapter> indexAdapter;
     /** Factory type name for the index backend (e.g. "sqlite"). Empty → none. */
     std::string indexAdapterType;
@@ -422,7 +422,7 @@ public:
     bool has(const std::string& urlOrCacheKey);
     /**
      * Warm the cache with N URLs, low priority, fire-and-forget. See
-     * {@link StrategyEngine::prefetch}: each item runs the full `get()` path
+     * `StrategyEngine::prefetch`: each item runs the full `get()` path
      * (idempotent cache-first, real key resolution, honors merged options),
      * `shared` merges into each item (item wins; `tags` unioned; `cacheKey`
      * per-item only), and `priority` defaults to `Low`.
@@ -450,7 +450,7 @@ public:
 
     /**
      * Fetch the most recent version of a cached entry now, whatever its
-     * strategy or TTL - see {@link StrategyEngine::revalidate}. Blocks until
+     * strategy or TTL - see `StrategyEngine::revalidate`. Blocks until
      * the fetch settles.
      */
     RevalidateResult revalidate(const std::string& cacheKey, const RevalidateOptions& opts = {});
@@ -499,10 +499,10 @@ public:
      * `bytes`/`seconds` override `config.prefetchBytes`/`prefetchSeconds`; if
      * all are 0 the entry is registered and only the cheap head probe runs.
      *
-     * `variantPreference`/`maxBitrate` mirror {@link VariantSelector} as the
+     * `variantPreference`/`maxBitrate` mirror {@link mediacache::MediaCache::VariantSelector} as the
      * boundary-safe int pair (0 = highest, 1 = lowest, 2 = cap at `maxBitrate`
      * bits/sec). For an **adaptive** (`.m3u8`/`.mpd`) `url` the prefetch routes
-     * to {@link warmVideoSection} on a detached background thread - warming the
+     * to {@link mediacache::MediaCache::warmVideoSection()} on a detached background thread - warming the
      * selected rendition's segment window (`seconds`, or the whole video when
      * `0`) so the pre-warmed rendition matches the one the player's ABR cap
      * selects (warm⇄playback coherence, design §5). Ignored for progressive URLs.
@@ -667,7 +667,7 @@ public:
 
     /**
      * Withdraw one caller's interest in `cacheKey`, identified by the `requestId`
-     * that caller passed in its {@link GetOptions}, and stop the download only
+     * that caller passed in its `GetOptions`, and stop the download only
      * if nobody else is waiting on it.
      *
      * K concurrent `get()` calls for one key share a single transfer. Without an
@@ -694,12 +694,12 @@ public:
     RangeStore& rangeStore();
     /**
      * Layer-2 composite/member store (HLS/DASH + byte-range `get`). Built on the
-     * same {@link RangeStore}; see {@link CompositeStore}. One per cache.
+     * same `RangeStore`; see `CompositeStore`. One per cache.
      */
     CompositeStore& compositeStore();
 
     /**
-     * Build a per-video {@link VideoMemberStore} bound to this cache's
+     * Build a per-video `VideoMemberStore` bound to this cache's
      * composite/range storage, HTTP client and signed-URL policy. One instance
      * per video (per manifest parent key) - the HLS/DASH adapters and the iOS
      * `HlsProxyServer` create one to read/write/fetch segments as members.
@@ -715,7 +715,7 @@ public:
     std::unique_ptr<VideoMemberStore> createVideoMemberStore(
         VideoMemberStoreConfig config);
 
-    /** Outcome of {@link warmVideoSection}. `error` is empty on success. */
+    /** Outcome of {@link mediacache::MediaCache::warmVideoSection()}. `error` is empty on success. */
     struct WarmSectionResult {
         std::string parentCacheKey;   // single composite entry the members live under
         std::string format;      // "hls" | "dash" | "" (unresolved)
@@ -725,7 +725,7 @@ public:
     };
 
     /**
-     * Which rendition {@link warmVideoSection} materialises - the boundary-safe
+     * Which rendition {@link mediacache::MediaCache::warmVideoSection()} materialises - the boundary-safe
      * (no std::function) subset of the web `VariantSelector`. The JS predicate
      * form stays web-only; native exposes the declarative selectors that cross
      * the C / FFI / bridge boundary.

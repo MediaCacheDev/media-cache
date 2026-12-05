@@ -204,11 +204,10 @@ export function isPutFilePath(data: PutData): data is PutFilePath {
  * A strategy type: one of the built-ins, or the `type` of a custom
  * {@link Strategy}. This is what an entry persists.
  */
-export type CacheStrategy = BuiltInStrategyName | (string & {});
+export type CacheStrategy = import("./strategy.js").BuiltInStrategyName | (string & {});
 
 /** What a `strategy` option accepts: a type, a `{ type, …options }` descriptor, or a {@link Strategy} instance. */
 export type StrategyOption = import("./strategy.js").StrategyOption;
-type BuiltInStrategyName = import("./strategy.js").BuiltInStrategyName;
 type Strategy = import("./strategy.js").Strategy;
 
 /** Priority levels for download queue ordering. */
@@ -662,7 +661,7 @@ export interface MediaCacheConfig {
    * Where cached payloads are persisted. Optional - when omitted, the
    * cache picks a sensible default for the runtime:
    *
-   *   - Browser / Service Worker: {@link CacheApiStorageAdapter} (Cache API
+   *   - Browser / Service Worker: {@link web!CacheApiStorageAdapter} (Cache API
    *     bucket named `"mediacache"`).
    *   - Anywhere else (Node, React Native, tests with no Cache API): an
    *     in-memory adapter is used and a one-time warning is logged. Pass
@@ -1300,7 +1299,7 @@ export interface CompositeMembers {
  * read by **offset** (over the existing {@link RangeStore} machinery), with
  * chunk-level eviction. The general "one entry, many parts" primitive (HLS/DASH
  * segments, model-weight shards, tiled assets, sprite atlases, any grouped
- * multi-part resource). Returned by {@link MediaCache.composite}.
+ * multi-part resource). Returned by {@link index!MediaCache.composite}.
  */
 export interface CompositeEntry {
   /** Write `data` at byte `offset` (RangeStore chunk + child eviction entry). */
@@ -1404,7 +1403,7 @@ export interface CacheRequestOptions {
    * Opt-in HLS/DASH / composite knobs. **Absent** for normal image/json/file
    * gets. Presence (or a `range` / detected manifest URL) is what routes `get`
    * into the composite/member path; `get(manifestUrl, { composite })` forwards
-   * to {@link MediaCache.composite}.
+   * to {@link index!MediaCache.composite}.
    */
   composite?: CompositeRequestOptions;
 }
@@ -1855,7 +1854,7 @@ export interface Handle extends Promise<CachedMedia> {
    * handle settles (after terminal events fire); use `cache.on(...)` for
    * long-lived observation that outlives a single request.
    *
-   * Pass `opts` to throttle progress updates - see {@link HandleSubscribeOptions}.
+   * Pass `opts` to throttle progress updates - see {@link index!HandleSubscribeOptions}.
    *
    * @example
    * ```ts
@@ -2000,7 +1999,7 @@ export interface StreamHandle {
    * Feed an MSE MediaSource into `video` from the same cache (non-SW path).
    * Lazily loads the MSE video session so the core stays DOM-free, aborts the
    * head-warm session first so the two don't double-fetch, attaches to `video`
-   * and starts caching. Returns the {@link import("./video/mse-session.js").VideoSession}.
+   * and starts caching. Returns the {@link video!VideoSession}.
    *
    * Requires `mimeType` in the stream options (MSE needs the codec). Without
    * it, falls back to native `video.src = url` and returns `null` - note the
@@ -2033,7 +2032,7 @@ export interface StreamHandle {
   getTotalSize(): Promise<number>;
   /**
    * Tear down the handle: abort in-flight fetches/head-warm, destroy the
-   * attached MSE {@link VideoSession} (if any), and detach/reset the bound
+   * attached MSE {@link video!VideoSession} (if any), and detach/reset the bound
    * `<video>` element. Safe to call whether or not {@link attach} ran, and
    * more than once.
    */

@@ -132,17 +132,6 @@ public struct TransportRetryConfig: Sendable, Codable, Equatable {
     }
 }
 
-/// Two-lane retry policy, used both at the cache level and per-request.
-///
-/// The lanes are fully independent - each has its own `enabled` switch,
-/// retry cap, and backoff curve:
-/// - ``transport`` - connectivity failures (offline / DNS / timeout) with
-///   optional wait-for-online. **On by default.**
-/// - ``http`` - retryable HTTP error statuses (5xx / 408 / 429).
-///   **Off by default.**
-///
-/// Item-level overrides are sparse-merged per lane on top of the cache-level
-/// policy: any field you leave `nil` inherits from the cache default.
 /// Transport timeouts in milliseconds. There is no total-duration limit: a large
 /// download on a slow link is healthy as long as bytes keep arriving. A timeout
 /// is a retryable network error, so ``RetryConfig`` governs what happens next.
@@ -176,6 +165,17 @@ public struct TransportTimeouts: Sendable, Equatable {
     }
 }
 
+/// Two-lane retry policy, used both at the cache level and per-request.
+///
+/// The lanes are fully independent - each has its own `enabled` switch,
+/// retry cap, and backoff curve:
+/// - ``transport`` - connectivity failures (offline / DNS / timeout) with
+///   optional wait-for-online. **On by default.**
+/// - ``http`` - retryable HTTP error statuses (5xx / 408 / 429).
+///   **Off by default.**
+///
+/// Item-level overrides are sparse-merged per lane on top of the cache-level
+/// policy: any field you leave `nil` inherits from the cache default.
 public struct RetryConfig: Sendable, Codable, Equatable {
     public var transport: TransportRetryConfig?
     public var http: HttpRetryConfig?
@@ -604,7 +604,7 @@ public enum CacheLocation: String, Sendable {
     /// Resolve to an absolute path, creating the directory and excluding it
     /// from backup where that applies.
     ///
-    /// Delegates to ``MCPaths`` in the C layer rather than implementing the
+    /// Delegates to `MCPaths` in the C layer rather than implementing the
     /// mapping here, because the React Native and Flutter plugins are
     /// Objective-C++ and reach it there without importing a generated Swift
     /// header. One implementation, three bindings, no room to drift.
@@ -736,7 +736,7 @@ public struct CacheConfig: @unchecked Sendable {
     /// `layout` decides *how each entry is laid out below it* - the two
     /// layers are orthogonal.
     public let layout: String
-    /// Cache-level default ``CacheRequestOptions/naming`` applied when no
+    /// Cache-level default ``PutOptions/naming`` applied when no
     /// per-call override is supplied. Defaults to `"original"` (URL basename).
     public let naming: String
     /// When `true`, all server `Cache-Control` / `Expires` headers are ignored for every
@@ -1238,7 +1238,7 @@ public struct GetOptions: Sendable {
     /// set, the get serves the slice from cached bytes, gap-fills the missing
     /// sub-ranges over a ranged HTTP request, and persists them under the same
     /// key - enabling offline / partial playback and section warming. Read the
-    /// bytes back with ``MediaCache/readRange(key:fromBytes:toBytes:)`` (spans segments).
+    /// bytes back with ``MediaCache/readRange(cacheKey:fromBytes:toBytes:)`` (spans segments).
     /// `nil` (default) = whole-resource get.
     public let range: Range<Int64>?
     /// Optional SECONDS window for a slice get() of a progressive (single-file)
@@ -1248,12 +1248,12 @@ public struct GetOptions: Sendable {
     /// bytes proportionally (mirroring the web/JS core), then runs the byte
     /// path. Unresolvable (non-MP4 / no reachable moov / cache-only miss) →
     /// soft miss (`nil` result, no throw). For HLS/DASH seconds, warm via
-    /// ``MediaCache/warmVideoSection(_:url:fromSeconds:toSeconds:)`` instead.
+    /// ``MediaCache/warmVideoSection(_:url:fromSeconds:toSeconds:bitrate:)`` instead.
     public let rangeSeconds: Range<Double>?
     /// Opaque per-call identity for subscriber-aware cancellation, for hosts that
     /// mint their own - the Capacitor bridge does, because the handle a user
     /// cancels lives in JavaScript while the fetch runs down here. `0` (the
-    /// default) lets ``MediaCache/get(_:options:)`` mint one, which is what direct
+    /// default) lets ``MediaCache/get(_:options:)-8n3jj`` mint one, which is what direct
     /// Swift callers want; ``Handle/cancel()`` then uses whichever id was used.
     ///
     /// Only meaningful alongside ``MediaCache/cancelDownload(_:requestId:)``. It is
@@ -1315,8 +1315,8 @@ public struct PrefetchItem: Sendable {
     }
 }
 
-/// Options for the streaming verbs (``MediaCache/createSession(key:url:options:)``,
-/// ``MediaCache/stream(key:url:options:)``, ``MediaCache/prefetchStream(_:options:)``).
+/// Options for the streaming verbs (``MediaCache/createSession(cacheKey:url:options:)``,
+/// ``MediaCache/stream(cacheKey:url:options:)``, ``MediaCache/prefetchStream(_:options:)``).
 ///
 /// Swift structs can't inherit, so streaming composes a per-request ``GetOptions``
 /// bundle (`request`) with the streaming-only knobs that used to pollute
@@ -1405,7 +1405,7 @@ public struct CacheEntry: Sendable, Identifiable {
     public let videoEvictionMode: VideoShape?
     public let filename: String?
     /// Tags on this entry, as set by `put()` / `get()` and matched by
-    /// ``MediaCache/invalidate(tag:)``. Empty when untagged.
+    /// ``MediaCache/invalidateByTag(_:mode:)``. Empty when untagged.
     ///
     /// A property of the entry rather than a request default: an item carries
     /// tags regardless of what request shape created it. The native index and
@@ -1669,7 +1669,7 @@ public enum MediaCacheError: Error, Sendable {
     /// by the C++ core.
     case getFailed(message: String)
     /// `get()` was answered from a remembered failure and **no request was
-    /// made** - see ``NegativeCacheConfig``. Distinct from ``getFailed`` on
+    /// made** - see ``NegativeCacheConfig``. Distinct from ``getFailed(message:)`` on
     /// purpose: nothing was attempted, so retrying immediately will be
     /// suppressed too. ``MediaCache/getFailure(_:)`` has the detail, including
     /// when the asset will next be probed; ``MediaCache/clearFailure(_:)`` is
@@ -2099,7 +2099,7 @@ public final class MediaCache: @unchecked Sendable {
     // MARK: Prefetch
 
     /// Warm the cache with N whole files, low priority, fire-and-forget. Each
-    /// URL is fetched exactly like ``get(_:options:)`` (cache-first by default →
+    /// URL is fetched exactly like ``get(_:options:)-8n3jj`` (cache-first by default →
     /// **idempotent**, a no-op for already-fresh entries) at
     /// ``DownloadPriority/low`` unless the caller sets another priority
     /// explicitly. Returns immediately; failures never surface (fire-and-forget).
@@ -2156,9 +2156,9 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Run the blocking `MCNativeCache.get(...)` and convert the result
     /// to ``CachedMedia``. Called from ``Handle`` on a background
-    /// queue. Internal - the public surface is ``get(_:options:)``.
+    /// queue. Internal - the public surface is ``get(_:options:)-8n3jj``.
     ///
-    /// Throws ``MediaCacheError/cacheOnlyMiss(key:message:)`` /
+    /// Throws ``MediaCacheError/cacheOnlyMiss(cacheKey:message:)`` /
     /// ``MediaCacheError/getFailed(message:)`` when the C++ core reports a
     /// failure - aligns with the JS rejection contract ("response or throw").
     /// Returns `nil` only for soft misses (e.g. an unresolvable
@@ -2687,12 +2687,12 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Build a `Handle` without triggering a fetch. Useful when you want
     /// to attach per-key event listeners *before* another part of the
-    /// app calls ``get(_:options:)`` for the same `(url, options)` -
+    /// app calls ``get(_:options:)-8n3jj`` for the same `(url, options)` -
     /// guarantees the listeners are armed before any synchronous
     /// `cacheHit` event fires.
     ///
     /// For most callers, the canonical entry point is
-    /// ``get(_:options:)`` - its return value is already a `Handle`.
+    /// ``get(_:options:)-8n3jj`` - its return value is already a `Handle`.
     /// Use this overload only when you explicitly want subscription
     /// without a fetch.
     public func handle(for url: String, options: GetOptions = GetOptions()) -> Handle {
@@ -3094,7 +3094,7 @@ public final class MediaCache: @unchecked Sendable {
                                   intervalMs: Int32(intervalMs), minBytes: minBytes)
     }
 
-    /// Remove a cadence override set via ``setProgressCadence(kind:key:intervalMs:minBytes:)``;
+    /// Remove a cadence override set via ``setProgressCadence(kind:cacheKey:intervalMs:minBytes:)``;
     /// relaxes the producer back to the configured default.
     public func clearProgressCadence(kind: Int, cacheKey: String) {
         native.clearProgressCadence(Int32(kind), cacheKey: cacheKey)
@@ -3111,8 +3111,8 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Read a byte range `[fromBytes, toBytes)` (toBytes EXCLUSIVE) from a cached key,
     /// spanning segments for chunked/segmented storage. Cross-platform-named
-    /// counterpart of ``readBlocking(key:fromBytes:toBytes:)`` and the canonical way to
-    /// read bytes written by a byte-range ``get(_:options:)`` (whose result
+    /// counterpart of ``readBlocking(cacheKey:fromBytes:toBytes:)`` and the canonical way to
+    /// read bytes written by a byte-range ``get(_:options:)-8n3jj`` (whose result
     /// `uri` is empty for segmented keys). Returns `nil` if the bytes are not
     /// fully present.
     public func readRange(cacheKey: String, fromBytes: Int64, toBytes: Int64) -> Data? {
@@ -3123,7 +3123,7 @@ public final class MediaCache: @unchecked Sendable {
     /// a single ``StreamingSessionOptions`` bundle. Makes the streamed video a
     /// first-class cache entry that honours the same `ttl`/`tags`/`headers`/
     /// `priority`/`retry`/`resolveSignedUrl`/`pinned` options as
-    /// ``get(_:options:)`` (via `options.request`), plus the streaming-only
+    /// ``get(_:options:)-8n3jj`` (via `options.request`), plus the streaming-only
     /// knobs (`downloadMode`/`prefetchBytes`/`prefetchSeconds`/`fetchAheadSeconds`/
     /// `videoStorageMode`/`videoEvictionMode`/`chunkSizeBytes`). The session's
     /// cache strategy is taken from `options.request.strategy`.
@@ -3137,7 +3137,7 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Legacy convenience: create a streaming session from a download mode and an
     /// optional strategy, without the full option bundle. Retained for callers
-    /// that only need the simple case; prefer ``createSession(key:url:options:)``.
+    /// that only need the simple case; prefer ``createSession(cacheKey:url:options:)``.
     public func createSession(cacheKey: String, url: String,
                               downloadMode: VideoDownloadMode,
                               strategy: CacheStrategy? = nil) -> StreamingSession {
@@ -3151,8 +3151,8 @@ public final class MediaCache: @unchecked Sendable {
     /// streaming session (registering `cacheKey` as a first-class cache entry and
     /// auto-warming the head from `options.prefetchBytes`/`prefetchSeconds`) and
     /// returns the ``StreamingSession`` handle. A thin, web-symmetric alias for
-    /// ``createSession(key:url:options:)``. For feed warming without keeping a
-    /// session open, prefer ``prefetchStream``.
+    /// ``createSession(cacheKey:url:options:)``. For feed warming without keeping a
+    /// session open, prefer ``prefetchStream(_:options:)``.
     public func stream(cacheKey: String, url: String,
                        options: StreamingSessionOptions = .init()) -> StreamingSession {
         createSession(cacheKey: cacheKey, url: url, options: options)
@@ -3163,7 +3163,7 @@ public final class MediaCache: @unchecked Sendable {
     /// entry (so the warmed bytes obey TTL/tags/eviction and the manifest is
     /// written) and warms just its head - `options.prefetchBytes` (preferred) or
     /// `options.prefetchSeconds` of the start - then forgets it. No session is
-    /// kept open; a later ``createSession`` for the same key resumes from the
+    /// kept open; a later ``createSession(cacheKey:url:options:)`` for the same key resumes from the
     /// cached head. Ideal for warming many near-viewport feed items cheaply.
     /// Url-first form: the cache key comes from `options.request.cacheKey`
     /// (falling back to the URL), matching `cache.get`/`prefetch` and the JS
@@ -3437,7 +3437,7 @@ public final class StreamingSession: @unchecked Sendable {
 
     /// Reads what this session streams, waiting for the bytes to land. A
     /// network-only session's bytes live only in its memory buffer, so they
-    /// are read here and never by ``MediaCache/readBlocking(key:fromBytes:toBytes:)``.
+    /// are read here and never by ``MediaCache/readBlocking(cacheKey:fromBytes:toBytes:)``.
     public func read(fromBytes: Int64, toBytes: Int64) -> Data? {
         nativeCache.readBlockingSession(session, fromBytes: fromBytes, toBytes: toBytes)
     }
@@ -3678,7 +3678,7 @@ public final class VideoMemberStore: @unchecked Sendable {
     }
 
     /// Underlying Obj-C++ store, for cache-level ops like
-    /// ``MediaCache/warmVideoSection(_:url:fromSeconds:toSeconds:)``.
+    /// ``MediaCache/warmVideoSection(_:url:fromSeconds:toSeconds:bitrate:)``.
     internal var nativeStore: MCVideoMemberStore { store }
 
     /// Note a request so the parent key / master manifest can be established.

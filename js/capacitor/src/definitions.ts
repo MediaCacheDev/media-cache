@@ -1,7 +1,7 @@
-import type { LogLevel } from './log-vocabulary';
-import type { Logger } from './logging';
+import type { EmittableLevel, LogLevel } from './log-vocabulary';
+import type { LogContext, Logger } from './logging';
 
-export type { LogLevel, Logger };
+export type { EmittableLevel, LogContext, LogLevel, Logger };
 
 /** The strategy types the library ships. */
 export type BuiltInStrategyName =

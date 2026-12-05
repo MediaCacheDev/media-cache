@@ -40,7 +40,7 @@
  * ```
  */
 
-import type { MediaCache } from './contract';
+import type { MediaCache } from './media-cache';
 import type {
   CachedMedia,
   CachedMediaWire,

@@ -21,8 +21,8 @@ import { RANGE_DATA_SOURCE_NAME, registerRangeDataSource } from "../range-source
 import { toFacadeEntry } from "../facade-entry.js";
 import { toFacadeRevalidateResult, toFacadeStats, toFacadeSyncResult } from "../facade-types.js";
 import { VideoMemberStore as CoreVideoMemberStore } from "../video/video-member-store.js";
+import type { MediaCache } from "./choose-media-cache.js";
 import type {
-  MediaCache,
   BackendGetOptions,
   BackendPrefetchItem,
   BackendPutOptions,

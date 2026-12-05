@@ -61,7 +61,7 @@ export interface BlobUtilStorageConfig {
  * Uses `ascii` encoding (raw byte arrays) instead of base64, avoiding the
  * 33% memory inflation and encode/decode CPU cost of base64 on every read/write.
  *
- * For files larger than {@link CHUNK_SIZE}, writes are chunked via `appendFile`
+ * For files larger than `CHUNK_SIZE` (64 KiB), writes are chunked via `appendFile`
  * to keep peak bridge transfer size bounded.
  */
 export class BlobUtilStorageAdapter implements StorageAdapter {

@@ -71,7 +71,7 @@ export interface VideoMemberStore {
   close(): Promise<void>;
 }
 
-/** Options for {@link MediaCache.warmVideoSection}. */
+/** Options for `MediaCache.warmVideoSection`. */
 export interface WarmVideoSectionOptions {
   /** Window start; omit both ends to warm the whole video. */
   fromSeconds?: number;

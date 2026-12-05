@@ -87,7 +87,7 @@ export { CacheStoreContext, StoreProvider };
  * for the static case while still letting class-component props flow
  * into key / URL resolution.
  */
-type ValueOrSelector<P, T> = T | ((props: P) => T);
+export type ValueOrSelector<P, T> = T | ((props: P) => T);
 
 function resolve<P, T>(arg: ValueOrSelector<P, T>, props: P): T {
   return typeof arg === "function" ? (arg as (p: P) => T)(props) : arg;

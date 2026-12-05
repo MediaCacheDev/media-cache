@@ -18,6 +18,7 @@ export {
 } from "./use-cache-state.js";
 
 export type {
+  CachedMediaAccessor,
   CachedMediaState,
   CachedMediaStatus,
   CreateCachedMediaOptions,

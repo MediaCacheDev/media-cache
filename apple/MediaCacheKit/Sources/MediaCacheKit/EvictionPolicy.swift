@@ -41,7 +41,7 @@ public class EvictionPolicy: @unchecked Sendable {
 /// built-ins keep meaning the built-in. Each time a `MediaCache` is
 /// constructed (including from background sweeps), a fresh instance is created
 /// through the registry - no stale pointers.
-public final class NativeCustomEvictionPolicy: EvictionPolicy {
+public final class NativeCustomEvictionPolicy: EvictionPolicy, @unchecked Sendable {
     /// Config values may be `Int64` / `Int`, `Double`, `String`, or `Bool`.
     public let config: [String: Any]
 
@@ -93,7 +93,7 @@ extension BuiltInEvictionPolicyProtocol {
 
 // MARK: - LRU
 
-public final class LRUEvictionPolicy: EvictionPolicy, BuiltInEvictionPolicyProtocol {
+public final class LRUEvictionPolicy: EvictionPolicy, BuiltInEvictionPolicyProtocol, @unchecked Sendable {
     internal var nativeType: Int32 { 0 }
 
     public init() {
@@ -103,7 +103,7 @@ public final class LRUEvictionPolicy: EvictionPolicy, BuiltInEvictionPolicyProto
 
 // MARK: - LFU
 
-public final class LFUEvictionPolicy: EvictionPolicy, BuiltInEvictionPolicyProtocol {
+public final class LFUEvictionPolicy: EvictionPolicy, BuiltInEvictionPolicyProtocol, @unchecked Sendable {
     internal var nativeType: Int32 { 1 }
 
     public init() {
@@ -129,7 +129,7 @@ public struct DecayEvictionConfig: Sendable {
     }
 }
 
-public final class DecayEvictionPolicy: EvictionPolicy, BuiltInEvictionPolicyProtocol {
+public final class DecayEvictionPolicy: EvictionPolicy, BuiltInEvictionPolicyProtocol, @unchecked Sendable {
     internal var nativeType: Int32 { 2 }
     internal var decayHalfLifeMs: Int64 { config.decayHalfLifeMs }
     internal var sizeWeight: Double { config.sizeWeight }

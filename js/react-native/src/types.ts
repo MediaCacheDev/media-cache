@@ -1,7 +1,7 @@
-import type { LogLevel } from './log-vocabulary';
-import type { Logger } from './logging';
+import type { EmittableLevel, LogLevel } from './log-vocabulary';
+import type { LogContext, Logger } from './logging';
 
-export type { LogLevel, Logger };
+export type { EmittableLevel, LogContext, LogLevel, Logger };
 
 /** The strategy types the library ships. */
 export type BuiltInStrategyName =
@@ -1277,7 +1277,7 @@ export interface NativeMediaCacheConfig {
    */
   layout?: 'mirror' | 'flat' | 'hashed';
   /**
-   * Default {@link CacheRequestOptions.naming} applied when no per-call
+   * Default {@link PutOptions.naming} applied when no per-call
    * override is supplied. Defaults to `"original"` (URL basename).
    */
   naming?: 'original' | 'uuid';
@@ -1535,7 +1535,7 @@ export interface StreamHandle {
 }
 
 /**
- * Per-request options for {@link MediaCache.createStreamingSession} - the same
+ * Per-request options for {@link NativeMediaCache.createStreamingSession} - the same
  * `GetOptions` set used by `get()` (strategy/ttl/tags/headers/priority/retry/
  * pinned/resolveSignedUrl/...), making the streamed video a first-class cache
  * entry, plus the per-call video shape.
@@ -1720,7 +1720,7 @@ export interface MediaCacheNativeModule {
   /**
    * Installs the JSI fast path for `CachedMedia` body methods. Synchronous;
    * may be absent on old-arch / pre-3.x builds, in which case JS body methods
-   * fall back to `fetch(src)`. See {@link tryInstallJSI}.
+   * fall back to `fetch(src)`. See `tryInstallJSI`.
    */
   installJSI?: () => boolean;
 
@@ -1728,7 +1728,7 @@ export interface MediaCacheNativeModule {
    * Bridge fallback for body-method reads when JSI isn't available.
    * Returns the cached entry's bytes as a base64 string. Optional because
    * older native module builds (or non-RN test mocks) may not implement it.
-   * See {@link readCachedBytes} for the priority chain.
+   * See `readCachedBytes` for the priority chain.
    */
   readBytes?: (instanceId: number, cacheKey: string) => Promise<string>;
 

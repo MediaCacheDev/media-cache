@@ -6,8 +6,15 @@ export type {
   MediaCachePlatforms,
   MediaCacheSpec,
   MediaCacheFrom,
+  Built,
+  NoExtraKeys,
 } from "./choose-media-cache.js";
 export type {
+  BackendHandle,
+  BackendHandleControls,
+  BackendHandleState,
+  BackendHandleStatus,
+  BackendLog,
   BackendGetOptions,
   BackendPrefetchItem,
   BackendPutOptions,
@@ -120,6 +127,7 @@ export {
   withCachedEntry,
   withCacheDownload,
 } from "./with-media-cache.js";
+export type { ValueOrSelector } from "./with-media-cache.js";
 
 // Video components for react-native-web. These render a `<video>` element over
 // the JS engine, which is why they ship here rather than in the binding -
@@ -166,6 +174,7 @@ export type {
   BlobUtil,
   BlobUtilStorageConfig,
   BlobUtilStorageLocation,
+  BlobUtilFetchTask,
 } from "./storage/blob-util-storage.js";
 export type {
   RNFS,
@@ -176,7 +185,11 @@ export type {
   PlayerAdapter,
   PlayerAdapterConfig,
   MemoryPressureLevel,
+  RNFSDownloadOptions,
+  RNFSDownloadResult,
+  RNFSDownloadBeginCallbackResult,
+  RNFSDownloadProgressCallbackResult,
 } from "./types.js";
 
 export type { UseCachedVideoResult } from "./hooks.js";
-export type { MemoryPressureHandler } from "./memory-pressure.js";
+export type { MemoryPressureHandler, MemoryPressureConfig } from "./memory-pressure.js";

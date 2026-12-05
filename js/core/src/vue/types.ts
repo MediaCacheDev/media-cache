@@ -1,11 +1,11 @@
 export type Ref<T> = { value: T };
-export type Plugin = { install: (app: any) => void };
-export type WatchSource<T> = Ref<T> | (() => T);
+export type VuePlugin = { install: (app: any) => void };
+export type VueWatchSource<T> = Ref<T> | (() => T);
 
 export interface VueApi {
   ref<T>(value: T): Ref<T>;
   watch(
-    source: WatchSource<any> | WatchSource<any>[],
+    source: VueWatchSource<any> | VueWatchSource<any>[],
     cb: () => void,
     options?: { immediate?: boolean }
   ): () => void;

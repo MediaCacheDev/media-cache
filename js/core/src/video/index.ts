@@ -12,6 +12,8 @@ export type {
   Mp4Layout,
   KeyframeEntry,
   Mp4TrackInfo,
+  StscEntry,
+  CttsEntry,
 } from "./mp4-parser.js";
 
 export { createStreamingSession } from "./streaming-cache.js";
@@ -22,6 +24,7 @@ export type {
   StreamingCacheConfig,
   StreamingSession,
 } from "./streaming-cache.js";
+export type { SessionRangeStore } from "./memory-range-store.js";
 
 export type {
   StreamingAdapterConfig,
@@ -57,6 +60,7 @@ export {
   dashVariantInfo,
 } from "./manifest-plan.js";
 export type { BitratePreference } from "./manifest-plan.js";
+export type { VariantInfo } from "../types.js";
 
 export { createAdaptiveStream, detectAdaptiveFormat } from "./adaptive-player.js";
 export type {
@@ -72,6 +76,8 @@ export type {
   VideoSessionConfig,
   VideoSessionEventType,
   VideoSessionEvent,
+  VideoSessionEventMap,
+  VideoEventListener,
   CacheProgressEvent,
   FeedProgressEvent,
   CompleteEvent,

@@ -104,7 +104,7 @@ public struct SubscribeOptions: Sendable {
 
 // MARK: - Handle
 
-/// Per-item handle returned by ``MediaCache/get(_:)`` and friends.
+/// Per-item handle returned by ``MediaCache/get(_:options:)-8n3jj`` and friends.
 /// Mirrors the JS `Handle` shape - bundles the resolved cache
 /// key with an awaitable result and a per-key event surface so callers
 /// don't juggle key strings or filter cache-level event streams.
@@ -247,7 +247,7 @@ public final class Handle: @unchecked Sendable {
     /// Awaitable result - the JS-equivalent of `await handle`. Resolves
     /// to the resolved entry. Throws when the strategy cannot produce a
     /// result: ``MediaCacheError/getFailed(message:)`` for a failed download
-    /// with nothing servable cached, ``MediaCacheError/cacheOnlyMiss(key:message:)``
+    /// with nothing servable cached, ``MediaCacheError/cacheOnlyMiss(cacheKey:message:)``
     /// for a `.cacheOnly` miss, or `CancellationError` after ``cancel()``.
     /// The same failure is mirrored into ``state`` (`status == .error`,
     /// `error` set) for consumers that prefer observing over try/catch.
@@ -265,7 +265,7 @@ public final class Handle: @unchecked Sendable {
 
     /// Convenience: `try await handle.src` - playable URL only. `nil`
     /// when the handle resolves to no entry (soft miss). A `.cacheOnly`
-    /// miss throws ``MediaCacheError/cacheOnlyMiss(key:message:)`` instead.
+    /// miss throws ``MediaCacheError/cacheOnlyMiss(cacheKey:message:)`` instead.
     public var src: String? {
         get async throws { try await task.value?.src }
     }
@@ -548,7 +548,7 @@ public final class Handle: @unchecked Sendable {
 extension MediaCache {
     /// Internal Handle factory - public by virtue of being on
     /// `MediaCache`, but the recommended entry point is
-    /// ``MediaCache/get(_:options:)``.
+    /// ``MediaCache/get(_:options:)-8n3jj``.
     internal func makeHandle(url: String, options: GetOptions) -> Handle {
         return Handle(cache: self, url: url, options: options)
     }

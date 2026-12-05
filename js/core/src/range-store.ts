@@ -79,7 +79,7 @@ export interface RangeStoreConfig {
    * the console, quietly adapting something nobody chose does not.
    */
   modeExplicit?: boolean;
-  /** Fixed segment size for `"segmented"` mode. Default {@link DEFAULT_SEGMENT_SIZE}. */
+  /** Fixed segment size for `"segmented"` mode, in bytes. Default 4 MiB (`DEFAULT_SEGMENT_SIZE`). */
   segmentSize?: number;
 }
 

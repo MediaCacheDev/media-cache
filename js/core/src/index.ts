@@ -75,7 +75,13 @@ export {
   PlatformError,
   StorageError,
 } from "./errors.js";
-export type { IndexAdapter, IndexCapabilities, IndexQueryDescriptor, IndexEvictionFilters } from "./index-storage.js";
+export type {
+  BlobBackingStore,
+  IndexAdapter,
+  IndexCapabilities,
+  IndexQueryDescriptor,
+  IndexEvictionFilters,
+} from "./index-storage.js";
 export {
   MemoryIndexAdapter,
   GranularMemoryIndexAdapter,
@@ -99,6 +105,7 @@ export {
 } from "./cache-key.js";
 export { withRetry, computeDelay, resolveRetryOptions } from "./retry.js";
 export type {
+  BackoffKind,
   RetryOptions,
   HttpRetryOptions,
   TransportRetryOptions,
@@ -113,6 +120,7 @@ export type { StatusCodeRetryConfig as RetryStatusCodeConfig } from "./types.js"
 // else here exists so it can implement, test and inspect that sink.
 export type {
   EmittableLevel,
+  Log,
   LogContext,
   LogEventName,
   Logger,
@@ -160,6 +168,7 @@ export type {
 export type { RequestDefaults } from "./types.js";
 export { RangeMap } from "./range-map.js";
 export { RangeStore } from "./range-store.js";
+export type { RangeManifest, RangeManifestMeta, RangeStoreConfig } from "./range-store.js";
 export { TeeBuffer, computeTeeCapacity } from "./tee-buffer.js";
 export type { TeeBufferConfig } from "./tee-buffer.js";
 export { MemoryReadCache, createMemoryReadCacheAdapter } from "./memory-read-cache.js";
@@ -181,8 +190,8 @@ export type {
   DownloadState,
   StoreEntry,
   ResolveOptions,
-  SignedUrlResult,
-  SignedUrlResolver,
+  StoreResolveResult,
+  InMemoryBody,
   SubscribeCacheKeyOptions,
 } from "./state-store.js";
 export {
@@ -250,6 +259,18 @@ export type {
   StatusNegativeCacheConfig,
   FailureRecord,
   CacheRequestOptions,
+  SignedUrlResult,
+  SignedUrlResolver,
+  ProactiveSweepConfig,
+  IdleCacheDecayConfig,
+  CompositeOptions,
+  CompositeRequestOptions,
+  CompositeEntry,
+  CompositeMembers,
+  MemberWriteOptions,
+  CompositeMemberInfo,
+  DownloadMode,
+  VideoStorageMode,
   // The `range` option's own type, and its two arms. Public on
   // `CacheRequestOptions` and `StreamOptions` but unexported until now, so a
   // caller could pass a range and not name one.
@@ -265,9 +286,14 @@ export type {
   WarmVideoSectionOptions,
   WarmVideoSectionResult,
   StreamEventMap,
+  StreamSubscribeOptions,
   StreamCacheProgressEvent,
   StreamCompleteEvent,
   StreamErrorEvent,
+  StreamPlaybackEvent,
+  StreamSeekEvent,
+  StreamPhaseChangeEvent,
+  StreamPrefetchReadyEvent,
   VideoShape,
   HandleStatus,
   HandleState,
@@ -280,6 +306,7 @@ export type {
   CacheEvent,
   CacheEventMap,
   CacheDownloadProgressEvent,
+  CacheDownloadCompletedEvent,
   CacheDownloadFailedEvent,
   CacheHitEvent,
   CacheMissEvent,

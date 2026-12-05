@@ -13,8 +13,11 @@ import type {
   StrategyOption,
   Priority,
   RetryConfig,
+  SignedUrlResolver,
 } from "./types.js";
 import type { MediaCache } from "./media-cache.js";
+
+export type { SignedUrlResult, SignedUrlResolver } from "./types.js";
 
 // ─── Types ───────────────────────────────────────────────
 
@@ -32,7 +35,7 @@ export interface DownloadState {
 /**
  * Throttle / coalesce options for {@link subscribeCacheKeyThrottled}.
  *
- * Mirrors the shape of {@link HandleSubscribeOptions} that controls
+ * Mirrors the shape of {@link index!HandleSubscribeOptions} that controls
  * `handle.on('progress', cb, opts)` so consumers see a consistent
  * vocabulary across the per-handle and per-store subscription paths.
  *
@@ -212,15 +215,6 @@ export interface CacheSnapshot {
   activeCount: number;
   lastEvent: CacheEvent | null;
 }
-
-/** Signed URL resolver - returns a concrete URL and optional expiry. */
-export interface SignedUrlResult {
-  url: string;
-  expiresAt?: number;
-}
-
-/** Resolver function for signed URLs. */
-export type SignedUrlResolver = (cacheKey: string) => SignedUrlResult | Promise<SignedUrlResult>;
 
 /**
  * Options for resolve().

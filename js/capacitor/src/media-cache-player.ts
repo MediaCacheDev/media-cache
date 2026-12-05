@@ -1,4 +1,4 @@
-import type { MediaCache } from './contract';
+import type { MediaCache } from './media-cache';
 import type { CacheStrategy, StreamingSessionOptions, VideoShape, VideoPlaybackEvent, VideoCacheProgressEvent } from './definitions';
 import { NativeMediaCache } from './native-media-cache';
 import type { PlayerHost, PlayerRequest, PlayerSession } from './player-session';

@@ -164,6 +164,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
   /** Silent under a partial test double that supplied no logger. */
   private _log: Log = silentLog;
 
+  /** @internal Built by the cache; apps receive a handle rather than constructing one. */
   constructor(init: HandleInit) {
     // Callers pass these around detached - `cancelRef.current = handle.cancel`,
     // `onClick={handle.cancel}` - which the JS core's handle, built from

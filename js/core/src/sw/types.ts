@@ -12,7 +12,7 @@ export interface SWStorageAdapter {
 
 /**
  * Range serving configuration for streamed video, backed by a `RangeStore`
- * over any worker-visible {@link import("../types.js").StorageAdapter}.
+ * over any worker-visible {@link index!StorageAdapter}.
  *
  * When set on `SWHandlerConfig.rangeStorage`, the SW intercepts matching
  * requests and serves `206 Partial Content` from the cache, transparently

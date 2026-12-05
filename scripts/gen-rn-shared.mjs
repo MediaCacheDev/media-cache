@@ -79,7 +79,7 @@ const SOURCES = [
     note:
       "The provider both packages' components read. Copied rather than\n" +
       "// imported - the context itself is shared through a global, see the file.",
-    specifiers: { "./backend.js": "./backend-contract" },
+    specifiers: { "./choose-media-cache.js": "./choose-media-cache" },
   },
   {
     source: "js/core/src/react-native/choose-media-cache.ts",

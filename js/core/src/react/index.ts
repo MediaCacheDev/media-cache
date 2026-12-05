@@ -22,6 +22,7 @@ export {
   withCachedEntry,
   withCacheDownload,
 } from "./with-media-cache.js";
+export type { ValueOrSelector } from "./with-media-cache.js";
 
 export type {
   UseCachedMediaResult,

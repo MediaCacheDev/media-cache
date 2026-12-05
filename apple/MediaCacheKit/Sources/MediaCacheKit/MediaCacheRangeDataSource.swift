@@ -12,6 +12,7 @@ extension MediaCache {
     /// the player as well.
     ///
     /// - Parameters:
+    ///   - name: the name players use to read through this cache; ``rangeDataSourceName`` by default
     ///   - options: the streamed entries' options; `downloadMode` is `.progressive` by default
     ///   - keyFor: the cache key for a URL, for signed URLs whose query changes; the URL itself if nil
     /// - Returns: false if the app doesn't have range-source, which those players bring

@@ -153,7 +153,7 @@ export function useCacheStoreContext(
 
 // ─── Helpers ─────────────────────────────────────────────────
 
-type ValueOrSelector<P, T> = T | ((props: P) => T);
+export type ValueOrSelector<P, T> = T | ((props: P) => T);
 
 function resolve<P, T>(arg: ValueOrSelector<P, T>, props: P): T {
   return typeof arg === "function" ? (arg as (p: P) => T)(props) : arg;

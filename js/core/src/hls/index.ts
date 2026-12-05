@@ -5,6 +5,7 @@ export { createHlsCacheLoader } from "./hls-cache-loader.js";
 export type {
   HlsStreamType,
   HlsVariant,
+  HlsInitSegment,
   HlsSegment,
   HlsEncryptionKey,
   HlsMasterPlaylist,
@@ -18,6 +19,7 @@ export type {
 } from "./hls-plugin.js";
 
 export type {
+  HlsCacheLoader,
   HlsCacheLoaderConfig,
   HlsLoaderContext,
   HlsLoaderStats,

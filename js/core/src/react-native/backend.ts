@@ -85,7 +85,7 @@ export interface BackendGetOptions {
    * Byte range `{ fromBytes, toBytes }` (`toBytes` EXCLUSIVE) for a slice get - serves the
    * window from cached coverage, gap-fills the rest over a ranged HTTP request,
    * and persists it under the same key (offline / partial playback, section
-   * warming). Read it back with {@link MediaCache.readRange}. Omitted =
+   * warming). Read it back with `MediaCache.readRange`. Omitted =
    * whole-resource get. Maps to the JS-core `RangeRequest.{fromBytes,toBytes}`
    * (also end-exclusive) and the native `fromBytes/toBytes`.
    */
@@ -102,7 +102,7 @@ export interface BackendGetOptions {
 }
 
 /**
- * One entry in a per-item {@link MediaCache.prefetch} batch: a URL plus
+ * One entry in a per-item `MediaCache.prefetch` batch: a URL plus
  * its own optional {@link BackendGetOptions}. Item options win over the batch's
  * `sharedOptions` (except `tags`, which union), and a per-item `cacheKey` is
  * the ONLY place a prefetch cache key may be set - a shared `cacheKey` would
@@ -276,7 +276,7 @@ export interface BackendCompositeEntry {
 export type BackendMemberKind = "manifest" | "segment" | "key";
 
 /**
- * Config for a per-video member store ({@link MediaCache.createVideoMemberStore}).
+ * Config for a per-video member store (`MediaCache.createVideoMemberStore`).
  * Cross-backend mirror of the native `VideoMemberStoreConfig`. Any TTL left
  * `undefined` inherits the cache default; an omitted `resolveSignedUrl`
  * inherits the cache-level resolver.
@@ -377,7 +377,7 @@ export interface BackendHandleControls {
   setPriority(priority: Priority): void;
 
   /**
-   * {@link MediaCache.revalidate} for this handle's key, once its own request
+   * `MediaCache.revalidate` for this handle's key, once its own request
    * has settled.
    */
   revalidate(options?: { force?: boolean }): Promise<BackendRevalidateResult>;
@@ -388,7 +388,7 @@ export interface BackendHandleControls {
    * adapter that keeps no files), its `blob:` URLs on the JS engine.
    * Only this handle's - other handles on the key keep theirs. A no-op for a
    * file or a Service Worker URL; called before the fetch settles, it frees
-   * the result as it arrives. {@link MediaCache.release} frees a whole key.
+   * the result as it arrives. `MediaCache.release` frees a whole key.
    */
   release(): void;
 }
@@ -419,7 +419,7 @@ export interface BackendHandleState {
 export type BackendHandle = Promise<BackendCachedMedia> & BackendHandleControls;
 
 /**
- * Options for {@link MediaCache.warmVideoSection}: the window to warm, plus the
+ * Options for `MediaCache.warmVideoSection`: the window to warm, plus the
  * request options every member fetch inherits.
  *
  * Narrower than the core's own options, which also take per-class member TTLs
@@ -441,7 +441,7 @@ export interface BackendWarmVideoSectionOptions extends BackendGetOptions {
 }
 
 /**
- * Options for {@link MediaCache.stream} and {@link MediaCache.prefetchStream}.
+ * Options for `MediaCache.stream` and `MediaCache.prefetchStream`.
  *
  * The native session's eight fields, which are a strict subset of the core's
  * `StreamOptions` under the same names. The rest of the core's set drives the
@@ -468,7 +468,7 @@ export interface BackendStreamOptions extends BackendGetOptions {
 }
 
 /**
- * What {@link MediaCache.stream} resolves with: the session half of the two
+ * What `MediaCache.stream` resolves with: the session half of the two
  * engines' stream handles.
  *
  * Playback control stays on the core's web handle (`attach`, `play`, `seek`,
@@ -611,7 +611,7 @@ export interface MediaCache {
    */
   cancelDownload(cacheKey: string): Promise<void>;
 
-  /** {@link MediaCache.cancelDownload} for every download running or queued. */
+  /** `MediaCache.cancelDownload` for every download running or queued. */
   cancelAllDownloads(): Promise<void>;
 
   /** Persist the index now rather than on its next scheduled write. */

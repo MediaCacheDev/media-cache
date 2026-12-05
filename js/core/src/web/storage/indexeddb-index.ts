@@ -16,7 +16,7 @@ export interface IndexedDBIndexConfig {
 /**
  * Granular IndexedDB index adapter (design §9.4 tier 1/2, §9.6).
  *
- * Unlike the blob-tier {@link StorageBackedIndexAdapter} (one giant JSON value
+ * Unlike the blob-tier {@link index!StorageBackedIndexAdapter} (one giant JSON value
  * rewritten on every mutation), this stores **one record per cache entry** so a
  * single segment/access touches exactly one row - no whole-index rewrite. The
  * core (`MetadataStore`) detects `capabilities.granularEntries` and switches to

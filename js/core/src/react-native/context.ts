@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo } from "react";
-import type { MediaCache } from "./backend.js";
+import type { MediaCache } from "./choose-media-cache.js";
 import type { CacheStore } from "../state-store.js";
 import type {
   CacheBindingOptions,

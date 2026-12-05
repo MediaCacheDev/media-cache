@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import type { MediaCache } from "./choose-media-cache.js";
 import type {
-  MediaCache,
   BackendGetOptions,
   BackendCacheEvent,
   BackendCachedMedia,

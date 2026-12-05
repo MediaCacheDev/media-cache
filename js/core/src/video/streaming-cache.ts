@@ -50,7 +50,7 @@ export interface StreamingCacheConfig {
    * Cache strategy. When its streaming behaviour is "cache-only", network
    * fetches for missing ranges are skipped (offline mode). Under
    * "network-only" the session neither reads nor writes `rangeStore`: it
-   * holds what it fetches in a {@link MemoryRangeStore} (the one passed, if
+   * holds what it fetches in an in-memory range store (the one passed, if
    * `rangeStore` already is one) and never calls `onMetadataUpdate` or
    * `onRangeWritten`. Pass a custom strategy as its instance: there is no
    * registry here to resolve its type.

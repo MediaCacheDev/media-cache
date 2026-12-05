@@ -16,7 +16,7 @@ const VUEX_MUTATION_TYPES = {
 
 export { VUEX_MUTATION_TYPES };
 
-interface VuexStore {
+export interface VuexStore {
   registerModule(namespace: string, module: any): void;
   commit(type: string, payload?: any): void;
 }
@@ -97,7 +97,7 @@ export interface PiniaCacheState {
 }
 
 /** Minimal shape of an instantiated Pinia store that `sync()` needs. */
-interface PiniaStoreLike {
+export interface PiniaStoreLike {
   $patch(mutator: (state: PiniaCacheState) => void): void;
 }
 

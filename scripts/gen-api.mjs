@@ -423,7 +423,11 @@ function finishCApiTree(dir) {
       .replace(
         /\[([^\]]+)\]\(#(?:(?:class|struct|namespace|union|interface)[a-z0-9_]+|[a-z0-9_]+_8[ch](?:_source)?)\)/g,
         "$1",
-      );
+      )
+      // Doxygen autolinks names inside code spans, and Moxygen then wraps the
+      // whole link in backticks - `[name](#id)` - which renders as literal
+      // Markdown. Put the code span inside the link instead.
+      .replace(/`\[([^\]`]+)\]\((#[^)`]+)\)`/g, "[`$1`]($2)");
     fs.writeFileSync(full, patched);
   }
   const pkg = resolveApiPackage("libmediacache");

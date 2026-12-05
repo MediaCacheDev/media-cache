@@ -9,7 +9,7 @@ import type { StrategyOption } from "../types.js";
 
 /**
  * The part of {@link RangeStore} a streaming session reads and writes through.
- * Both the persistent store and {@link MemoryRangeStore} satisfy it.
+ * Both the persistent store and the in-memory `MemoryRangeStore` satisfy it.
  */
 export type SessionRangeStore = Pick<
   RangeStore,
@@ -19,7 +19,7 @@ export type SessionRangeStore = Pick<
 /**
  * Whether a stream under `strategy` fetches but may keep nothing - the
  * `network-only` case. Such a stream holds its bytes in a
- * {@link MemoryRangeStore} and registers no entry.
+ * the in-memory `MemoryRangeStore` and registers no entry.
  */
 export function streamsIntoMemory(strategy: StrategyOption | undefined): boolean {
   const flags = streamingFlags(streamingBehaviourOfOption(strategy));

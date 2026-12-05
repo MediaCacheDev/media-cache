@@ -57,7 +57,7 @@ export interface AdaptiveStreamConfig {
   /** Extra options forwarded to every cache request (headers, tags, ttl, …). */
   cacheOptions?: Record<string, unknown>;
   /**
-   * Rendition / bitrate cap. Same string forms as {@link StreamOptions.bitrate}:
+   * Rendition / bitrate cap. Same string forms as {@link index!StreamOptions.bitrate}:
    * `"highest"` (default) / `"lowest"` / `"auto"`, or a bits/sec cap such as
    * `"2500000"` / `"2500k"` / `"2.5M"`. Applied to hls.js `autoLevelCapping` /
    * dash.js `maxBitrate`.

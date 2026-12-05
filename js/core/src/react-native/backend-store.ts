@@ -1,5 +1,5 @@
+import type { MediaCache } from "./choose-media-cache.js";
 import type {
-  MediaCache,
   BackendLog,
   BackendCacheEvent,
   BackendCacheMetrics,

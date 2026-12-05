@@ -75,9 +75,9 @@ export interface VideoSessionConfig {
    * playhead to keep cached (internal ms unit). Falls back to
    * `cache.videoPrefetch.fetchAheadSeconds` (seconds × 1000), then 10000 (10s).
    *
-   * Also sets how far ahead the MSE feeder appends, clamped to
-   * [{@link MIN_FEED_AHEAD_SEC}, {@link MAX_FEED_AHEAD_SEC}] - see
-   * {@link resolveFeedAheadSec}. So this is the one knob for "how far ahead",
+   * Also sets how far ahead the MSE feeder appends, clamped to 4-30 seconds
+   * (`MIN_FEED_AHEAD_SEC` / `MAX_FEED_AHEAD_SEC`, applied by
+   * `resolveFeedAheadSec`). So this is the one knob for "how far ahead",
    * on the wire and in the SourceBuffer both.
    */
   bufferAheadMs?: number;
@@ -210,7 +210,7 @@ export interface PhaseChangeEvent extends VideoSessionEvent {
   to: VideoSessionPhase;
 }
 
-type EventMap = {
+export type VideoSessionEventMap = {
   cacheProgress: CacheProgressEvent;
   feedProgress: FeedProgressEvent;
   complete: CompleteEvent;
@@ -221,7 +221,7 @@ type EventMap = {
   phaseChange: PhaseChangeEvent;
 };
 
-type VideoEventListener<T extends VideoSessionEvent> = (event: T) => void;
+export type VideoEventListener<T extends VideoSessionEvent> = (event: T) => void;
 
 export interface VideoSession {
   attachTo(video: HTMLVideoElement): Promise<void>;
@@ -232,9 +232,9 @@ export interface VideoSession {
   onPause(): void;
   destroy(): void;
 
-  on<K extends keyof EventMap>(
+  on<K extends keyof VideoSessionEventMap>(
     type: K,
-    listener: VideoEventListener<EventMap[K]>
+    listener: VideoEventListener<VideoSessionEventMap[K]>
   ): () => void;
 
   readonly objectUrl: string | null;
@@ -645,7 +645,7 @@ export function createVideoSession(
     emit({ type: "phaseChange", from, to: newPhase });
   }
 
-  function emit<K extends keyof EventMap>(event: EventMap[K]): void {
+  function emit<K extends keyof VideoSessionEventMap>(event: VideoSessionEventMap[K]): void {
     const set = listeners.get(event.type);
     if (!set) return;
     for (const fn of set) {
@@ -659,9 +659,9 @@ export function createVideoSession(
     }
   }
 
-  function on<K extends keyof EventMap>(
+  function on<K extends keyof VideoSessionEventMap>(
     type: K,
-    listener: VideoEventListener<EventMap[K]>
+    listener: VideoEventListener<VideoSessionEventMap[K]>
   ): () => void {
     let set = listeners.get(type);
     if (!set) {

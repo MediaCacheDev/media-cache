@@ -10,7 +10,6 @@
  */
 import { h, type VNode as PreactVNode } from "preact";
 
-type VNode = PreactVNode<any>;
 import {
   useState as useStateHook,
   useEffect as useEffectHook,
@@ -38,7 +37,7 @@ const HOOKS: PreactHooks = {
 export interface CachedImageProps {
   source: { uri: string };
   cache?: CacheRequestOptions;
-  fallback?: VNode | null;
+  fallback?: PreactVNode<any> | null;
   [prop: string]: unknown;
 }
 
@@ -49,7 +48,7 @@ export interface CachedImageProps {
  * <CachedImage source={{ uri: "https://..." }} alt="photo" />
  * ```
  */
-export function CachedImage(props: CachedImageProps): VNode | null {
+export function CachedImage(props: CachedImageProps): PreactVNode<any> | null {
   const { source, cache: cacheOptions, fallback, ...imgProps } = props;
   const cache = useMediaCacheContext();
   const { src, loading, error } = useCachedMedia(
@@ -60,7 +59,7 @@ export function CachedImage(props: CachedImageProps): VNode | null {
   );
 
   if (loading || error || !src) {
-    return (fallback ?? null) as VNode | null;
+    return (fallback ?? null) as PreactVNode<any> | null;
   }
   return h("img", { src, ...imgProps });
 }
@@ -70,7 +69,7 @@ export function CachedImage(props: CachedImageProps): VNode | null {
 export interface CachedVideoProps {
   source: { uri: string };
   cache?: CacheRequestOptions;
-  fallback?: VNode | null;
+  fallback?: PreactVNode<any> | null;
   [prop: string]: unknown;
 }
 
@@ -83,7 +82,7 @@ export interface CachedVideoProps {
  * <CachedVideo source={{ uri: "https://..." }} controls />
  * ```
  */
-export function CachedVideo(props: CachedVideoProps): VNode | null {
+export function CachedVideo(props: CachedVideoProps): PreactVNode<any> | null {
   const { source, cache: cacheOptions, fallback, ...videoProps } = props;
   const cache = useMediaCacheContext();
   const { src, loading, error } = useCachedVideo(
@@ -94,7 +93,7 @@ export function CachedVideo(props: CachedVideoProps): VNode | null {
   );
 
   if (loading || error || !src) {
-    return (fallback ?? null) as VNode | null;
+    return (fallback ?? null) as PreactVNode<any> | null;
   }
   return h("video", { src, ...videoProps });
 }
@@ -105,7 +104,7 @@ export interface StreamingVideoProps {
   source: { uri: string };
   /** Streaming options. `mimeType` is required for MSE. */
   options: VideoStreamOptions;
-  fallback?: VNode | null;
+  fallback?: PreactVNode<any> | null;
   [prop: string]: unknown;
 }
 
@@ -122,13 +121,13 @@ export interface StreamingVideoProps {
  * />
  * ```
  */
-export function StreamingVideo(props: StreamingVideoProps): VNode | null {
+export function StreamingVideo(props: StreamingVideoProps): PreactVNode<any> | null {
   const { source, options, fallback, ...videoProps } = props;
   const cache = useMediaCacheContext();
   const stream = useVideoStream(cache, source.uri, options, HOOKS);
 
   if (stream.error && fallback != null) {
-    return fallback as VNode | null;
+    return fallback as PreactVNode<any> | null;
   }
   return h("video", { ref: stream.videoRef, ...videoProps });
 }
@@ -164,7 +163,7 @@ export interface CacheBufferBarProps {
  * Renders a YouTube-style buffer bar showing cached byte ranges mapped to
  * video timeline positions.
  */
-export function CacheBufferBar(props: CacheBufferBarProps): VNode | null {
+export function CacheBufferBar(props: CacheBufferBarProps): PreactVNode<any> | null {
   const {
     timeline,
     durationSeconds,
@@ -181,7 +180,7 @@ export function CacheBufferBar(props: CacheBufferBarProps): VNode | null {
   if (durationSeconds <= 0) return null;
   const resolvedCompleteColor = completeColor ?? bufferedColor;
 
-  const children: VNode[] = timeline.map((range, i) => {
+  const children: PreactVNode<any>[] = timeline.map((range, i) => {
     const left = (range.fromSeconds / durationSeconds) * 100;
     const width = ((range.toSeconds - range.fromSeconds) / durationSeconds) * 100;
     return h("div", {

@@ -36,7 +36,7 @@ export type HandleStatus =
 /** Live, observable snapshot of a {@link Handle}. */
 export interface HandleState {
   status: HandleStatus;
-  /** The handle's resolved cache key - the same as {@link Handle.key}. */
+  /** The handle's resolved cache key - the same as {@link Handle.cacheKey}. */
   cacheKey: string;
   /** Final entry once `status === 'cached'`; otherwise `null`. */
   entry: CachedMedia | null;
@@ -252,6 +252,7 @@ export class Handle implements Promise<CachedMedia> {
     return this._cache.log ?? silentLog;
   }
 
+  /** @internal Built by the cache; apps receive a handle rather than constructing one. */
   constructor(init: HandleInit) {
     // Callers pass these around detached - `cancelRef.current = handle.cancel`,
     // `onPress={handle.cancel}` - which the JS core's handle, built from

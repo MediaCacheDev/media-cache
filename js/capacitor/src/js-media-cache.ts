@@ -33,9 +33,9 @@ import type {
 
 import { getAdaptiveLibs } from './adaptive-libs';
 import { base64ToBytes, toArrayBuffer } from './bytes';
+import type { MediaCache } from './media-cache';
 import type {
   CompositeEntry,
-  MediaCache,
   StreamHandle,
   VideoMemberStore,
   WarmVideoSectionOptions,
