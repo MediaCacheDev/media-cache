@@ -14,6 +14,12 @@ dependencies:
   # to pub.dev for anything else). Public flow needs no env var.
   # See `make pub-get-local` for the dev convenience target.
   media_cache: ^1.0.0
+  # The Flutter video player, published from its own repo
+  # (MediaCacheDev/media_cache_video_player) to the same registry.
+  video_player: ^2.11.0
+  media_cache_video_player: ^1.0.0
+  media_cache_video_player_android: ^2.13.0
+  media_cache_video_player_avfoundation: ^2.12.1
   path_provider: ^2.1.0
   # Tester-only plugin in this folder (never published), which compiles the
   # shared C++ tester plugins into the iOS app.

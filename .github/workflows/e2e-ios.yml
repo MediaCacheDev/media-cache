@@ -130,8 +130,22 @@ jobs:
       HEADLESS: "1"
       RN_ARCH: ${{ inputs.rn-arch }}
       RN_JS_ENGINE: ${{ inputs.rn-js-engine }}
+      # Where make publishes the Flutter video player from (the step below).
+      VIDEO_PLAYER_REPO: ${{ github.workspace }}/media_cache_video_player
     steps:
       - uses: actions/checkout@v4
+
+      # The Flutter tester plays videos through media_cache_video_player, which
+      # lives in its own repo; make publishes it to the local registry from this
+      # checkout. While the repos are private, reading it needs a token with
+      # access to it (secret VIDEO_PLAYER_REPO_TOKEN): GITHUB_TOKEN only reaches
+      # this repo.
+      - uses: actions/checkout@v4
+        if: ${{ matrix.suite == 'flutter' }}
+        with:
+          repository: MediaCacheDev/media_cache_video_player
+          path: media_cache_video_player
+          token: ${{ secrets.VIDEO_PLAYER_REPO_TOKEN || github.token }}
 
       # Only when it is not already right. On a personal Mac the selection is
       # whatever you chose, `sudo` has no terminal to prompt at, and silently

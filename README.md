@@ -15475,7 +15475,8 @@ make install-test-app-rn
 # Capacitor / Ionic test app - picks up media-cache + media-cache-capacitor from Verdaccio.
 make install-test-app-ionic
 
-# Flutter test app - picks up media_cache from unpub.
+# Flutter test app - picks up media_cache, and media_cache_video_player
+# (published from a checkout beside this repo), from unpub.
 make install-test-app-flutter
 
 # All three at once:
@@ -15497,6 +15498,7 @@ The test apps' `package.json` / `pubspec.yaml` look exactly like a public consum
 # examples/flutter/pubspec.yaml
 dependencies:
   media_cache: ^1.0.0
+  media_cache_video_player: ^1.0.0
   ...
 ```
 

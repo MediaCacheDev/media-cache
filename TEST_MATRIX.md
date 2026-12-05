@@ -2,7 +2,7 @@
 
 Comprehensive map of every feature across every layer, with current test coverage status and gaps.
 
-> **Refresh - 2026-12-05.** The Flutter video player (`media_cache_video_player` and its two players) moved to its own repository, MediaCacheDev/media_cache_video_player, with its tests: its unit tests, and the Flutter playback e2e cases (V1.x, V2.1, V3.x, V4.x, V5.6, V7.7), which now run in that repo's example app. The Flutter tester here keeps the cases that need no player, in `examples/flutter/integration_test/streaming_test.dart`: V5.1, V5.2, V5.3 and the shared-reader stop. Where a Flutter cell below cites a player test, the coverage is in that repo.
+> **Refresh - 2026-12-05.** The Flutter video player (`media_cache_video_player` and its two players) moved to its own repository, MediaCacheDev/media_cache_video_player, with its unit tests and its player-specific e2e (player selection, `chewie`, plain uncached controllers, concurrent controllers, a failed download). The Flutter tester here installs the player from the local unpub and keeps the cache playback cases in `integration_test/video_playback_test.dart` (V1.x, V2.1, V3.x, V4.x, V5.6, V7.7), so a change here is tested against the player. The cases that need no player moved to `integration_test/streaming_test.dart`: V5.1, V5.2, V5.3 and the shared-reader stop.
 
 > **Refresh - 2026-07-02.** This document had not been updated since the Handle-surface workstream (2026-05-05). Everything below this banner predates the following landed workstreams; the affected sections (§7 Video Streaming, §9 HLS & DASH, §11 Storage Adapters, §17 Index) have been updated in place, but per-layer cell counts elsewhere may still undercount. Landed since the last refresh:
 >

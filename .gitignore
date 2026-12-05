@@ -199,3 +199,7 @@ tools/unpub_local/pubspec.lock
 # declare swift-docc-plugin). Committing it would pin a docs-only dependency for
 # a library package, whose consumers resolve their own versions regardless.
 /apple/MediaCacheKit/Package.resolved
+
+# A checkout of MediaCacheDev/media_cache_video_player, where CI puts it
+# (VIDEO_PLAYER_REPO); locally it is a sibling of this repo.
+/media_cache_video_player/

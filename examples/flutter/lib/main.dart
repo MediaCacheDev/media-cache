@@ -5,6 +5,7 @@ import 'screens/basic_cache_screen.dart';
 import 'screens/strategies_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/events_screen.dart';
+import 'screens/video_streaming_screen.dart';
 
 void main() => runApp(const MediaCacheDemoApp());
 
@@ -74,6 +75,7 @@ class _DemoHomeState extends State<DemoHome> {
       StrategiesScreen(cache: _cache!),
       DownloadsScreen(cache: _cache!),
       EventsScreen(cache: _cache!),
+      VideoStreamingScreen(cache: _cache!),
     ];
 
     return Scaffold(
@@ -89,6 +91,8 @@ class _DemoHomeState extends State<DemoHome> {
               icon: Icon(Icons.download), label: 'Downloads'),
           NavigationDestination(
               icon: Icon(Icons.notifications), label: 'Events'),
+          NavigationDestination(
+              icon: Icon(Icons.play_circle), label: 'Video'),
         ],
       ),
     );

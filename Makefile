@@ -68,6 +68,7 @@
 #   make install-test-app-ionic   # pack-core + pack-capacitor + npm install <tgz> in examples/ionic
 #   make install-test-apps    # both of the above
 #   make install-test-app-flutter-ios  # + the local SwiftPM mirror for examples/flutter/ios
+#   make publish-local-video-player    # the Flutter video player, from its own checkout (VIDEO_PLAYER_REPO)
 #   make install-test-app-ionic-ios    # + the local SwiftPM mirror for examples/ionic/ios
 #   make reset-rn-metro       # clear Metro / watchman / haste-map caches (fixes TreeFS errors)
 #   make clean                # wipe all build caches (iOS, Android, C++, Flutter)
@@ -245,7 +246,7 @@ QUIET := scripts/quiet-build.sh
         build-bridge-rn-android build-bridge-capacitor-android build-bridge-flutter-android \
         build-bridge-rn-ios build-bridge-capacitor-ios build-bridge-flutter-ios \
         publish publish-spm publish-pods publish-maven publish-npm publish-pub publish-website website-infra bump-versions \
-        publish-local publish-local-npm publish-local-pub \
+        publish-local publish-local-npm publish-local-pub publish-local-video-player \
         publish-local-maven publish-local-pods publish-local-spm \
         verdaccio-start verdaccio-stop verdaccio-status verdaccio-restart verdaccio-logs \
         verdaccio-token verdaccio-remint \
@@ -1182,6 +1183,18 @@ publish-local-npm:
 publish-local-pub:
 	./scripts/publish_local_pub.sh $(ARGS)
 
+# The Flutter video player lives in its own repo, but the Flutter tester app
+# plays videos through it, so a change here is tested against the player before
+# release. It publishes into the same unpub, after media_cache, which it needs.
+VIDEO_PLAYER_REPO ?= $(CURDIR)/../media_cache_video_player
+
+publish-local-video-player: publish-local-pub
+	@test -x "$(VIDEO_PLAYER_REPO)/scripts/publish_local.sh" || { \
+		echo "❌ No media_cache_video_player checkout at $(VIDEO_PLAYER_REPO)."; \
+		echo "   Clone MediaCacheDev/media_cache_video_player there, or set VIDEO_PLAYER_REPO."; \
+		exit 1; }
+	UNPUB_STORAGE="$(CURDIR)/.local-registries/unpub" "$(VIDEO_PLAYER_REPO)/scripts/publish_local.sh"
+
 # Maven + CocoaPods don't have separate local-publish scripts because
 # their existing build targets ALREADY push to the local mirror as a
 # side effect:
@@ -1424,8 +1437,8 @@ install-test-app-ionic: publish-local-npm
 # resolution to localhost:4000 (which proxies pub.dev for upstream
 # packages it doesn't have). The pubspec is identical to a public
 # consumer's - by-name with version ranges.
-install-test-app-flutter: publish-local-pub
-	@echo "📥 Installing media_cache into examples/flutter from unpub..."
+install-test-app-flutter: publish-local-pub publish-local-video-player
+	@echo "📥 Installing media_cache + media_cache_video_player into examples/flutter from unpub..."
 	@# Flutter's `pubspec.lock` pins each dep's `source` (hosted/path/
 	@# sdk) AND a content hash. Same problem as npm: republishing the
 	@# same version with new content doesn't change the version pin,
@@ -1444,7 +1457,7 @@ install-test-app-flutter: publish-local-pub
 		rm -f examples/flutter/pubspec.lock; \
 		rm -rf examples/flutter/.dart_tool/package_config.json; \
 	fi
-	@# Drop pub's cached tarballs for our package so it can't
+	@# Drop pub's cached tarballs for our packages so it can't
 	@# serve stale bytes. pub stores each hosted registry under a
 	@# percent-encoded host dir - but the exact encoding is pub-version
 	@# specific (older: `localhost%3A4000`, newer: `localhost%584000`),
@@ -1453,13 +1466,14 @@ install-test-app-flutter: publish-local-pub
 	@# survives, pub trusts the extracted dir by hash and skips the
 	@# re-download even after we wipe the tarball. (A stale glob here is
 	@# exactly why the Flutter e2e silently built against old bytes.)
-	@for pkg in media_cache; do \
+	@for pkg in media_cache media_cache_video_player media_cache_video_player_android media_cache_video_player_avfoundation; do \
 		rm -rf "$${PUB_CACHE:-$$HOME/.pub-cache}/hosted/"localhost*"/$${pkg}"-* 2>/dev/null || true; \
 		rm -f "$${PUB_CACHE:-$$HOME/.pub-cache}/hosted-hashes/"localhost*"/$${pkg}"-*.sha256 2>/dev/null || true; \
 	done
 	@cd examples/flutter && PUB_HOSTED_URL=http://localhost:4000 flutter pub get
 	@echo "✅ examples/flutter installed (unpub @ http://localhost:4000):"
 	@echo "   • media_cache         (see pubspec.lock for pinned version)"
+	@echo "   • media_cache_video_player and its players (from $(VIDEO_PLAYER_REPO))"
 
 # Flutter builds the iOS plugins as Swift packages (the default from 3.44).
 # They depend on the root package by URL, so the app's workspaces get a mirror
@@ -1884,6 +1898,7 @@ e2e-flutter-android: build-aar install-test-app-flutter verify-tester-plugins en
 		integration_test/sqlite_adapter_test.dart \
 		integration_test/blocking_lane_test.dart \
 		integration_test/streaming_test.dart \
+		integration_test/video_playback_test.dart \
 		integration_test/auth_cookie_test.dart \
 		integration_test/handle_test.dart \
 		integration_test/negative_cache_test.dart \
@@ -1902,6 +1917,7 @@ e2e-flutter-ios: install-test-app-flutter-ios verify-tester-plugins ensure-ios-s
 		integration_test/sqlite_adapter_test.dart \
 		integration_test/blocking_lane_test.dart \
 		integration_test/streaming_test.dart \
+		integration_test/video_playback_test.dart \
 		integration_test/auth_cookie_test.dart \
 		integration_test/handle_test.dart \
 		integration_test/negative_cache_test.dart \
