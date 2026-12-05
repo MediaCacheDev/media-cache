@@ -14,7 +14,6 @@ dependencies:
   # to pub.dev for anything else). Public flow needs no env var.
   # See `make pub-get-local` for the dev convenience target.
   media_cache: ^1.0.0
-  media_cache_video_player: ^2.11.1
   path_provider: ^2.1.0
   # Tester-only plugin in this folder (never published), which compiles the
   # shared C++ tester plugins into the iOS app.

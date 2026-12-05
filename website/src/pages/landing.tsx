@@ -10,7 +10,7 @@ import styles from "./landing.module.css";
 const PLATFORMS: Array<{ label: string; to: string; blurb: string }> = [
   { label: "Web / JS", to: "/getting-started/quick-start?platform=react", blurb: "React, Vue, Angular, Svelte, Solid, Preact, or no framework at all" },
   { label: "React Native", to: "/getting-started/quick-start?platform=react-native", blurb: "JS core on web, C++ core on iOS & Android - one API" },
-  { label: "Flutter", to: "/getting-started/quick-start?platform=flutter", blurb: "C++ core over FFI, plus a cache-backed video_player fork" },
+  { label: "Flutter", to: "/getting-started/quick-start?platform=flutter", blurb: "C++ core over FFI, plus cache-backed playback for video_player" },
   { label: "Ionic / Capacitor", to: "/getting-started/quick-start?platform=ionic", blurb: "Web plugin on the JS core, native plugins on the C++ core" },
   { label: "iOS", to: "/getting-started/quick-start?platform=ios", blurb: "MediaCacheKit - Swift API with AVPlayer integration" },
   { label: "Android", to: "/getting-started/quick-start?platform=android", blurb: "media-cache-android - Kotlin API with ExoPlayer integration" },

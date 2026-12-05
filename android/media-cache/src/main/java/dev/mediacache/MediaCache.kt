@@ -1444,9 +1444,8 @@ data class StreamingSessionOptions @JvmOverloads constructor(
      * `"auto"` = uncapped; `"lowest"`; or a bits/sec cap (`"2500000"`/`"2500k"`/
      * `"2.5M"`). No-op for a progressive source. Mirrors web `StreamOptions.bitrate`.
      * Declared last, and the primary constructor is `@JvmOverloads`, so existing
-     * positional callers - including Java ones like `cached_video_player`'s
-     * `CacheVideoAsset` that can't use Kotlin default args - stay compatible via
-     * the generated shorter-arity constructors.
+     * positional callers - including Java ones that can't use Kotlin default
+     * args - stay compatible via the generated shorter-arity constructors.
      */
     val bitrate: String? = null,
 ) {

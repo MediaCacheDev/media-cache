@@ -225,7 +225,7 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
 
 | | React Native | Flutter | Ionic / Capacitor |
 |---|---|---|---|
-| **Native HLS** | ✅ `<StreamingVideo>` (ExoPlayer / AVPlayer) | ✅ `VideoPlayerController.cached` | ✅ `<media-cache-player>` |
+| **Native HLS** | ✅ `<StreamingVideo>` (ExoPlayer / AVPlayer) | ✅ `CachedVideoPlayerController.streaming` | ✅ `<media-cache-player>` |
 | **Native DASH** | ✅ Android only | ✅ Android only | ✅ Android only |
 | **Web HLS/DASH** | ✅ RN-web `<StreamingVideo>` - supply hls.js / dash.js (below) | N/A (no Flutter Web) | ✅ `<media-cache-player>` on the JS engine (browser, Android) - supply hls.js / dash.js (below). Not on iOS: no `MediaSource` |
 

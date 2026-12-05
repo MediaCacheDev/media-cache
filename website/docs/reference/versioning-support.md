@@ -19,7 +19,8 @@ The **public API** is what this documentation and the [API reference](https://me
 **Packages are versioned independently.** Upgrading one does not require upgrading the others unless its dependency range says so. The exceptions:
 
 - The native SDKs - `CMediaCache`, `MediaCacheKit` and `media-cache-android` - share one C++ source tree and always release together under one version and one git tag (`v<version>`).
-- The forked Flutter video-player packages carry the version of the upstream `video_player` release they are based on; our own releases on the same base add `+N` (`2.11.1+1`).
+
+The Flutter video player, `media_cache_video_player`, is versioned and released from [its own repository](https://github.com/MediaCacheDev/media_cache_video_player), which keeps its changelogs.
 
 **Changelogs.** Each package keeps its own, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format:
 
@@ -29,9 +30,6 @@ The **public API** is what this documentation and the [API reference](https://me
 | `media-cache-react-native` (npm) | [js/react-native/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/js/react-native/CHANGELOG.md) |
 | `media-cache-capacitor` (npm) | [js/capacitor/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/js/capacitor/CHANGELOG.md) |
 | `media_cache` (pub.dev) | [dart/media_cache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache/CHANGELOG.md) |
-| `media_cache_video_player` (pub.dev) | [dart/media_cache_video_player/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache_video_player/CHANGELOG.md) |
-| `media_cache_video_player_android` (pub.dev) | [dart/media_cache_video_player_android/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache_video_player_android/CHANGELOG.md) |
-| `media_cache_video_player_avfoundation` (pub.dev) | [dart/media_cache_video_player_avfoundation/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache_video_player_avfoundation/CHANGELOG.md) |
 | `media-cache-android` (Maven Central) | [android/media-cache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/android/media-cache/CHANGELOG.md) |
 | `MediaCacheKit` (SwiftPM / CocoaPods) | [apple/MediaCacheKit/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/apple/MediaCacheKit/CHANGELOG.md) |
 | `libmediacache` (C++ core) | [cpp/libmediacache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/cpp/libmediacache/CHANGELOG.md) |
@@ -45,8 +43,7 @@ The **public API** is what this documentation and the [API reference](https://me
 | Node.js / Electron (main process) | Node 18 / Electron 25 |
 | React Native | 0.71 |
 | Capacitor | 6 |
-| Flutter (`media_cache`) | Flutter 3.22 / Dart 3.4 |
-| Flutter (`media_cache_video_player`) | Flutter 3.38 / Dart 3.10 |
+| Flutter (`media_cache`) | Flutter 3.44 / Dart 3.12 |
 | C++ core | C++17, CMake 3.16 |
 
 **Android native libraries.** The Android SDK ships native libraries for arm64-v8a, armeabi-v7a, x86_64 and x86. The Android libraries are 16 KB page aligned, as Google Play requires for Android 15+. That covers the SDK that React Native, Capacitor and Flutter use too, and the JSI library that `media-cache-react-native` compiles inside your app is linked for 16 KB pages as well. Google Play checks every native library in your app, including React Native's own, which supports 16 KB pages from React Native 0.77. It also needs the libraries placed on 16 KB boundaries inside the APK, which the Android Gradle Plugin does from 8.5.1: Capacitor 7 and 8 apps have a newer one, but Capacitor 6's template has 8.2.1, so raise `com.android.tools.build:gradle` in `android/build.gradle`.

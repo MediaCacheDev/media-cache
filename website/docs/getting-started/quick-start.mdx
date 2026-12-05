@@ -854,14 +854,15 @@ That's the whole quick start. The React Native deep dives live in their own chap
 </TabItem>
 <TabItem value="flutter" label="Flutter">
 
-`media_cache` is the cache itself; the cache-backed video player is a separate
-package, and `path_provider` is what resolves the directory to cache into:
+`media_cache` is the cache itself, and `path_provider` is what resolves the
+directory to cache into. Video playback through the cache is a separate
+package, [`media_cache_video_player`](/video/video-streaming#flutter-cache-backed-video-player).
 
 ```bash
-flutter pub add media_cache media_cache_video_player path_provider
+flutter pub add media_cache path_provider
 ```
 
-The packages need Flutter 3.44 or later. Android needs no further setup:
+The package needs Flutter 3.44 or later. Android needs no further setup:
 `minSdk` 24 and the Android Gradle Plugin 9 that `flutter create` writes are
 enough.
 
@@ -871,7 +872,7 @@ the Runner target, then General → Minimum Deployments, or set
 (`flutter create` writes 13.0). Flutter then fetches the native SDK through
 Swift Package Manager, its default since 3.44, with nothing else to add.
 
-If you have turned Swift Package Manager off, the packages come through
+If you have turned Swift Package Manager off, the package comes through
 CocoaPods instead, from our own spec repo rather than CocoaPods Trunk. Add its
 `source` line, with the CDN's, at the top of `ios/Podfile` (a Podfile with any
 `source` line no longer uses CocoaPods' default), and raise the platform there
@@ -886,7 +887,6 @@ platform :ios, '15.0'
 
 ```dart
 import 'package:media_cache/media_cache.dart';
-import 'package:media_cache_video_player/media_cache_video_player.dart';
 
 // Create a cache. One entry point on every platform, and the config is
 // optional - `await MediaCache.create()` gets you the defaults.
@@ -910,21 +910,6 @@ final result2 = await cache.get(url, options: GetOptions(
   headers: {'Authorization': 'Bearer ...'},
 ));
 
-// Video, stream-while-cache - the native player reads through the cache while
-// it fills behind the playhead. Render it with VideoPlayer(controller).
-final streaming = VideoPlayerController.cached(
-  cache,
-  Uri.parse('https://cdn.example.com/movie.mp4'),
-  downloadMode: VideoDownloadMode.progressive,
-);
-
-// Video, download-then-play - cache the whole file first, then play the
-// finished local file with the stock player. Best for short clips.
-final clip = VideoPlayerController.cachedDownload(
-  cache,
-  Uri.parse('https://cdn.example.com/clip.mp4'),
-);
-
 // Not only media: a JSON API response is an entry like any other, and
 // CachedMedia carries the body readers.
 final api = await cache.get('https://api.example.com/config.json',
@@ -932,8 +917,9 @@ final api = await cache.get('https://api.example.com/config.json',
 final Map<String, dynamic> config = await api!.json();
 ```
 
-The video package is a separate dependency (`media_cache_video_player`) - see
-[Flutter cache-backed video player](/video/video-streaming#flutter-cache-backed-video-player) and the
+To play videos through the cache, see
+[Flutter cache-backed video player](/video/video-streaming#flutter-cache-backed-video-player); to
+drive streaming yourself, the
 [low-level streaming session API](/video/video-streaming#flutter-low-level-streaming-session-api).
 
 ### Platform Support

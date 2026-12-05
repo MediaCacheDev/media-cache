@@ -18,7 +18,7 @@ follows the engine behind its `cache`:
 
 | Engine | Player | Streams |
 |--------|--------|---------|
-| `NativeMediaCache` (iOS, Android) | A native **AVPlayer** / **ExoPlayer** view the element positions over or behind itself - the same native pipeline as React Native's `<StreamingVideo>` and Flutter's `VideoPlayerController.cached` | Always |
+| `NativeMediaCache` (iOS, Android) | A native **AVPlayer** / **ExoPlayer** view the element positions over or behind itself - the same native pipeline as React Native's `<StreamingVideo>` and Flutter's `CachedVideoPlayerController` | Always |
 | `JsMediaCache` in the browser or on Android | A `<video>` inside the element, fed by the core's `cache.stream()` (MSE or Service Worker; hls.js/dash.js for adaptive) | Yes |
 | `JsMediaCache` on iOS | A `<video>` inside the element | No - WKWebView has no `MediaSource`, so a progressive video downloads, then plays. HLS / DASH are refused with a `player-error` pointing at the native engine. |
 

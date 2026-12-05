@@ -5,7 +5,7 @@ media-cache is one caching library with two engines and a set of platform bindin
 - **JS/TS core**: `js/core`, published to npm as `media-cache`. The web engine, with framework bindings (`/react`, `/vue`, `/angular`, `/svelte`, `/solid`, `/preact`) and platform entry points (`/web`, `/node`, `/react-native`, `/sw`, …).
 - **C++17 core**: `cpp/libmediacache`. The native engine, with a C API (`mediacache.h`, `mediacache_ext.h`) for FFI hosts.
 - **Native SDKs over the C++ core**: `apple/MediaCacheKit` (Swift, with `CMediaCache`) and `android/media-cache` (Kotlin, JNI).
-- **Wrappers over those**: `js/react-native`, `js/capacitor`, `dart/media_cache`, and `dart/media_cache_video_player*`.
+- **Wrappers over those**: `js/react-native`, `js/capacitor` and `dart/media_cache`. The Flutter video player, `media_cache_video_player`, lives in its own repository (MediaCacheDev/media_cache_video_player) and consumes `media_cache` from the registry like any app.
 
 ## General rules:
 

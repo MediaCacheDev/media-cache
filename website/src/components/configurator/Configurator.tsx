@@ -7096,7 +7096,7 @@ function Player({ url }) {
     // where the package belongs - in the app, not in this snippet.
     const flutterImports = ["import 'package:media_cache/media_cache.dart';"];
     const flutterDeps = [`  media_cache: ^${CURRENT_VERSIONS.media_cache}`];
-    flutterDeps.push(`  media_cache_video_player: ^${CURRENT_VERSIONS.media_cache_video_player}  # cache-backed video playback`);
+    flutterDeps.push(`  # Video playback: add media_cache_video_player and its two players (see its README).`);
     return {
       install: `# pubspec.yaml
 dependencies:
@@ -7124,8 +7124,8 @@ print(result?.fromCache);
 print(result?.src);
 
 // Video, stream-while-cache \u2014 all bytes flow through libmediacache.
-// Add media_cache_video_player to pubspec.yaml.
-final controller = VideoPlayerController.cached(
+// Needs media_cache_video_player and its two players in pubspec.yaml.
+final controller = CachedVideoPlayerController.streaming(
   cache,
   Uri.parse('https://cdn.example.com/movie.mp4'),${opts.verbose ? `
   downloadMode: VideoDownloadMode.progressive, // default - .full downloads up front
@@ -7136,7 +7136,7 @@ await controller.initialize();
 // VideoPlayer(controller)
 
 // Video, download-then-play \u2014 whole file first, best for short clips:
-// final clip = VideoPlayerController.cachedDownload(cache, Uri.parse(url));`,
+// final clip = CachedVideoPlayerController.download(cache, Uri.parse(url));`,
       perItem: generatePerItemCode(ctx, opts),
     };
   }

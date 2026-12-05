@@ -60,10 +60,7 @@ check 'os_log/NSLog' 'os_log|NSLog\(' '*.mm' \
   dart/media_cache/ios
 
 check 'print/debugPrint' '(^|[^a-zA-Z._])(print|debugPrint)\(' '*.dart' \
-  dart/media_cache/lib \
-  dart/media_cache_video_player/lib \
-  dart/media_cache_video_player_android/lib \
-  dart/media_cache_video_player_avfoundation/lib
+  dart/media_cache/lib
 
 if [ $fail -eq 0 ]; then
   echo "✅ log sinks clean"

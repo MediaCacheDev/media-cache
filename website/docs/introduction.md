@@ -109,7 +109,7 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
 |----------|-----|-------------------|--------------|
 | **iOS** | `MediaCacheKit` (Swift Package) | AVPlayer via `AVAssetResourceLoaderDelegate` | NSURLSession |
 | **Android** | `media-cache-android` (Kotlin) | ExoPlayer via `MediaCacheDataSource` | OkHttp |
-| **Flutter** (Android / iOS) | `media_cache` + `media_cache_video_player` | - | C++ via MethodChannel (delegates to `media-cache-android` / `MediaCacheKit`) |
+| **Flutter** (Android / iOS) | `media_cache` (+ `media_cache_video_player` for `video_player`) | ExoPlayer / AVPlayer via `media_cache_video_player` | C++ via MethodChannel (delegates to `media-cache-android` / `MediaCacheKit`) |
 | **Desktop** | `libmediacache` (C++17) | Custom | Custom `PlatformHttp` |
 
 > **Flutter desktop and Flutter Web are not supported.** If you need media caching in a web build, target the `media-cache` npm package directly from your web entry point.

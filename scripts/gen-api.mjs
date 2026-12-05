@@ -276,10 +276,6 @@ const RUNNERS = {
       const scratch = path.join(ROOT, ".api-scratch", "dart");
       rmrf(scratch);
       const pkg = path.join(ROOT, "dart", "media_cache");
-      // Only the app-facing package. The three federated implementation
-      // packages (media_cache_video_player{,_android,_avfoundation}) exist to
-      // satisfy the plugin protocol and have almost no public Dart surface of
-      // their own - documenting them would be three near-empty sites.
       run("flutter", ["pub", "get"], pkg);
       run("dart", ["doc", "--output", scratch], pkg);
       swapIn(scratch, this.out);

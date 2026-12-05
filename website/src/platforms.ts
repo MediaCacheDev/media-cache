@@ -182,41 +182,6 @@ export const PACKAGES: Record<string, PackageDef> = {
     url: pub("media_cache"),
     releases: [{ version: CURRENT_VERSIONS.media_cache }],
   },
-  media_cache_video_player: {
-    id: "media_cache_video_player",
-    label: "media_cache_video_player",
-    registry: "pub.dev",
-    url: pub("media_cache_video_player"),
-    releases: [
-      {
-        // Already at 2.x: the fork split into a federated plugin - app-facing
-        // package plus per-OS implementation packages - before first publish.
-        version: CURRENT_VERSIONS.media_cache_video_player,
-        dependencies: {
-          media_cache_video_player_android:
-            CURRENT_VERSIONS.media_cache_video_player_android,
-          media_cache_video_player_avfoundation:
-            CURRENT_VERSIONS.media_cache_video_player_avfoundation,
-        },
-      },
-    ],
-  },
-  media_cache_video_player_android: {
-    id: "media_cache_video_player_android",
-    label: "media_cache_video_player_android",
-    registry: "pub.dev",
-    url: pub("media_cache_video_player_android"),
-    releases: [{ version: CURRENT_VERSIONS.media_cache_video_player_android }],
-  },
-  media_cache_video_player_avfoundation: {
-    id: "media_cache_video_player_avfoundation",
-    label: "media_cache_video_player_avfoundation",
-    registry: "pub.dev",
-    url: pub("media_cache_video_player_avfoundation"),
-    releases: [
-      { version: CURRENT_VERSIONS.media_cache_video_player_avfoundation },
-    ],
-  },
   libmediacache: {
     id: "libmediacache",
     label: "libmediacache",
@@ -254,11 +219,8 @@ export const PLATFORMS: PlatformDef[] = [
   // core binary pod) as a dependency. Android's AAR embeds the core.
   { id: "ios", label: "iOS", family: "native", cores: ["cpp"], packages: ["MediaCacheKit"] },
   { id: "android", label: "Android", family: "native", cores: ["cpp"], packages: ["media-cache-android"] },
-  // Flutter has two INDEPENDENT installables (cache plugin + video player).
-  {
-    id: "flutter", label: "Flutter", family: "native", cores: ["cpp"],
-    packages: ["media_cache", "media_cache_video_player"],
-  },
+  // The Flutter video player is versioned in its own repo, so it isn't listed.
+  { id: "flutter", label: "Flutter", family: "native", cores: ["cpp"], packages: ["media_cache"] },
   // Desktop app shell - grouped with the native targets in the picker even
   // though it runs the JS core (renderer = Chromium, main = Node). Last in
   // the group for that reason: everything above it is a C++-core target.

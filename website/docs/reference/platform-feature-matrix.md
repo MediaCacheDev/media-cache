@@ -55,7 +55,7 @@ sidebar_position: 1
 | `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) | Via SDK |
 | `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) | Via SDK |
-| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<StreamingVideo>` (with seekTo + shared cache) | `VideoPlayer` (forked video_player) | ExoPlayer / AVPlayer overlay |
+| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<StreamingVideo>` (with seekTo + shared cache) | `VideoPlayer` (`media_cache_video_player`) | ExoPlayer / AVPlayer overlay |
 
 ## Video Prefetch: the three concerns
 

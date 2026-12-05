@@ -263,9 +263,6 @@ git add \
   js/react-native/media-cache-react-native.podspec \
   dart/media_cache/ios/media_cache.podspec \
   dart/media_cache/pubspec.yaml \
-  dart/media_cache_video_player/pubspec.yaml \
-  dart/media_cache_video_player_android/pubspec.yaml \
-  dart/media_cache_video_player_avfoundation/pubspec.yaml \
   android/media-cache/build.gradle \
   js/core/package.json \
   js/react-native/package.json \
@@ -279,9 +276,6 @@ git commit -m "chore(release): v$VERSION
 - media-cache-react-native:                          $MEDIA_CACHE_RN_VERSION
 - media-cache-capacitor:                             $MEDIA_CACHE_CAPACITOR_VERSION
 - media_cache:                               $MEDIA_CACHE_FLUTTER_VERSION
-- media_cache_video_player:                       $MEDIA_CACHE_VIDEO_PLAYER_VERSION
-- media_cache_video_player_android:                       $MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
-- media_cache_video_player_avfoundation:                  $MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
 
 CMediaCache.xcframework.zip   sha256: $CMC_SHA
 MediaCacheKit.xcframework.zip sha256: $MCK_SHA
@@ -346,9 +340,6 @@ libmediacache (C++ core)|cpp/libmediacache/CHANGELOG.md|$MEDIA_CACHE_NATIVE_VERS
 MediaCacheKit (SwiftPM, CocoaPods)|apple/MediaCacheKit/CHANGELOG.md|$MEDIA_CACHE_NATIVE_VERSION
 dev.mediacache:media-cache (Maven Central)|android/media-cache/CHANGELOG.md|$MEDIA_CACHE_NATIVE_VERSION
 media_cache (pub.dev)|dart/media_cache/CHANGELOG.md|$MEDIA_CACHE_FLUTTER_VERSION
-media_cache_video_player (pub.dev)|dart/media_cache_video_player/CHANGELOG.md|$MEDIA_CACHE_VIDEO_PLAYER_VERSION
-media_cache_video_player_android (pub.dev)|dart/media_cache_video_player_android/CHANGELOG.md|$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
-media_cache_video_player_avfoundation (pub.dev)|dart/media_cache_video_player_avfoundation/CHANGELOG.md|$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
 EOF_PACKAGES
   if [ -s "$ASSEMBLED" ]; then
     NOTES_FILE="$ASSEMBLED"

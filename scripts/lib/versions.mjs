@@ -50,11 +50,6 @@ export const VERSION_KEY_TO_PACKAGES = {
     "libmediacache",
   ],
   MEDIA_CACHE_FLUTTER_VERSION: ["media_cache"],
-  MEDIA_CACHE_VIDEO_PLAYER_VERSION: ["media_cache_video_player"],
-  MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION: ["media_cache_video_player_android"],
-  MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION: [
-    "media_cache_video_player_avfoundation",
-  ],
 };
 
 /**

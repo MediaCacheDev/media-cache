@@ -100,7 +100,7 @@ make test-dart-ffi    # builds a shared core in cpp/libmediacache/build-shared, 
 in place of the one its platform plugin bundles. `test-dart-ffi` sets it, since
 `flutter test` has no plugin bundling one.
 
-The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `media-cache-android` which compiles `libmediacache` via CMake. On iOS, the plugin uses the C API in `CMediaCache`, through Swift Package Manager (`ios/media_cache/Package.swift`) or CocoaPods (`ios/media_cache.podspec`, by way of `MediaCacheKit`). The video player plugins (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`) are forked from the official Flutter `video_player` with cache integration added.
+The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `media-cache-android` which compiles `libmediacache` via CMake. On iOS, the plugin uses the C API in `CMediaCache`, through Swift Package Manager (`ios/media_cache/Package.swift`) or CocoaPods (`ios/media_cache.podspec`, by way of `MediaCacheKit`). The Flutter video player lives in [its own repository](https://github.com/MediaCacheDev/media_cache_video_player): its players (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`) are the official `video_player` implementations with the cache integration added.
 
 </TabItem>
 <TabItem value="ionic" label="Ionic / Capacitor">

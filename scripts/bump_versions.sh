@@ -24,9 +24,6 @@
 #   js/react-native/media-cache-react-native.podspec      ← MEDIA_CACHE_RN_VERSION
 #   dart/media_cache/ios/media_cache.podspec            ← MEDIA_CACHE_FLUTTER_VERSION
 #   dart/media_cache/pubspec.yaml                               ← MEDIA_CACHE_FLUTTER_VERSION
-#   dart/media_cache_video_player/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_VERSION
-#   dart/media_cache_video_player_android/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
-#   dart/media_cache_video_player_avfoundation/pubspec.yaml                  ← MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
 #   android/media-cache/build.gradle                                ← MEDIA_CACHE_NATIVE_VERSION
 #   cpp/libmediacache/CMakeLists.txt                             ← MEDIA_CACHE_NATIVE_VERSION
 #   js/core/package.json                              ← MEDIA_CACHE_JS_VERSION
@@ -91,9 +88,6 @@ required_vars=(
   MEDIA_CACHE_CAPACITOR_VERSION
   MEDIA_CACHE_NATIVE_VERSION
   MEDIA_CACHE_FLUTTER_VERSION
-  MEDIA_CACHE_VIDEO_PLAYER_VERSION
-  MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
-  MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
 )
 
 semver_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
@@ -120,9 +114,6 @@ else
   echo "    media-cache-capacitor               → $MEDIA_CACHE_CAPACITOR_VERSION"
   echo "    Native (CMediaCache + Kit + AAR)    → $MEDIA_CACHE_NATIVE_VERSION"
   echo "    media_cache                 → $MEDIA_CACHE_FLUTTER_VERSION"
-  echo "    media_cache_video_player         → $MEDIA_CACHE_VIDEO_PLAYER_VERSION"
-  echo "    media_cache_video_player_android         → $MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
-  echo "    media_cache_video_player_avfoundation    → $MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
   echo ""
 fi
 
@@ -230,28 +221,11 @@ write_inplace "dart/media_cache/ios/media_cache.podspec" \
   "^  s\.version          = '$MEDIA_CACHE_FLUTTER_VERSION'$" \
   "s|^  s\.version          = '.*'\$|  s.version          = '$MEDIA_CACHE_FLUTTER_VERSION'|"
 
-write_inplace "dart/media_cache_video_player_avfoundation/darwin/media_cache_video_player_avfoundation.podspec" \
-  "media_cache_video_player_avfoundation s.version → $MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION" \
-  "^  s\.version          = '$(regex_escape "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION")'$" \
-  "s|^  s\.version          = '.*'\$|  s.version          = '$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION'|"
-
-# ── 3. Flutter pubspecs (4 packages: core + 3 video-player) ──────────
+# ── 3. Flutter pubspec ───────────────────────────────────────────────
 
 bump_pubspec "dart/media_cache/pubspec.yaml" \
   "$MEDIA_CACHE_FLUTTER_VERSION" \
   "media_cache pubspec"
-
-bump_pubspec "dart/media_cache_video_player/pubspec.yaml" \
-  "$MEDIA_CACHE_VIDEO_PLAYER_VERSION" \
-  "media_cache_video_player pubspec"
-
-bump_pubspec "dart/media_cache_video_player_android/pubspec.yaml" \
-  "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION" \
-  "media_cache_video_player_android pubspec"
-
-bump_pubspec "dart/media_cache_video_player_avfoundation/pubspec.yaml" \
-  "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION" \
-  "media_cache_video_player_avfoundation pubspec"
 
 # ── 4. Android Gradle module ─────────────────────────────────────────
 
@@ -262,10 +236,10 @@ write_inplace "android/media-cache/build.gradle" \
 
 # ── 4a. The bindings' dependency on the native SDK ───────────────────
 #
-# React Native, Capacitor and both Flutter plugins pull in the AAR and
+# React Native, Capacitor and the Flutter plugin pull in the AAR and
 # MediaCacheKit. The AAR reference is the exact native version (Gradle
-# resolves upward on conflict); the podspecs and the Flutter plugins' Swift
-# packages take any release of the same major from it on, so an app can add
+# resolves upward on conflict); the podspecs and the Flutter plugin's Swift
+# package take any release of the same major from it on, so an app can add
 # a newer MediaCacheKit itself.
 
 NATIVE_NEXT_MAJOR="$(( ${MEDIA_CACHE_NATIVE_VERSION%%.*} + 1 )).0"
@@ -299,18 +273,15 @@ bump_spm_dep() {
 bump_aar_ref "js/react-native/android/build.gradle"
 bump_aar_ref "js/capacitor/android/build.gradle"
 bump_aar_ref "dart/media_cache/android/build.gradle"
-bump_aar_ref "dart/media_cache_video_player_android/android/build.gradle.kts"
 bump_aar_ref "examples/android/app/build.gradle.kts"
 bump_aar_ref "examples/flutter/android/app/build.gradle.kts"
 
 bump_kit_dep "js/react-native/media-cache-react-native.podspec" '"'
 bump_kit_dep "js/capacitor/MediaCacheCapacitor.podspec" "'"
 bump_kit_dep "dart/media_cache/ios/media_cache.podspec" "'"
-bump_kit_dep "dart/media_cache_video_player_avfoundation/darwin/media_cache_video_player_avfoundation.podspec" "'"
 
 bump_spm_dep "js/capacitor/Package.swift"
 bump_spm_dep "dart/media_cache/ios/media_cache/Package.swift"
-bump_spm_dep "dart/media_cache_video_player_avfoundation/darwin/media_cache_video_player_avfoundation/Package.swift"
 bump_spm_dep "examples/flutter/demo_plugins/ios/demo_plugins/Package.swift"
 
 # ── 4b. C++ core CMake project version ───────────────────────────────

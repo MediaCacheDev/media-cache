@@ -459,10 +459,10 @@ main for `FlutterResult`.
 - **events** - C++ emitter → (Android) JNI callback → main-thread post →
   `EventChannel('media_cache/events')` sink / (iOS) `dispatch_async(main)` →
   `eventSink` → one broadcast stream in Dart, filtered per cache/handle.
-- **video players** - `media_cache_video_player*` sit *above* this package: the
-  controller uses `MediaCache` for the caching tiers and hands cached paths /
-  native pointers into the platform `video_player` forks via their own
-  channels.
+- **video players** - `media_cache_video_player` (its own repository) sits
+  *above* this package: the controller uses `MediaCache` for the caching tiers
+  and hands the cache's native pointer to its `video_player` platform
+  implementations.
 
 </TabItem>
 <TabItem value="ios" label="iOS">

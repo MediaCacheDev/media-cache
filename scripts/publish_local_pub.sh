@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Publish all four Dart/Flutter packages to the local unpub registry.
+# Publish the Dart/Flutter package to the local unpub registry.
 #
 # This is the Flutter analogue of `make publish-local-npm` (Verdaccio
 # for npm), `make build-aar` (mavenLocal for Android), and `make
@@ -79,7 +79,6 @@
 # ─────
 #   scripts/publish_local_pub.sh                # republish all (default - removes ours first)
 #   scripts/publish_local_pub.sh --no-force     # additive (skip the removal)
-#   scripts/publish_local_pub.sh --skip media_cache_video_player_avfoundation
 #   scripts/publish_local_pub.sh --dry-run
 
 set -euo pipefail
@@ -141,11 +140,10 @@ if [ "$FORCE" -eq 1 ]; then
   echo "    (run with --no-force to skip - only publishes if versions are fresh)"
   echo ""
 
-  # The four packages publish_pub.sh publishes, minus anything --skip'd. A
-  # skipped package must stay in the registry: nothing is going to put it back.
+  # The packages publish_pub.sh publishes, minus anything --skip'd. A skipped
+  # package must stay in the registry: nothing is going to put it back.
   FORCE_PACKAGES=()
-  for pkg in media_cache media_cache_video_player \
-             media_cache_video_player_android media_cache_video_player_avfoundation; do
+  for pkg in media_cache; do
     if skip_pkg "$pkg"; then
       echo "    ↪️  skip $pkg (--skip)"
     else

@@ -19,9 +19,6 @@ export const CURRENT_VERSIONS = {
   "media-cache-android": "1.0.0", // MEDIA_CACHE_NATIVE_VERSION
   libmediacache: "1.0.0", // MEDIA_CACHE_NATIVE_VERSION
   media_cache: "1.0.0", // MEDIA_CACHE_FLUTTER_VERSION
-  media_cache_video_player: "2.11.1", // MEDIA_CACHE_VIDEO_PLAYER_VERSION
-  media_cache_video_player_android: "2.9.5", // MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
-  media_cache_video_player_avfoundation: "2.9.4", // MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
 } as const;
 
 export type PublishedPackageId = keyof typeof CURRENT_VERSIONS;

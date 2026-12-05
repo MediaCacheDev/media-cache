@@ -21,11 +21,9 @@
  * documentation, and nothing needs generating until a package has a second
  * release.
  *
- * Versions are per package. `media_cache_video_player` mirrors the upstream
- * video_player version (2.11.1) while everything else is at 1.0.0, so there
- * is no site-wide version segment
- * that could mean anything - the package always comes first in the path, and
- * the version qualifies it.
+ * Versions are per package (the native SDKs move in lockstep, the JS packages
+ * don't), so there is no site-wide version segment that could mean anything -
+ * the package always comes first in the path, and the version qualifies it.
  */
 
 import {

@@ -236,7 +236,7 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
 |----------|-----|-------------------|--------------|
 | **iOS** | `MediaCacheKit` (Swift Package) | AVPlayer via `AVAssetResourceLoaderDelegate` | NSURLSession |
 | **Android** | `media-cache-android` (Kotlin) | ExoPlayer via `MediaCacheDataSource` | OkHttp |
-| **Flutter** (Android / iOS) | `media_cache` + `media_cache_video_player` | - | C++ via MethodChannel (delegates to `media-cache-android` / `MediaCacheKit`) |
+| **Flutter** (Android / iOS) | `media_cache` (+ `media_cache_video_player` for `video_player`) | ExoPlayer / AVPlayer via `media_cache_video_player` | C++ via MethodChannel (delegates to `media-cache-android` / `MediaCacheKit`) |
 | **Desktop** | `libmediacache` (C++17) | Custom | Custom `PlatformHttp` |
 
 > **Flutter desktop and Flutter Web are not supported.** If you need media caching in a web build, target the `media-cache` npm package directly from your web entry point.
@@ -696,10 +696,10 @@ main for `FlutterResult`.
 - **events** - C++ emitter → (Android) JNI callback → main-thread post →
   `EventChannel('media_cache/events')` sink / (iOS) `dispatch_async(main)` →
   `eventSink` → one broadcast stream in Dart, filtered per cache/handle.
-- **video players** - `media_cache_video_player*` sit *above* this package: the
-  controller uses `MediaCache` for the caching tiers and hands cached paths /
-  native pointers into the platform `video_player` forks via their own
-  channels.
+- **video players** - `media_cache_video_player` (its own repository) sits
+  *above* this package: the controller uses `MediaCache` for the caching tiers
+  and hands the cache's native pointer to its `video_player` platform
+  implementations.
 
 #### Request path (iOS)
 
@@ -1641,14 +1641,15 @@ That's the whole quick start. The React Native deep dives live in their own chap
 
 ### Flutter
 
-`media_cache` is the cache itself; the cache-backed video player is a separate
-package, and `path_provider` is what resolves the directory to cache into:
+`media_cache` is the cache itself, and `path_provider` is what resolves the
+directory to cache into. Video playback through the cache is a separate
+package, [`media_cache_video_player`](#flutter-cache-backed-video-player).
 
 ```bash
-flutter pub add media_cache media_cache_video_player path_provider
+flutter pub add media_cache path_provider
 ```
 
-The packages need Flutter 3.44 or later. Android needs no further setup:
+The package needs Flutter 3.44 or later. Android needs no further setup:
 `minSdk` 24 and the Android Gradle Plugin 9 that `flutter create` writes are
 enough.
 
@@ -1658,7 +1659,7 @@ the Runner target, then General → Minimum Deployments, or set
 (`flutter create` writes 13.0). Flutter then fetches the native SDK through
 Swift Package Manager, its default since 3.44, with nothing else to add.
 
-If you have turned Swift Package Manager off, the packages come through
+If you have turned Swift Package Manager off, the package comes through
 CocoaPods instead, from our own spec repo rather than CocoaPods Trunk. Add its
 `source` line, with the CDN's, at the top of `ios/Podfile` (a Podfile with any
 `source` line no longer uses CocoaPods' default), and raise the platform there
@@ -1673,7 +1674,6 @@ platform :ios, '15.0'
 
 ```dart
 import 'package:media_cache/media_cache.dart';
-import 'package:media_cache_video_player/media_cache_video_player.dart';
 
 // Create a cache. One entry point on every platform, and the config is
 // optional - `await MediaCache.create()` gets you the defaults.
@@ -1697,21 +1697,6 @@ final result2 = await cache.get(url, options: GetOptions(
   headers: {'Authorization': 'Bearer ...'},
 ));
 
-// Video, stream-while-cache - the native player reads through the cache while
-// it fills behind the playhead. Render it with VideoPlayer(controller).
-final streaming = VideoPlayerController.cached(
-  cache,
-  Uri.parse('https://cdn.example.com/movie.mp4'),
-  downloadMode: VideoDownloadMode.progressive,
-);
-
-// Video, download-then-play - cache the whole file first, then play the
-// finished local file with the stock player. Best for short clips.
-final clip = VideoPlayerController.cachedDownload(
-  cache,
-  Uri.parse('https://cdn.example.com/clip.mp4'),
-);
-
 // Not only media: a JSON API response is an entry like any other, and
 // CachedMedia carries the body readers.
 final api = await cache.get('https://api.example.com/config.json',
@@ -1719,8 +1704,9 @@ final api = await cache.get('https://api.example.com/config.json',
 final Map<String, dynamic> config = await api!.json();
 ```
 
-The video package is a separate dependency (`media_cache_video_player`) - see
-[Flutter cache-backed video player](#flutter-cache-backed-video-player) and the
+To play videos through the cache, see
+[Flutter cache-backed video player](#flutter-cache-backed-video-player); to
+drive streaming yourself, the
 [low-level streaming session API](#flutter-low-level-streaming-session-api).
 
 #### Platform Support
@@ -10626,7 +10612,7 @@ what is still missing.
 |---|---|---|---|
 | **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` - auto-selected | [Web quick start](#quick-start) |
 | **React Native** | `<StreamingVideo>` component | ExoPlayer / AVPlayer native views | [React Native quick start](#react-native) |
-| **Flutter** | `VideoPlayerController.cached` | Forked `video_player` (ExoPlayer / AVPlayer) | [Flutter quick start](#flutter) |
+| **Flutter** | `CachedVideoPlayerController.streaming` | `video_player` (ExoPlayer / AVPlayer) through `media_cache_video_player` | [Flutter cache-backed video player](#flutter-cache-backed-video-player) |
 | **Ionic / Capacitor** | `<media-cache-player>` inline player | Native players on the C++ core, or a `<video>` on the JS core | [Ionic quick start](#ionic--capacitor) |
 | **iOS** | `cache.playerItem(for:)` | AVPlayer | [iOS quick start](#ios) |
 | **Android** | `cache.dataSourceFactory()` | ExoPlayer | [Android quick start](#android) |
@@ -10696,7 +10682,7 @@ This optimization is implemented in the shared C++ core, so all platforms (iOS, 
 | **iOS** | `cache.playerItem(for:)` | AVPlayer | `AVAssetResourceLoaderDelegate` → BlockingReader → TeeBuffer / RangeStore |
 | **Android** | `cache.dataSourceFactory()` | ExoPlayer | `MediaCacheDataSource` → BlockingReader → TeeBuffer / RangeStore |
 | **React Native** | `<StreamingVideo>` | ExoPlayer / AVPlayer | Native views wrapping the above platform integrations |
-| **Flutter** | `VideoPlayer` widget | ExoPlayer / AVPlayer (forked video_player) | `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
+| **Flutter** | `VideoPlayer` widget | ExoPlayer / AVPlayer (`media_cache_video_player`) | `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
 | **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` (auto-selected) | JS streaming cache → in-memory tee buffer / RangeStore → SourceBuffer (MSE) or SW `206` Range serving (serve-and-fill) |
 
 <!-- docs:platforms web -->
@@ -11317,49 +11303,34 @@ head probe runs.
 
 ### Flutter cache-backed video player
 
-Add `media_cache_video_player` for cache-backed video playback. It is a fork of the official [`video_player`](https://pub.dev/packages/video_player) (Android and iOS only), so the whole `video_player` API is there - `VideoPlayerController`, `VideoPlayer`, `VideoProgressIndicator`, closed captions, audio tracks - plus two cache-backed constructors. Like React Native and Capacitor, it has **two tiers**:
+[`media_cache_video_player`](https://pub.dev/packages/media_cache_video_player) plays videos through the cache with Flutter's own [`video_player`](https://pub.dev/packages/video_player). It lives in its own repository, [MediaCacheDev/media_cache_video_player](https://github.com/MediaCacheDev/media_cache_video_player), whose README is its full documentation.
+
+`CachedVideoPlayerController` is a `VideoPlayerController`, so it works with the `VideoPlayer` widget and with packages built on `video_player`, such as `chewie`. Like React Native and Capacitor, it has **two tiers**:
 
 ```dart
 import 'package:media_cache_video_player/media_cache_video_player.dart';
+import 'package:video_player/video_player.dart';
 
 // ── Streaming tier (stream-while-cache) ──
 // The native player reads through the cache, downloading ranges while playing.
-final controller = VideoPlayerController.cached(
+final controller = CachedVideoPlayerController.streaming(
   cache,
   Uri.parse('https://cdn.example.com/video.mp4'),
-  downloadMode: VideoDownloadMode.progressive,
 );
 
 // ── Simple tier (download-then-play) ──
-// cache.get() the whole file first, then play the finished local file with the
-// stock player - no cache data source in the playback path (instant/exact seek).
-final controller = VideoPlayerController.cachedDownload(
+// The whole file is cached first, then played as a local file.
+final clip = CachedVideoPlayerController.download(
   cache,
-  Uri.parse('https://cdn.example.com/video.mp4'),
-  getOptions: const GetOptions(strategy: CacheStrategy.cacheFirst),
+  Uri.parse('https://cdn.example.com/clip.mp4'),
 );
 
-// ── Or play an already-resolved local file directly ──
-final controller = VideoPlayerController.file(File(cachedMedia.src));
-
-await controller.initialize(); // throws if the video can't be loaded
-controller.play();
-
-// In your widget tree:
-AspectRatio(
-  aspectRatio: controller.value.aspectRatio,
-  child: VideoPlayer(controller),
-)
-
-// Cleanup
-await controller.dispose();
+await controller.initialize();
+await controller.play();
+// In your widget tree: VideoPlayer(controller)
 ```
 
-Coming from `video_player`, swap the dependency and the import; `networkUrl`, `file`, `asset` and `contentUri` controllers behave exactly as upstream and don't touch the cache.
-
-> **Replace `video_player`; don't add this beside it.** The fork keeps upstream's native class names and channel names, so an app can't contain both. That includes packages that depend on `video_player` themselves (`chewie`, for example): they can't be used in the same app as `media_cache_video_player`.
-
-The Flutter video player is built on forked versions of the official `video_player`, `video_player_android` and `video_player_avfoundation` plugins (`media_cache_video_player` / `media_cache_video_player_android` / `media_cache_video_player_avfoundation`). On Android, ExoPlayer reads through a `MediaCacheDataSource` from `media-cache-android` that reads its streaming session (`readSessionBlockingInto`) via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
+The app depends on `video_player`, `media_cache_video_player`, and two players that replace `video_player`'s own on Android and iOS: `media_cache_video_player_android` and `media_cache_video_player_avfoundation`. They are the official `video_player_android` and `video_player_avfoundation` with the cache added: ExoPlayer reads through `media-cache-android`'s data source, and AVPlayer through `MediaCacheKit`. Plain `VideoPlayerController`s in the same app keep playing uncached.
 
 <!-- docs:/platforms -->
 
@@ -11602,7 +11573,7 @@ playback pipeline per platform:
 
 - **React Native** - `<StreamingVideo>` wraps `CachedVideoView`, which uses
   `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS).
-- **Flutter** - `VideoPlayerController.cached`'s forked `video_player` plugins
+- **Flutter** - `media_cache_video_player`'s `video_player` implementations
   read through the same two classes.
 - **Ionic / Capacitor** - the [`<media-cache-player>`](#inline-video-player-capacitor--ionic)
   inline player drives the same native players over the C++ core.
@@ -12008,7 +11979,7 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
 
 | | React Native | Flutter | Ionic / Capacitor |
 |---|---|---|---|
-| **Native HLS** | ✅ `<StreamingVideo>` (ExoPlayer / AVPlayer) | ✅ `VideoPlayerController.cached` | ✅ `<media-cache-player>` |
+| **Native HLS** | ✅ `<StreamingVideo>` (ExoPlayer / AVPlayer) | ✅ `CachedVideoPlayerController.streaming` | ✅ `<media-cache-player>` |
 | **Native DASH** | ✅ Android only | ✅ Android only | ✅ Android only |
 | **Web HLS/DASH** | ✅ RN-web `<StreamingVideo>` - supply hls.js / dash.js (below) | N/A (no Flutter Web) | ✅ `<media-cache-player>` on the JS engine (browser, Android) - supply hls.js / dash.js (below). Not on iOS: no `MediaSource` |
 
@@ -12714,7 +12685,7 @@ follows the engine behind its `cache`:
 
 | Engine | Player | Streams |
 |--------|--------|---------|
-| `NativeMediaCache` (iOS, Android) | A native **AVPlayer** / **ExoPlayer** view the element positions over or behind itself - the same native pipeline as React Native's `<StreamingVideo>` and Flutter's `VideoPlayerController.cached` | Always |
+| `NativeMediaCache` (iOS, Android) | A native **AVPlayer** / **ExoPlayer** view the element positions over or behind itself - the same native pipeline as React Native's `<StreamingVideo>` and Flutter's `CachedVideoPlayerController` | Always |
 | `JsMediaCache` in the browser or on Android | A `<video>` inside the element, fed by the core's `cache.stream()` (MSE or Service Worker; hls.js/dash.js for adaptive) | Yes |
 | `JsMediaCache` on iOS | A `<video>` inside the element | No - WKWebView has no `MediaSource`, so a progressive video downloads, then plays. HLS / DASH are refused with a `player-error` pointing at the native engine. |
 
@@ -14480,7 +14451,7 @@ If you write your own `PlatformHttp`, disable that client's response cache - see
 | `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) | Via SDK |
 | `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) | Via SDK |
-| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<StreamingVideo>` (with seekTo + shared cache) | `VideoPlayer` (forked video_player) | ExoPlayer / AVPlayer overlay |
+| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<StreamingVideo>` (with seekTo + shared cache) | `VideoPlayer` (`media_cache_video_player`) | ExoPlayer / AVPlayer overlay |
 
 ### Video Prefetch: the three concerns
 
@@ -14984,7 +14955,7 @@ make test-dart-ffi    # builds a shared core in cpp/libmediacache/build-shared, 
 in place of the one its platform plugin bundles. `test-dart-ffi` sets it, since
 `flutter test` has no plugin bundling one.
 
-The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `media-cache-android` which compiles `libmediacache` via CMake. On iOS, the plugin uses the C API in `CMediaCache`, through Swift Package Manager (`ios/media_cache/Package.swift`) or CocoaPods (`ios/media_cache.podspec`, by way of `MediaCacheKit`). The video player plugins (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`) are forked from the official Flutter `video_player` with cache integration added.
+The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `media-cache-android` which compiles `libmediacache` via CMake. On iOS, the plugin uses the C API in `CMediaCache`, through Swift Package Manager (`ios/media_cache/Package.swift`) or CocoaPods (`ios/media_cache.podspec`, by way of `MediaCacheKit`). The Flutter video player lives in [its own repository](https://github.com/MediaCacheDev/media_cache_video_player): its players (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`) are the official `video_player` implementations with the cache integration added.
 
 ### Ionic / Capacitor
 
@@ -15227,7 +15198,6 @@ At ship time, the same artifacts are pushed to public registries:
 | `media-cache-react-native` | npm (the iOS podspec ships in the package and depends on `MediaCacheKit` from our spec repo) + Maven Central (transitive `media-cache-android`) | `npm install media-cache-react-native`, then the Expo config plugin or `npx media-cache-react-native setup-ios` → `pod install` + Gradle sync pull native SDKs transitively. Add `media-cache` only for the JS engine (React Native Web, or a web target alongside native) |
 | `media-cache-capacitor` | npm (the iOS podspec ships in the package and depends on `MediaCacheKit` from our spec repo) + Maven Central (transitive) | `npm install media-cache media-cache-capacitor && npx media-cache-capacitor setup-ios && npx cap sync` |
 | `media_cache` | pub.dev (metadata + iOS podspec embedded) + Maven Central (transitive) | `flutter pub add media_cache` |
-| `media_cache_video_player` (federated) | pub.dev - app-facing API + 2 implementation packages (`_android` + `_avfoundation`) | `flutter pub add media_cache_video_player` (impls pulled in transitively) |
 | `media-cache-android` | Maven Central (`dev.mediacache:media-cache`) | `implementation 'dev.mediacache:media-cache:<v>'` |
 | `CMediaCache` / `MediaCacheKit` | Our CocoaPods spec repo (`MediaCacheDev/podspecs`) + SwiftPM (binaryTarget to GitHub Release zip) | `pod 'MediaCacheKit'` with the spec repo's `source` line / SPM URL |
 
@@ -15315,9 +15285,6 @@ MEDIA_CACHE_RN_VERSION=1.0.0                            # media-cache-react-nati
 MEDIA_CACHE_CAPACITOR_VERSION=1.0.0                     # media-cache-capacitor (npm + CocoaPods)
 MEDIA_CACHE_NATIVE_VERSION=1.0.0                        # CMediaCache + MediaCacheKit + media-cache-android (lockstep)
 MEDIA_CACHE_FLUTTER_VERSION=1.0.0                       # media_cache (pub.dev)
-MEDIA_CACHE_VIDEO_PLAYER_VERSION=2.0.0                  # media_cache_video_player (pub.dev)
-MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION=0.1.0          # media_cache_video_player_android (pub.dev)
-MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION=0.1.0     # media_cache_video_player_avfoundation (pub.dev)
 ```
 
 The dev decides which package moves and by how much - edit `versions.env`, then run:
@@ -15415,11 +15382,11 @@ The bindings' podspecs are **not** pushed. `media-cache-react-native.podspec` an
 
 The `--registry <url>` flag redirects the entire publish to a custom registry - used by `publish_local_npm.sh` to target Verdaccio, but you can also point it at any private npm registry your org runs.
 
-**`publish_pub.sh` (pub.dev)** - publishes the four Flutter packages in federated-plugin dependency order:
+**`publish_pub.sh` (pub.dev)** - publishes `media_cache`:
 
 1. Verifies `dart` CLI is available.
 2. Re-aligns derived files with `versions.env` (idempotent re-bump).
-3. Publishes in dep order: `media_cache` first (no deps), then `media_cache_video_player_android` + `media_cache_video_player_avfoundation` (federated implementations), then `media_cache_video_player` (depends on all three). `wait_for_pub_index` polls the registry between dependent publishes - pub.dev typically takes a few seconds to make a freshly-published version visible to the validator.
+3. Publishes `media_cache`, then `wait_for_pub_index` polls the registry until the new version is visible - pub.dev typically takes a few seconds. The Flutter video player is published from its own repository after this.
 
 The `--hosted-url <url>` flag (or `PUB_HOSTED_URL` env var) redirects the publish to a custom registry - used by `publish_local_pub.sh` to target unpub.
 
@@ -15508,7 +15475,7 @@ make install-test-app-rn
 # Capacitor / Ionic test app - picks up media-cache + media-cache-capacitor from Verdaccio.
 make install-test-app-ionic
 
-# Flutter test app - picks up media_cache + media_cache_video_player from unpub.
+# Flutter test app - picks up media_cache from unpub.
 make install-test-app-flutter
 
 # All three at once:
@@ -15530,7 +15497,6 @@ The test apps' `package.json` / `pubspec.yaml` look exactly like a public consum
 # examples/flutter/pubspec.yaml
 dependencies:
   media_cache: ^1.0.0
-  media_cache_video_player: ^2.11.1
   ...
 ```
 
@@ -15652,10 +15618,7 @@ media-cache/
 │       └── ios/                    Swift plugin over MediaCacheKit
 │
 ├── dart/                       Flutter packages (pub.dev)
-│   ├── media_cache/              MethodChannel to the native SDKs
-│   ├── media_cache_video_player/            Cache-backed player (federated)
-│   ├── media_cache_video_player_android/    ExoPlayer implementation
-│   └── media_cache_video_player_avfoundation/  AVPlayer implementation
+│   └── media_cache/              MethodChannel to the native SDKs
 │
 ├── examples/                   Demo apps, also the end-to-end test beds
 │   ├── ios/                      SwiftUI demo app
@@ -15689,7 +15652,8 @@ The **public API** is what this documentation and the [API reference](https://me
 **Packages are versioned independently.** Upgrading one does not require upgrading the others unless its dependency range says so. The exceptions:
 
 - The native SDKs - `CMediaCache`, `MediaCacheKit` and `media-cache-android` - share one C++ source tree and always release together under one version and one git tag (`v<version>`).
-- The forked Flutter video-player packages carry the version of the upstream `video_player` release they are based on; our own releases on the same base add `+N` (`2.11.1+1`).
+
+The Flutter video player, `media_cache_video_player`, is versioned and released from [its own repository](https://github.com/MediaCacheDev/media_cache_video_player), which keeps its changelogs.
 
 **Changelogs.** Each package keeps its own, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format:
 
@@ -15699,9 +15663,6 @@ The **public API** is what this documentation and the [API reference](https://me
 | `media-cache-react-native` (npm) | [js/react-native/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/js/react-native/CHANGELOG.md) |
 | `media-cache-capacitor` (npm) | [js/capacitor/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/js/capacitor/CHANGELOG.md) |
 | `media_cache` (pub.dev) | [dart/media_cache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache/CHANGELOG.md) |
-| `media_cache_video_player` (pub.dev) | [dart/media_cache_video_player/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache_video_player/CHANGELOG.md) |
-| `media_cache_video_player_android` (pub.dev) | [dart/media_cache_video_player_android/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache_video_player_android/CHANGELOG.md) |
-| `media_cache_video_player_avfoundation` (pub.dev) | [dart/media_cache_video_player_avfoundation/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache_video_player_avfoundation/CHANGELOG.md) |
 | `media-cache-android` (Maven Central) | [android/media-cache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/android/media-cache/CHANGELOG.md) |
 | `MediaCacheKit` (SwiftPM / CocoaPods) | [apple/MediaCacheKit/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/apple/MediaCacheKit/CHANGELOG.md) |
 | `libmediacache` (C++ core) | [cpp/libmediacache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/cpp/libmediacache/CHANGELOG.md) |
@@ -15715,8 +15676,7 @@ The **public API** is what this documentation and the [API reference](https://me
 | Node.js / Electron (main process) | Node 18 / Electron 25 |
 | React Native | 0.71 |
 | Capacitor | 6 |
-| Flutter (`media_cache`) | Flutter 3.22 / Dart 3.4 |
-| Flutter (`media_cache_video_player`) | Flutter 3.38 / Dart 3.10 |
+| Flutter (`media_cache`) | Flutter 3.44 / Dart 3.12 |
 | C++ core | C++17, CMake 3.16 |
 
 **Android native libraries.** The Android SDK ships native libraries for arm64-v8a, armeabi-v7a, x86_64 and x86. The Android libraries are 16 KB page aligned, as Google Play requires for Android 15+. That covers the SDK that React Native, Capacitor and Flutter use too, and the JSI library that `media-cache-react-native` compiles inside your app is linked for 16 KB pages as well. Google Play checks every native library in your app, including React Native's own, which supports 16 KB pages from React Native 0.77. It also needs the libraries placed on 16 KB boundaries inside the APK, which the Android Gradle Plugin does from 8.5.1: Capacitor 7 and 8 apps have a newer one, but Capacitor 6's template has 8.2.1, so raise `com.android.tools.build:gradle` in `android/build.gradle`.

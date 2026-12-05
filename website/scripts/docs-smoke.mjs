@@ -275,8 +275,8 @@ await page.waitForTimeout(400);
 await page.click(".mc-version-dropdown .navbar__link");
 await page.waitForTimeout(200);
 const verGroups = await page.$$eval(".mc-version-dropdown .mc-selector-group-name", (els) => els.map((e) => e.textContent.trim()));
-// Groups are named after the packages themselves, and Flutter's are
-// `media_cache` / `media_cache_video_player` - neither contains "flutter".
+// Groups are named after the packages themselves, and Flutter's is
+// `media_cache`, which doesn't contain "flutter".
 ok(
   "multi flutter+ios: version menu unions packages",
   verGroups.some((t) => /^media_cache/.test(t)) && verGroups.some((t) => /MediaCacheKit|CMediaCache/.test(t)),

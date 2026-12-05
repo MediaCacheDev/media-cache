@@ -1,28 +1,16 @@
 #!/usr/bin/env bash
 #
-# Publish all four Dart/Flutter packages to pub.dev (or a custom
-# registry via PUB_HOSTED_URL - used by publish_local_pub.sh to point
-# at the local unpub instance).
+# Publish the Dart/Flutter package to pub.dev (or a custom registry via
+# PUB_HOSTED_URL - used by publish_local_pub.sh to point at the local unpub
+# instance).
 #
 # What this publishes
 # ───────────────────
-#  1. media_cache              ← MEDIA_CACHE_FLUTTER_VERSION
-#  2. media_cache_video_player_android      ← MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
-#  3. media_cache_video_player_avfoundation ← MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
-#  4. media_cache_video_player      ← MEDIA_CACHE_VIDEO_PLAYER_VERSION
+#  media_cache              ← MEDIA_CACHE_FLUTTER_VERSION
 #
-# Dependency graph (drives the publish order):
-#
-#     media_cache              [no deps]
-#       └── media_cache_video_player  [deps: media_cache]
-#             ├── media_cache_video_player_android        [implements: media_cache_video_player]
-#             └── media_cache_video_player_avfoundation   [implements: media_cache_video_player]
-#
-# We publish: media_cache → media_cache_video_player_{android,avfoundation}
-#             → media_cache_video_player
-#
-# (Federated plugin order is bottom-up: implementations need to exist
-# before the app-facing `media_cache_video_player` resolves them.)
+# The Flutter video player (media_cache_video_player and its players) lives
+# in its own repo, MediaCacheDev/media_cache_video_player, and is published
+# from there after media_cache.
 #
 # Pre-requisites - one-time setup (NOT scripted)
 # ──────────────────────────────────────────────
@@ -53,7 +41,6 @@
 # ─────
 #    scripts/publish_pub.sh                         # public pub.dev publish
 #    scripts/publish_pub.sh --dry-run               # validate without publishing
-#    scripts/publish_pub.sh --skip media_cache_video_player_android
 #    scripts/publish_pub.sh --only media_cache      # publish just one
 #    scripts/publish_pub.sh --hosted-url http://localhost:4000   # → unpub
 #
@@ -207,13 +194,6 @@ echo "📦  Publishing Dart/Flutter packages to: $PUB_HOSTED_URL"
 publish_one dart/media_cache              media_cache              "$MEDIA_CACHE_FLUTTER_VERSION"
 [ "$DRY_RUN" -eq 0 ] && ! skip_pkg media_cache && wait_for_pub_index   media_cache              "$MEDIA_CACHE_FLUTTER_VERSION"
 
-publish_one dart/media_cache_video_player_android      media_cache_video_player_android      "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
-publish_one dart/media_cache_video_player_avfoundation media_cache_video_player_avfoundation "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
-[ "$DRY_RUN" -eq 0 ] && ! skip_pkg media_cache_video_player_android && wait_for_pub_index   media_cache_video_player_android      "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
-[ "$DRY_RUN" -eq 0 ] && ! skip_pkg media_cache_video_player_avfoundation && wait_for_pub_index   media_cache_video_player_avfoundation "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
-
-publish_one dart/media_cache_video_player      media_cache_video_player      "$MEDIA_CACHE_VIDEO_PLAYER_VERSION"
-
 # ── Summary ─────────────────────────────────────────────────────────
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -228,15 +208,9 @@ echo "  pub publish complete (registry: $PUB_HOSTED_URL)"
 echo "──────────────────────────────────────────────────────────────"
 echo "  Per-package versions (from versions.env):"
 echo "    media_cache@$MEDIA_CACHE_FLUTTER_VERSION"
-echo "    media_cache_video_player_android@$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
-echo "    media_cache_video_player_avfoundation@$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
-echo "    media_cache_video_player@$MEDIA_CACHE_VIDEO_PLAYER_VERSION"
 echo ""
 echo "  Consumer install:"
 echo "    flutter pub add media_cache:^$MEDIA_CACHE_FLUTTER_VERSION"
-echo "    flutter pub add media_cache_video_player:^$MEDIA_CACHE_VIDEO_PLAYER_VERSION"
 echo ""
-echo "  (media_cache_video_player_{android,avfoundation} are pulled in"
-echo "   transitively by media_cache_video_player via the federated"
-echo "   plugin mechanism - consumers don't add them directly.)"
+echo "  Next: publish the video player from MediaCacheDev/media_cache_video_player."
 echo "══════════════════════════════════════════════════════════════"

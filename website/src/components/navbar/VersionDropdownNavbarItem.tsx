@@ -239,7 +239,7 @@ function PlatformVersionDropdown({ mobile }: { mobile?: boolean }): ReactNode {
         <li
           className="mc-version-columns"
           // fit-content: each column occupies only what its content needs
-          // (media-cache is narrow, media_cache_video_player wide), capped
+          // (media-cache is narrow, media-cache-react-native wide), capped
           // at 14rem after which text wraps at word boundaries. Below the cap
           // a column can't shrink under its longest unbroken token, so when
           // the sum still doesn't fit, the menu scrolls horizontally.

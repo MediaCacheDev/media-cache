@@ -33,7 +33,6 @@ At ship time, the same artifacts are pushed to public registries:
 | `media-cache-react-native` | npm (the iOS podspec ships in the package and depends on `MediaCacheKit` from our spec repo) + Maven Central (transitive `media-cache-android`) | `npm install media-cache-react-native`, then the Expo config plugin or `npx media-cache-react-native setup-ios` → `pod install` + Gradle sync pull native SDKs transitively. Add `media-cache` only for the JS engine (React Native Web, or a web target alongside native) |
 | `media-cache-capacitor` | npm (the iOS podspec ships in the package and depends on `MediaCacheKit` from our spec repo) + Maven Central (transitive) | `npm install media-cache media-cache-capacitor && npx media-cache-capacitor setup-ios && npx cap sync` |
 | `media_cache` | pub.dev (metadata + iOS podspec embedded) + Maven Central (transitive) | `flutter pub add media_cache` |
-| `media_cache_video_player` (federated) | pub.dev - app-facing API + 2 implementation packages (`_android` + `_avfoundation`) | `flutter pub add media_cache_video_player` (impls pulled in transitively) |
 | `media-cache-android` | Maven Central (`dev.mediacache:media-cache`) | `implementation 'dev.mediacache:media-cache:<v>'` |
 | `CMediaCache` / `MediaCacheKit` | Our CocoaPods spec repo (`MediaCacheDev/podspecs`) + SwiftPM (binaryTarget to GitHub Release zip) | `pod 'MediaCacheKit'` with the spec repo's `source` line / SPM URL |
 
@@ -121,9 +120,6 @@ MEDIA_CACHE_RN_VERSION=1.0.0                            # media-cache-react-nati
 MEDIA_CACHE_CAPACITOR_VERSION=1.0.0                     # media-cache-capacitor (npm + CocoaPods)
 MEDIA_CACHE_NATIVE_VERSION=1.0.0                        # CMediaCache + MediaCacheKit + media-cache-android (lockstep)
 MEDIA_CACHE_FLUTTER_VERSION=1.0.0                       # media_cache (pub.dev)
-MEDIA_CACHE_VIDEO_PLAYER_VERSION=2.0.0                  # media_cache_video_player (pub.dev)
-MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION=0.1.0          # media_cache_video_player_android (pub.dev)
-MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION=0.1.0     # media_cache_video_player_avfoundation (pub.dev)
 ```
 
 The dev decides which package moves and by how much - edit `versions.env`, then run:
@@ -221,10 +217,10 @@ The bindings' podspecs are **not** pushed. `media-cache-react-native.podspec` an
 
 The `--registry <url>` flag redirects the entire publish to a custom registry - used by `publish_local_npm.sh` to target Verdaccio, but you can also point it at any private npm registry your org runs.
 
-**`publish_pub.sh` (pub.dev)** - publishes the four Flutter packages in federated-plugin dependency order:
+**`publish_pub.sh` (pub.dev)** - publishes `media_cache`:
 
 1. Verifies `dart` CLI is available.
 2. Re-aligns derived files with `versions.env` (idempotent re-bump).
-3. Publishes in dep order: `media_cache` first (no deps), then `media_cache_video_player_android` + `media_cache_video_player_avfoundation` (federated implementations), then `media_cache_video_player` (depends on all three). `wait_for_pub_index` polls the registry between dependent publishes - pub.dev typically takes a few seconds to make a freshly-published version visible to the validator.
+3. Publishes `media_cache`, then `wait_for_pub_index` polls the registry until the new version is visible - pub.dev typically takes a few seconds. The Flutter video player is published from its own repository after this.
 
 The `--hosted-url <url>` flag (or `PUB_HOSTED_URL` env var) redirects the publish to a custom registry - used by `publish_local_pub.sh` to target unpub.
