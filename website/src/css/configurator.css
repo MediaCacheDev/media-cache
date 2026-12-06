@@ -2031,6 +2031,8 @@ html.docs-doc-id-configurator .theme-doc-footer {
 
 .cfg-template-badge {
   margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
