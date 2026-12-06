@@ -1,5 +1,5 @@
 name: media_cache
-description: Universal media caching for Flutter - native C++ core on Android, iOS, macOS, Linux, and Windows. Flutter Web is not supported.
+description: Native media cache for Flutter on Android and iOS. Stream-while-caching video, HLS, prefetching, images, API responses and offline files on a C++ core.
 version: 1.0.0
 homepage: https://mediacache.dev
 repository: https://github.com/MediaCacheDev/media-cache

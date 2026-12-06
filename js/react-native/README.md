@@ -1,82 +1,138 @@
 <p align="center">
   <a href="https://mediacache.dev"><img src="https://raw.githubusercontent.com/MediaCacheDev/media-cache/main/website/static/img/mediacache-logo.png" alt="MediaCache" width="220" /></a>
 </p>
+<p align="center">
+  <a href="https://mediacache.dev"><strong>mediacache.dev</strong></a>
+</p>
+<p align="center">
+  <a href="https://www.npmjs.com/package/media-cache-react-native"><img src="https://img.shields.io/npm/v/media-cache-react-native" alt="npm version" /></a>
+  <a href="https://github.com/MediaCacheDev/media-cache/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
+  <a href="https://mediacache.dev/getting-started/quick-start/?platform=react-native"><img src="https://img.shields.io/badge/docs-mediacache.dev-0a7ea4" alt="Documentation" /></a>
+  <a href="https://mediacache.dev/api/media-cache-react-native/"><img src="https://img.shields.io/badge/API-reference-0a7ea4" alt="API reference" /></a>
+</p>
 
 # media-cache-react-native
 
-**Native media caching for React Native - built for video first.**
+**Native media caching for React Native and Expo, built for video first.**
 
-The C++ engine of [MediaCache](https://mediacache.dev) for iOS and Android.
-Stream-while-caching through the platform players (AVPlayer and ExoPlayer),
-partial and byte-range caching, prefetching, and HLS/DASH - plus images, API
-responses and any other file through the same cache, with offline support,
-caching strategies, TTL, eviction, pinning, tag invalidation, negative caching,
-events and metrics.
+Instant video playback with **stream-while-caching** through the platform
+players, ExoPlayer on Android and AVPlayer on iOS, plus **partial caching** by
+byte range or by seconds, **prefetching** that warms the first seconds of a
+video, and **HLS** (and DASH on Android and the web, as AVPlayer has
+no DASH). Images, audio, API responses and any other file go
+through the same cache, so one cache holds all of your app's assets and works
+offline. It has everything a serious cache needs: stale-while-revalidate and
+the other caching strategies, TTL and cache-header handling, eviction policies
+with storage-pressure response and pinning, invalidation by key or tag,
+signed-URL resolution for expiring links, negative caching, retry with network
+reconnect, events, metrics, and cache plugins. Hooks and a matching `with*` HOC
+cover function and class components alike.
 
-- React Native 0.71 or later, on the New Architecture (bridgeless or bridge
-  mode) and the Old Architecture, with Hermes or JavaScriptCore. The
-  architecture is detected at runtime; there is nothing to configure.
-- On React Native Web the same imports resolve to the JavaScript engine in
-  [`media-cache`](https://www.npmjs.com/package/media-cache), so one codebase
-  covers device and browser.
+This is the native engine of [MediaCache](https://mediacache.dev) for React
+Native: its C++ core on iOS and Android, over the same native SDKs as the iOS
+and Android libraries. It works on the New Architecture (bridgeless or bridge
+mode) and the Old Architecture, on Hermes and JavaScriptCore, with React Native
+0.71 or later; the architecture is detected at runtime. The JavaScript engine,
+the hooks and React Native Web come from
+[`media-cache`](https://www.npmjs.com/package/media-cache), and one
+`MediaCache.create` call picks the engine for each platform.
 
-**Docs:** [mediacache.dev](https://mediacache.dev) · **Source:** [github.com/MediaCacheDev/media-cache](https://github.com/MediaCacheDev/media-cache) (the full docs are also in the repo's README)
+**[Website](https://mediacache.dev/getting-started/quick-start/?platform=react-native)** · **[Full documentation on GitHub](https://github.com/MediaCacheDev/media-cache#readme)** · **[API reference](https://mediacache.dev/api/media-cache-react-native/)**
 
 ## Install
 
 ```bash
-npm install media-cache-react-native
+npm install media-cache media-cache-react-native
 ```
+
+`media-cache-react-native` is the C++ engine and the native video components.
+`media-cache` is the JavaScript engine, the hooks, and the web side of the
+video components. An app that only targets iOS and Android, and doesn't use the
+hooks, can leave `media-cache` out.
 
 On iOS, the native SDK comes from our CocoaPods spec repo rather than CocoaPods
 Trunk, so the Podfile needs its `source` line. With Expo, add the config plugin
-to `app.json` and every prebuild writes it:
+to `app.json`, and every prebuild writes it:
 
 ```json
 { "expo": { "plugins": ["media-cache-react-native"] } }
 ```
 
-Without Expo, run the setup command once, then install the pods:
+Without Expo, or with an `ios/` folder you commit, run the setup command once,
+then install the pods:
 
 ```bash
 npx media-cache-react-native setup-ios
 cd ios && pod install && cd ..
 ```
 
-Add [`media-cache`](https://www.npmjs.com/package/media-cache) as well if you
-want the reactive hooks (`useCachedMedia` and friends) or React Native Web.
+Android needs no setup: Gradle fetches the native SDK on the next build.
 
 ## Usage
 
+Create one cache at startup. `MediaCache.create` takes a factory for each
+platform and calls only the one for the platform the app is running on: the
+C++ engine on iOS and Android, the JavaScript engine on the web.
+
 ```tsx
-import { useEffect, useState } from "react"
-import {
-  NativeMediaCache,
-  CacheProvider,
-  StreamingVideo,
-  CachedVideo,
-} from "media-cache-react-native"
+import { useEffect, useState } from "react";
+import { CacheProvider, MediaCache, JsMediaCache } from "media-cache/react-native";
+import { NativeMediaCache } from "media-cache-react-native";
 
 export default function App() {
-  const [cache, setCache] = useState<NativeMediaCache | null>(null)
+  const [cache, setCache] = useState<MediaCache | null>(null);
 
   useEffect(() => {
-    NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }).then(setCache)
-  }, [])
+    MediaCache.create({
+      ios: () => NativeMediaCache.create({
+        name: "mediacache",
+        location: "cache",          // "cache" | "files" | "documents"
+        maxSizeBytes: 500 * 1024 * 1024,
+      }),
+      android: () => NativeMediaCache.create({
+        name: "mediacache",
+        location: "cache",
+        maxSizeBytes: 500 * 1024 * 1024,
+      }),
+      web: () => {
+        // Inside the factory, so browser code never runs on a device
+        const { CacheApiStorageAdapter } = require("media-cache/web");
+        return JsMediaCache.create({
+          name: "mediacache",
+          storage: new CacheApiStorageAdapter(),
+          maxSizeBytes: 500 * 1024 * 1024,
+        });
+      },
+    }).then(setCache);
+  }, []);
 
-  if (!cache) return null
+  if (!cache) return null; // or a splash screen
 
   return (
     <CacheProvider value={cache}>
-      <Player />
+      <Gallery />
     </CacheProvider>
-  )
+  );
 }
+```
 
-function Player() {
+Below the provider, the hooks find the cache themselves. The video components
+render ExoPlayer and AVPlayer on a device and a `<video>` element on the web,
+from the same JSX:
+
+```tsx
+import { Image } from "react-native";
+import { useCachedMedia } from "media-cache/react-native";
+import { CachedVideo, StreamingVideo } from "media-cache-react-native";
+
+function Gallery() {
+  const { src } = useCachedMedia("https://cdn.example.com/hero.jpg");
+
   return (
     <>
-      {/* Starts playing immediately and caches while it plays */}
+      <Image source={{ uri: src }} style={{ width: 320, height: 180 }} />
+
+      {/* Starts playing at once and caches while it plays */}
       <StreamingVideo
         source={{ cacheKey: "movie", url: "https://cdn.example.com/movie.mp4", downloadMode: "progressive" }}
         style={{ width: "100%", aspectRatio: 16 / 9 }}
@@ -90,22 +146,23 @@ function Player() {
         controls
       />
     </>
-  )
+  );
 }
 ```
 
-Anything else goes through the same instance - `await cache.get(url)` resolves
-to the cached entry, whose `src` is a local file path.
+Anything else goes through the same instance: `await cache.get(url)` resolves
+to the cached entry, whose `src` is a local file, and whose `json()`, `text()`
+and `data()` read the body.
 
 ## Documentation
 
-- **[Configurator](https://mediacache.dev/)** - pick React Native and the
-  features you need, and get the install, setup and usage code for exactly
-  that configuration, including the JS-engine and React Native Web variants.
-- **[React Native quick start](https://mediacache.dev/getting-started/quick-start/?platform=react-native)**.
-- **[API reference](https://mediacache.dev/api/)**.
-- **[Source on GitHub](https://github.com/MediaCacheDev/media-cache)** - the
-  full docs are also in the repo's README.
+- **[React Native quick start](https://mediacache.dev/getting-started/quick-start/?platform=react-native)**
+  on mediacache.dev, which also has guides for every feature, and a
+  configurator that writes the install, setup and usage code for the features
+  you pick, including Expo Go and React Native Web setups.
+- **[API reference](https://mediacache.dev/api/media-cache-react-native/)**.
+- **[The full documentation on GitHub](https://github.com/MediaCacheDev/media-cache#readme)**,
+  in one README.
 
 ## License
 

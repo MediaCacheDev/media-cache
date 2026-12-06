@@ -1,7 +1,7 @@
 {
   "name": "media-cache",
   "version": "1.0.0",
-  "description": "Streaming media cache - images, video, audio. Cache-while-playing, range requests, resumable downloads.",
+  "description": "Media cache for the web, built for video: stream-while-caching, byte ranges, HLS/DASH, images, API responses, offline. React, Angular, Vue, Svelte, Solid, Preact.",
   "keywords": [
     "cache",
     "media",

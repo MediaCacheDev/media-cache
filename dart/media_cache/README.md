@@ -1,25 +1,37 @@
 <p align="center">
   <a href="https://mediacache.dev"><img src="https://raw.githubusercontent.com/MediaCacheDev/media-cache/main/website/static/img/mediacache-logo.png" alt="MediaCache" width="220" /></a>
 </p>
+<p align="center">
+  <a href="https://mediacache.dev"><strong>mediacache.dev</strong></a>
+</p>
+<p align="center">
+  <a href="https://pub.dev/packages/media_cache"><img src="https://img.shields.io/pub/v/media_cache" alt="pub.dev version" /></a>
+  <a href="https://github.com/MediaCacheDev/media-cache/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
+  <a href="https://mediacache.dev/getting-started/quick-start/?platform=flutter"><img src="https://img.shields.io/badge/docs-mediacache.dev-0a7ea4" alt="Documentation" /></a>
+  <a href="https://mediacache.dev/api/dart/index.html"><img src="https://img.shields.io/badge/API-reference-0a7ea4" alt="API reference" /></a>
+</p>
 
 # media_cache
 
-**Native media caching for Flutter - built for video first.**
+**Native media caching for Flutter on Android and iOS, built for video first.**
 
-The Flutter binding of [MediaCache](https://mediacache.dev), running its C++
-core on Android and iOS. Cache images, video, audio, API
-responses and any other file, with stream-while-caching and partial caching for
-video, prefetching, offline support, caching strategies (stale-while-revalidate
-and the rest), TTL and cache-header handling, eviction, pinning, tag
-invalidation, negative caching, events and metrics.
-
-It wraps the same native SDKs the standalone Android and iOS apps use. Flutter
-desktop and Flutter Web are not supported.
-
-For video playback through the cache, add
+Instant video playback with **stream-while-caching**, plus **partial caching**
+by byte range or by seconds, **prefetching** that warms the first seconds of a
+video, and **HLS** (and DASH on Android), played through Flutter's own `video_player` with
 [`media_cache_video_player`](https://pub.dev/packages/media_cache_video_player).
+Images, audio, API responses and any other file go through the same cache, so
+one cache holds all of your app's assets and works offline. It has everything a
+serious cache needs: stale-while-revalidate and the other caching strategies,
+TTL and cache-header handling, eviction policies with storage-pressure response
+and pinning, invalidation by key or tag, signed-URL resolution for expiring
+links, negative caching, retry with network reconnect, events, metrics, and
+cache plugins.
 
-**Docs:** [mediacache.dev](https://mediacache.dev) · **Source:** [github.com/MediaCacheDev/media-cache](https://github.com/MediaCacheDev/media-cache) (the full docs are also in the repo's README)
+This is the Flutter package of [MediaCache](https://mediacache.dev). It runs
+MediaCache's C++ core on Android and iOS, through the same native SDKs as the
+Android and iOS libraries. Flutter desktop and Flutter Web are not supported.
+
+**[Website](https://mediacache.dev/getting-started/quick-start/?platform=flutter)** · **[Full documentation on GitHub](https://github.com/MediaCacheDev/media-cache#readme)** · **[API reference](https://mediacache.dev/api/dart/index.html)**
 
 ## Install
 
@@ -27,7 +39,8 @@ For video playback through the cache, add
 flutter pub add media_cache path_provider
 ```
 
-It needs Flutter 3.44 or later, and `minSdk` 24 on Android.
+It needs Flutter 3.44 or later. Android needs no further setup beyond the
+`minSdk` 24 that `flutter create` writes.
 
 On iOS, set the app's minimum deployment target to 15.0 (Runner target →
 General → Minimum Deployments; `flutter create` writes 13.0). Flutter fetches
@@ -49,6 +62,7 @@ platform :ios, '15.0'
 ```dart
 import 'package:media_cache/media_cache.dart';
 
+// The config is optional: `await MediaCache.create()` gives you the defaults.
 final cache = await MediaCache.create(
   CacheConfig(
     location: CacheLocation.cache, // or .files, to survive an OS reclaim
@@ -56,7 +70,7 @@ final cache = await MediaCache.create(
   ),
 );
 
-// Any file - `src` is a local path, e.g. for Image.file(File(src))
+// An image, or any file: `src` is a local path, e.g. for Image.file(File(src))
 final image = await cache.get('https://cdn.example.com/image.jpg');
 print(image?.src);
 print(image?.fromCache); // true on later calls
@@ -69,15 +83,20 @@ final api = await cache.get(
 final Map<String, dynamic> config = await api!.json();
 ```
 
+To play videos through the cache, add
+[`media_cache_video_player`](https://pub.dev/packages/media_cache_video_player):
+its `CachedVideoPlayerController` is a `VideoPlayerController`, so it works with
+`VideoPlayer`, `chewie` and anything else built on `video_player`.
+
 ## Documentation
 
-- **[Configurator](https://mediacache.dev/)** - pick Flutter and the features
-  you need, and get the install, setup and usage code for exactly that
-  configuration.
-- **[Flutter quick start](https://mediacache.dev/getting-started/quick-start/?platform=flutter)**.
-- **[API reference](https://mediacache.dev/api/)**.
-- **[Source on GitHub](https://github.com/MediaCacheDev/media-cache)** - the
-  full docs are also in the repo's README.
+- **[Flutter quick start](https://mediacache.dev/getting-started/quick-start/?platform=flutter)**
+  on mediacache.dev, which also has guides for every feature, and a
+  configurator that writes the install, setup and usage code for the features
+  you pick.
+- **[API reference](https://mediacache.dev/api/dart/index.html)**.
+- **[The full documentation on GitHub](https://github.com/MediaCacheDev/media-cache#readme)**,
+  in one README.
 
 ## License
 

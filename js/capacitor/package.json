@@ -1,7 +1,7 @@
 {
   "name": "media-cache-capacitor",
   "version": "1.0.0",
-  "description": "Capacitor plugin for MediaCache - cross-platform streaming media cache powered by libmediacache C++ core",
+  "description": "Native media cache for Ionic and Capacitor: stream-while-caching video through AVPlayer and ExoPlayer, plus images, API responses and offline files, on a C++ core.",
   "main": "dist/plugin.cjs.js",
   "bin": {
     "media-cache-capacitor": "bin/cli.js"
