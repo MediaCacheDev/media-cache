@@ -68,9 +68,13 @@ done
 
 # Names this repo published under before it was renamed. They leave tarballs and
 # .verdaccio-db.json entries behind that no manifest mentions, and they are still
-# our mess to clear.
+# our mess to clear. The video player moved to its own repo, but its packages
+# still go into this unpub for the Flutter tester app.
 NPM_PACKAGES+=(capacitor-media-cache)
 PUB_PACKAGES+=(
+  media_cache_video_player
+  media_cache_video_player_android
+  media_cache_video_player_avfoundation
   flutter_media_cache
   flutter_cached_video_player
   cached_video_player_android

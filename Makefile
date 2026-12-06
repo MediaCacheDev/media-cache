@@ -48,6 +48,7 @@
 #   make e2e-rn-android       # just React Native on Android
 #   make e2e-rn-web           # just RN-Web (expo export → Playwright)
 #   make e2e-ionic-web        # just Capacitor Web (vite preview → Playwright)
+#   make e2e-flutter-video-android ANDROID_ABIS=arm64-v8a  # just the Flutter video tests (also -ios)
 #   make e2e-native-ios       # just native iOS: MediaCacheKit's tests and examples/ios's plugin tests
 #   make e2e-ios-demo-plugins # just examples/ios's plugin tests, on the simulator
 #
@@ -225,7 +226,7 @@ QUIET := scripts/quiet-build.sh
         e2e-native-android e2e-native-ios e2e-android-playback e2e-ios-playback \
         e2e-android-alpha e2e-ios-alpha e2e-ios-demo-plugins \
         e2e-rn-android e2e-rn-ios e2e-rn-web \
-        e2e-flutter-android e2e-flutter-ios \
+        e2e-flutter-android e2e-flutter-ios e2e-flutter-video-android e2e-flutter-video-ios \
         e2e-ionic-android e2e-ionic-ios e2e-ionic-web \
         ensure-android-emulator ensure-ios-simulator \
         start-test-server stop-test-server start-metro stop-metro fixtures \
@@ -1876,6 +1877,31 @@ e2e-rn-ios: build-xcframework install-test-app-rn verify-tester-plugins ensure-i
 
 # ── Flutter (integration_test) ────────────────────────────────
 
+# The integration tests both Flutter e2e targets run; override to run some, e.g.
+# FLUTTER_E2E_TESTS="$(FLUTTER_VIDEO_TESTS)" for the video tests alone.
+FLUTTER_VIDEO_TESTS := integration_test/video_playback_test.dart integration_test/streaming_test.dart
+FLUTTER_E2E_TESTS ?= \
+	integration_test/media_cache_test.dart \
+	integration_test/plugins_test.dart \
+	integration_test/eviction_policy_test.dart \
+	integration_test/sqlite_adapter_test.dart \
+	integration_test/blocking_lane_test.dart \
+	$(FLUTTER_VIDEO_TESTS) \
+	integration_test/auth_cookie_test.dart \
+	integration_test/handle_test.dart \
+	integration_test/negative_cache_test.dart \
+	integration_test/custom_strategy_test.dart \
+	integration_test/get_options_test.dart \
+	integration_test/put_test.dart \
+	integration_test/storage_layout_test.dart \
+	integration_test/xor_fs_adapter_test.dart
+
+# The video tests alone: the cache's playback through media_cache_video_player.
+e2e-flutter-video-android: FLUTTER_E2E_TESTS = $(FLUTTER_VIDEO_TESTS)
+e2e-flutter-video-android: e2e-flutter-android
+e2e-flutter-video-ios: FLUTTER_E2E_TESTS = $(FLUTTER_VIDEO_TESTS)
+e2e-flutter-video-ios: e2e-flutter-ios
+
 e2e-flutter-android: build-aar install-test-app-flutter verify-tester-plugins ensure-android-emulator start-test-server
 	@device_id=$$(adb devices | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1) && \
 	if [ -z "$$device_id" ] || [ "$$(adb -s $$device_id shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; then \
@@ -1892,40 +1918,12 @@ e2e-flutter-android: build-aar install-test-app-flutter verify-tester-plugins en
 	fi && \
 	echo "📱 Using device: $$device_id" && \
 	cd examples/flutter && flutter test \
-		integration_test/media_cache_test.dart \
-		integration_test/plugins_test.dart \
-		integration_test/eviction_policy_test.dart \
-		integration_test/sqlite_adapter_test.dart \
-		integration_test/blocking_lane_test.dart \
-		integration_test/streaming_test.dart \
-		integration_test/video_playback_test.dart \
-		integration_test/auth_cookie_test.dart \
-		integration_test/handle_test.dart \
-		integration_test/negative_cache_test.dart \
-		integration_test/custom_strategy_test.dart \
-		integration_test/get_options_test.dart \
-		integration_test/put_test.dart \
-		integration_test/storage_layout_test.dart \
-		integration_test/xor_fs_adapter_test.dart \
+		$(FLUTTER_E2E_TESTS) \
 		-d "$$device_id"
 
 e2e-flutter-ios: install-test-app-flutter-ios verify-tester-plugins ensure-ios-simulator start-test-server
 	cd examples/flutter && flutter test \
-		integration_test/media_cache_test.dart \
-		integration_test/plugins_test.dart \
-		integration_test/eviction_policy_test.dart \
-		integration_test/sqlite_adapter_test.dart \
-		integration_test/blocking_lane_test.dart \
-		integration_test/streaming_test.dart \
-		integration_test/video_playback_test.dart \
-		integration_test/auth_cookie_test.dart \
-		integration_test/handle_test.dart \
-		integration_test/negative_cache_test.dart \
-		integration_test/custom_strategy_test.dart \
-		integration_test/get_options_test.dart \
-		integration_test/put_test.dart \
-		integration_test/storage_layout_test.dart \
-		integration_test/xor_fs_adapter_test.dart \
+		$(FLUTTER_E2E_TESTS) \
 		-d "$(IOS_SIMULATOR)"
 
 # ── Capacitor / Ionic (Maestro) ───────────────────────────────

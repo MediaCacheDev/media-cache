@@ -157,7 +157,7 @@ The test apps' `package.json` / `pubspec.yaml` look exactly like a public consum
 # examples/flutter/pubspec.yaml
 dependencies:
   media_cache: ^1.0.0
-  media_cache_video_player: ^1.0.0
+  media_cache_video_player: ^2.14.1
   ...
 ```
 
@@ -173,7 +173,7 @@ make clean-local-registries ARGS=--dry-run  # print what that would remove, remo
 make publish-local                          # republish everything fresh
 ```
 
-The reset takes out **only this repo's packages** - the names in `js/*/package.json` and `dart/*/pubspec.yaml`, plus the ones we published under before the rename. Both registries are shared, so a `rm -rf` of their storage would take far more with it than ours:
+The reset takes out **only this repo's packages** - the names in `js/*/package.json` and `dart/*/pubspec.yaml`, the video player's packages (published here by `make install-test-app-flutter`), and the ones we published under before the rename. Both registries are shared, so a `rm -rf` of their storage would take far more with it than ours:
 
 | Left alone | Why it matters |
 | --- | --- |
