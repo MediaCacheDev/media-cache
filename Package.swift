@@ -67,9 +67,9 @@ private func binaryTargetURL(_ artifact: String) -> String {
 // REPLACE-ME-ON-RELEASE - overwritten by scripts/publish_release.sh.
 // To compute manually:  swift package compute-checksum <artifact>.xcframework.zip
 private let cmediacacheChecksum  =
-    "0000000000000000000000000000000000000000000000000000000000000000"
+    "e2a0479ab60e1d3762a6c7b6ee84089018458dd31d402eee10e65b4060c67de3"
 private let mediacachekitChecksum =
-    "0000000000000000000000000000000000000000000000000000000000000000"
+    "c52af63034a422c9857f98c0fbd36fdeb389c88c4a3db0ee9adb68885a2c9581"
 
 let package = Package(
     name: "media-cache",
