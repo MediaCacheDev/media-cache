@@ -159,8 +159,9 @@ export const PACKAGES: Record<string, PackageDef> = {
   CMediaCache: {
     id: "CMediaCache",
     label: "CMediaCache",
-    registry: "CocoaPods (binary xcframework)",
-    url: "https://cocoapods.org/pods/CMediaCache",
+    registry: "SwiftPM / CocoaPods (binary xcframework)",
+    url: `${REPO}/releases`, // the xcframework zip is a GitHub release asset
+
     releases: [{ version: CURRENT_VERSIONS.CMediaCache }],
   },
   "media-cache-android": {

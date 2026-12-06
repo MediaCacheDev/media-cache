@@ -319,7 +319,7 @@ const config: Config = {
           position: "right",
         },
         {
-          href: "https://github.com/sponsors/MediaCacheDev",
+          href: "https://ko-fi.com/oftheoverengineer",
           // `html` rather than `label`: a label gets the external-link arrow,
           // and the heart already says where this goes. Lucide's `heart`.
           html:
@@ -328,7 +328,7 @@ const config: Config = {
             "</svg><span>Sponsor</span>",
           // The narrow bar shows the heart alone, so the name cannot come
           // from the word.
-          "aria-label": "Sponsor MediaCache on GitHub",
+          "aria-label": "Sponsor MediaCache on Ko-fi",
           className: "navbar-sponsor-link",
           position: "right",
         },
