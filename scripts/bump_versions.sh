@@ -31,7 +31,7 @@
 #   js/capacitor/package.json                             ← MEDIA_CACHE_CAPACITOR_VERSION
 #                                                                    (also drives MediaCacheCapacitor.podspec
 #                                                                     which reads version from package.json)
-#   Makefile                                                       ← MEDIA_CACHE_JS_VERSION + RN + CAPACITOR
+#   Makefile                                                       ← MEDIA_CACHE_JS_VERSION + RN + CAPACITOR + NATIVE
 #
 # Files NOT written (by design)
 # ─────────────────────────────
@@ -316,6 +316,11 @@ write_inplace "Makefile" \
   "Makefile CAPACITOR_VERSION → $MEDIA_CACHE_CAPACITOR_VERSION" \
   "^CAPACITOR_VERSION   := $MEDIA_CACHE_CAPACITOR_VERSION$" \
   "s|^CAPACITOR_VERSION   := .*\$|CAPACITOR_VERSION   := $MEDIA_CACHE_CAPACITOR_VERSION|"
+
+write_inplace "Makefile" \
+  "Makefile NATIVE_VERSION → $MEDIA_CACHE_NATIVE_VERSION" \
+  "^NATIVE_VERSION      := $MEDIA_CACHE_NATIVE_VERSION$" \
+  "s|^NATIVE_VERSION      := .*\$|NATIVE_VERSION      := $MEDIA_CACHE_NATIVE_VERSION|"
 
 # ── Result ────────────────────────────────────────────────────────────
 

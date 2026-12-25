@@ -265,8 +265,10 @@ QUIET := scripts/quiet-build.sh
 # Tarball locations - derived from each package's "version" field. Bump these
 # (or query them dynamically) if you cut a new version of any of these packages.
 MEDIA_CACHE_VERSION := 1.0.0
-RN_SDK_VERSION      := 1.0.0
-CAPACITOR_VERSION   := 1.0.0
+RN_SDK_VERSION      := 1.0.1
+CAPACITOR_VERSION   := 1.0.1
+# CMediaCache + MediaCacheKit + the AAR, which always share one version.
+NATIVE_VERSION      := 1.0.1
 MEDIA_CACHE_TGZ := js/core/media-cache-$(MEDIA_CACHE_VERSION).tgz
 RN_SDK_TGZ      := js/react-native/media-cache-react-native-$(RN_SDK_VERSION).tgz
 CAPACITOR_TGZ   := js/capacitor/media-cache-capacitor-$(CAPACITOR_VERSION).tgz
@@ -890,7 +892,7 @@ verify-tester-plugins: $(SQLITE_AMALGAMATION)
 
 # ── Build native SDKs as publishable artifacts ────────────────
 #
-# `build-aar` publishes media-cache-android as `dev.mediacache:media-cache:1.0.0`
+# `build-aar` publishes media-cache-android as `dev.mediacache:media-cache:$(NATIVE_VERSION)`
 # to the user's local Maven repo (~/.m2). The resulting AAR bundles
 # libmediacache_jni.so, libc++_shared.so, and the prefab module with the
 # full public `mediacache/*.h` C++ plugin header tree - same install path
@@ -903,7 +905,7 @@ verify-tester-plugins: $(SQLITE_AMALGAMATION)
 # SDK sources, or the SDK build script itself is newer than the AAR in
 # ~/.m2. Bumping the dependency coordinate / toolchain requires an
 # explicit rebuild (the user deletes ~/.m2/.../media-cache-android).
-AAR_PATH := $(HOME)/.m2/repository/dev/mediacache/media-cache/1.0.0/media-cache-1.0.0.aar
+AAR_PATH := $(HOME)/.m2/repository/dev/mediacache/media-cache/$(NATIVE_VERSION)/media-cache-$(NATIVE_VERSION).aar
 
 # Everything we publish to mavenLocal, and nothing anyone else did: ~/.m2 is
 # shared with every Maven and Gradle project on the machine, but `dev.mediacache`
@@ -926,7 +928,7 @@ build-aar:
 	   [ -z "$$(find cpp/libmediacache/src cpp/libmediacache/include android/media-cache/src android/media-cache/build.gradle android/media-cache/CMakeLists.txt build.gradle settings.gradle -newer $(AAR_PATH) 2>/dev/null | head -1)" ]; then \
 		echo "✅ media-cache-android AAR up-to-date → $(AAR_PATH)"; \
 	else \
-		echo "📦 Building & publishing media-cache-android AAR → mavenLocal (dev.mediacache:media-cache:1.0.0)..."; \
+		echo "📦 Building & publishing media-cache-android AAR → mavenLocal (dev.mediacache:media-cache:$(NATIVE_VERSION))..."; \
 		GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache:publishToMavenLocal -q && \
 		echo "$(ANDROID_ABIS)" > $(AAR_PATH).abis && \
 		echo "✅ $(AAR_PATH)"; \
@@ -956,14 +958,14 @@ check-16kb:
 # rather than just "did archive happen?". Force a rebuild with
 # `./scripts/build_xcframework.sh --clean` or delete the dist/ directory.
 COCOAPODS_LOCAL_REPO ?= $(HOME)/.cocoapods/repos/media-cache-local
-XCFRAMEWORK_STAMP    := $(COCOAPODS_LOCAL_REPO)/CMediaCache/1.0.0/CMediaCache.podspec
+XCFRAMEWORK_STAMP    := $(COCOAPODS_LOCAL_REPO)/CMediaCache/$(NATIVE_VERSION)/CMediaCache.podspec
 
 # Depends on sync-cpp because the Apple package compiles the canonical sources
 # against its *own copy* of the headers. A core header change that isn't synced
 # fails the archive with "no member named …" in a file that plainly has it.
 build-xcframework: sync-cpp
 	@if [ -f "$(XCFRAMEWORK_STAMP)" ] && \
-	   [ -f "$(COCOAPODS_LOCAL_REPO)/MediaCacheKit/1.0.0/MediaCacheKit.podspec" ] && \
+	   [ -f "$(COCOAPODS_LOCAL_REPO)/MediaCacheKit/$(NATIVE_VERSION)/MediaCacheKit.podspec" ] && \
 	   [ -f "dist/CMediaCache.xcframework/Info.plist" ] && \
 	   [ -f "dist/MediaCacheKit.xcframework/Info.plist" ] && \
 	   [ -z "$$(find cpp/libmediacache/src cpp/libmediacache/include \

@@ -59,8 +59,8 @@
 #   dist/mediacache-headers/CMediaCache/MCRangeSourceBridge.h
 #   dist/mediacache-headers/CMediaCache/mediacache/*.h
 #   ~/.cocoapods/repos/media-cache-local/
-#     CMediaCache/1.0.0/CMediaCache.podspec
-#     MediaCacheKit/1.0.0/MediaCacheKit.podspec
+#     CMediaCache/<version>/CMediaCache.podspec
+#     MediaCacheKit/<version>/MediaCacheKit.podspec
 #
 # Usage
 # -----
@@ -71,7 +71,8 @@
 # ---------------------
 #   COCOAPODS_LOCAL_REPO    Override the spec repo location (default:
 #                           ~/.cocoapods/repos/media-cache-local)
-#   MEDIA_CACHE_SDK_VERSION Override the podspec version (default: 1.0.0)
+#   MEDIA_CACHE_SDK_VERSION Override the podspec version (default: versions.env's
+#                           MEDIA_CACHE_NATIVE_VERSION)
 
 set -euo pipefail
 
@@ -83,7 +84,7 @@ PROJECT_YML="$SCRIPT_DIR/xcframework.project.yml"
 PROJECT_DIR="$BUILD_DIR"
 PROJECT_PATH="$PROJECT_DIR/MediaCacheKitBuilder.xcodeproj"
 
-SDK_VERSION="${MEDIA_CACHE_SDK_VERSION:-1.0.0}"
+SDK_VERSION="${MEDIA_CACHE_SDK_VERSION:-$(sed -n 's/^MEDIA_CACHE_NATIVE_VERSION=//p' "$REPO_ROOT/versions.env")}"
 SPEC_REPO_DIR="${COCOAPODS_LOCAL_REPO:-$HOME/.cocoapods/repos/media-cache-local}"
 
 if [ "${1:-}" = "--clean" ]; then
