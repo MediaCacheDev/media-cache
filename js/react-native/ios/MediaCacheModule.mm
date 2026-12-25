@@ -511,8 +511,10 @@ static std::string subKeyFor(int eventType, NSString *cacheKey) {
 // ── Per-video member stores (stateful native handles) ──
 // One owning map across the module; each handle borrows a cache and MUST be
 // released (destroyVideoMemberStore / cache teardown) before its cache.
+// Shared ownership: a call on the video lane keeps its store alive when JS
+// destroys the handle mid-fetch, and the store is freed when that call returns.
 struct VideoStoreEntry {
-    std::unique_ptr<mediacache::VideoMemberStore> store;
+    std::shared_ptr<mediacache::VideoMemberStore> store;
     int instanceId;
 };
 static std::mutex g_videoStoreMutex;
@@ -798,9 +800,11 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
     // Release any per-video member stores owned by this instance BEFORE the
     // cache is destroyed - they borrow the cache's storage + HTTP client.
     {
+        std::vector<std::shared_ptr<mediacache::VideoMemberStore>> released;
         std::lock_guard<std::mutex> lock(g_videoStoreMutex);
         for (auto it = g_videoStores.begin(); it != g_videoStores.end();) {
             if (it->second.instanceId == instanceId) {
+                released.push_back(std::move(it->second.store));
                 it = g_videoStores.erase(it);
             } else {
                 ++it;
@@ -1812,10 +1816,10 @@ RCT_EXPORT_METHOD(compositeEvictChunk:(double)instanceId
 
 // ── Per-video member store ──────────────────────────────────────────
 
-static mediacache::VideoMemberStore* videoStoreForId(int storeId) {
+static std::shared_ptr<mediacache::VideoMemberStore> videoStoreForId(int storeId) {
     std::lock_guard<std::mutex> lock(g_videoStoreMutex);
     auto it = g_videoStores.find(storeId);
-    return it != g_videoStores.end() ? it->second.store.get() : nullptr;
+    return it != g_videoStores.end() ? it->second.store : nullptr;
 }
 
 // `(fromBytes, toBytes)` from JS → optional `MemberByteRange`. `fromBytes < 0`
@@ -1968,7 +1972,8 @@ RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
                 };
             }
 
-            auto store = cache->createVideoMemberStore(std::move(cfg));
+            std::shared_ptr<mediacache::VideoMemberStore> store =
+                cache->createVideoMemberStore(std::move(cfg));
             {
                 std::lock_guard<std::mutex> lock(g_videoStoreMutex);
                 g_videoStores[storeId] = VideoStoreEntry{std::move(store), instId};
@@ -1985,9 +1990,14 @@ RCT_EXPORT_METHOD(destroyVideoMemberStore:(double)instanceId
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
+        std::shared_ptr<mediacache::VideoMemberStore> released;
         {
             std::lock_guard<std::mutex> lock(g_videoStoreMutex);
-            g_videoStores.erase((int)storeId);
+            auto it = g_videoStores.find((int)storeId);
+            if (it != g_videoStores.end()) {
+                released = std::move(it->second.store);
+                g_videoStores.erase(it);
+            }
         }
         resolve([NSNull null]);
     });
@@ -2001,7 +2011,7 @@ RCT_EXPORT_METHOD(videoMemberNote:(double)instanceId
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* store = videoStoreForId((int)storeId);
+            auto store = videoStoreForId((int)storeId);
             if (!store) { reject(@"VMS_ERROR", @"Invalid store", nil); return; }
             store->note(std::string(url.UTF8String), isManifest);
             resolve([NSNull null]);
@@ -2017,7 +2027,7 @@ RCT_EXPORT_METHOD(videoMemberParentCacheKey:(double)instanceId
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* store = videoStoreForId((int)storeId);
+            auto store = videoStoreForId((int)storeId);
             if (!store) { resolve(@""); return; }
             resolve([NSString stringWithUTF8String:store->parentCacheKey().c_str()]);
         } @catch (NSException *exception) {
@@ -2035,7 +2045,7 @@ RCT_EXPORT_METHOD(videoMemberMemberId:(double)instanceId
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* store = videoStoreForId((int)storeId);
+            auto store = videoStoreForId((int)storeId);
             if (!store) { resolve(@""); return; }
             auto mid = store->memberId(std::string(url.UTF8String),
                                        memberRangeFromArgs(fromBytes, toBytes));
@@ -2055,7 +2065,7 @@ RCT_EXPORT_METHOD(videoMemberRead:(double)instanceId
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* store = videoStoreForId((int)storeId);
+            auto store = videoStoreForId((int)storeId);
             if (!store) { resolve(@""); return; }
             auto buf = store->read(std::string(url.UTF8String),
                                    memberRangeFromArgs(fromBytes, toBytes));
@@ -2081,7 +2091,7 @@ RCT_EXPORT_METHOD(videoMemberWrite:(double)instanceId
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* store = videoStoreForId((int)storeId);
+            auto store = videoStoreForId((int)storeId);
             if (!store) { reject(@"VMS_ERROR", @"Invalid store", nil); return; }
             NSData *bytes = [[NSData alloc] initWithBase64EncodedString:dataBase64
                                                                 options:NSDataBase64DecodingIgnoreUnknownCharacters];
@@ -2110,7 +2120,7 @@ RCT_EXPORT_METHOD(videoMemberFetchThrough:(double)instanceId
     // round-trip, so it must NOT serialise behind other background work.
     [MCVideoLane() addOperationWithBlock:^{
         @try {
-            auto* store = videoStoreForId((int)storeId);
+            auto store = videoStoreForId((int)storeId);
             if (!store) { reject(@"VMS_ERROR", @"Invalid store", nil); return; }
             mediacache::MemberFetchOptions opts;
             opts.range = memberRangeFromArgs(fromBytes, toBytes);
@@ -2144,7 +2154,7 @@ RCT_EXPORT_METHOD(videoMemberSignUrl:(double)instanceId
     // Video lane: `signUrl` may park on the resolver round-trip too.
     [MCVideoLane() addOperationWithBlock:^{
         @try {
-            auto* store = videoStoreForId((int)storeId);
+            auto store = videoStoreForId((int)storeId);
             if (!store) { resolve(url); return; }
             auto signed_ = store->signUrl(std::string(url.UTF8String), forceRefresh);
             resolve([NSString stringWithUTF8String:signed_.c_str()]);
@@ -2161,7 +2171,7 @@ RCT_EXPORT_METHOD(videoMemberInvalidateSignedUrl:(double)instanceId
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* store = videoStoreForId((int)storeId);
+            auto store = videoStoreForId((int)storeId);
             if (store) store->invalidateSignedUrl(std::string(url.UTF8String));
             resolve([NSNull null]);
         } @catch (NSException *exception) {
@@ -2187,7 +2197,7 @@ RCT_EXPORT_METHOD(warmVideoSection:(double)instanceId
     [MCVideoLane() addOperationWithBlock:^{
         @try {
             auto* cache = [self cacheForInstance:instId];
-            auto* store = videoStoreForId((int)storeId);
+            auto store = videoStoreForId((int)storeId);
             if (!cache || !store) {
                 reject(@"VMS_ERROR", @"Invalid instance/store", nil);
                 return;

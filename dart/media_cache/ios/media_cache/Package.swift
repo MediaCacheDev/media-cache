@@ -14,7 +14,7 @@ let package = Package(
     dependencies: [
         .package(name: "FlutterFramework", path: "../FlutterFramework"),
         // The range is written by scripts/bump_versions.sh from versions.env.
-        .package(url: "https://github.com/MediaCacheDev/media-cache", "1.0.0"..<"2.0.0"),
+        .package(url: "https://github.com/MediaCacheDev/media-cache", "1.0.1"..<"2.0.0"),
     ],
     targets: [
         .target(

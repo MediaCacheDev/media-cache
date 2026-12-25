@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'media_cache'
-  s.version          = '1.0.0'
+  s.version          = '1.0.1'
   s.summary          = 'Native media caching for Flutter (iOS), powered by libmediacache C++ core'
   s.homepage         = 'https://mediacache.dev'
   s.license          = { :type => 'MIT' }
@@ -29,7 +29,7 @@ Pod::Spec.new do |s|
   # the C++ core (and its Headers/mediacache/*.h public tree) is
   # available transitively to our plugin .mm files via
   # `#include <CMediaCache/mediacache/...>`.
-  s.dependency 'MediaCacheKit', '>= 1.0.0', '< 2.0'
+  s.dependency 'MediaCacheKit', '>= 1.0.1', '< 2.0'
 
   # MediaCacheKit + CMediaCache are vendored as static xcframeworks
   # (see scripts/build_xcframework.sh). Flutter apps use

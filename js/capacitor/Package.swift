@@ -12,7 +12,7 @@ let package = Package(
         // Capacitor 6, 7 and 8; the app's Capacitor version picks one.
         .package(url: "https://github.com/ionic-team/capacitor-swift-pm.git", "6.0.0"..<"9.0.0"),
         // The range is written by scripts/bump_versions.sh from versions.env.
-        .package(url: "https://github.com/MediaCacheDev/media-cache", "1.0.0"..<"2.0.0"),
+        .package(url: "https://github.com/MediaCacheDev/media-cache", "1.0.1"..<"2.0.0"),
     ],
     targets: [
         .target(

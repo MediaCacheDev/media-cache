@@ -52,6 +52,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     // ExoPlayer. Owns a VideoMemberStore (one cache entry per video) that MUST be
     // closed on teardown before the owning cache.
     private var videoMemberDsFactory: VideoMemberDataSourceFactory? = null
+    private var streamDsFactory: MediaCacheDataSourceFactory? = null
     // Only subscribe/emit cache progress when JS has an onCacheProgress listener
     // (mirrors the web cacheProgress subscriber-gating). Avoids idle native work.
     private var reportCacheProgress = false
@@ -299,6 +300,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                 val dsFactory = MediaCacheDataSourceFactory(
                     mc.getNativePtr(), downloadMode, cacheStrategy, streamOptions,
                     currentCacheKey)
+                streamDsFactory = dsFactory
                 ExoPlayer.Builder(context)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
                     .applyBitrate(context, streamOptions?.bitrate)
@@ -415,9 +417,12 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         playerView.player = null
         player?.release()
         player = null
-        // Close the per-video member store (HLS/DASH) before the owning cache.
+        // Close the per-video member store (HLS/DASH) and the progressive
+        // background download before the owning cache.
         videoMemberDsFactory?.close()
         videoMemberDsFactory = null
+        streamDsFactory?.close()
+        streamDsFactory = null
         streamCache = null
         ownedCache?.destroy()
         ownedCache = null

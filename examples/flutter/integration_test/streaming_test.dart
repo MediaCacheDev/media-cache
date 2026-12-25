@@ -286,5 +286,33 @@ void main() {
         await second.destroy();
       }
     });
+
+    // A player disposed mid-load closes its member store while a fetch is
+    // still running on a native thread. That fetch must finish on a live
+    // store rather than crash the app (media_cache_video_player#1).
+    testWidgets('closing a VideoMemberStore while a fetch runs lets the fetch finish',
+        (tester) async {
+      await cache.clear();
+      const segment = 'hls/v240_000.ts';
+      final store = await cache.createVideoMemberStore(
+        config: const VideoMemberStoreConfig(strategy: CacheStrategy.networkOnly),
+      );
+      await store.note(_mediaUrl('hls/master.m3u8'), isManifest: true);
+      // 25 KB/s, so the fetch is still running when the store closes.
+      final url = _mediaUrl(segment, 200);
+      final fetch = store.fetchThrough(url);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await store.close();
+
+      final bytes = await fetch;
+      expect(bytes.length, _bytesOf(segment));
+      expect(() => store.read(url), throwsStateError);
+
+      // The cache is unaffected: a new store on it works.
+      final next = await cache.createVideoMemberStore();
+      await next.note(_mediaUrl('hls/master.m3u8'), isManifest: true);
+      expect(await next.parentCacheKey(), isNotEmpty);
+      await next.close();
+    });
   });
 }

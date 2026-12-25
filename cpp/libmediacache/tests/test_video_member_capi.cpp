@@ -1,7 +1,11 @@
 #include <gtest/gtest.h>
 #include <cstdint>
 #include <mediacache/mediacache.h>
+#include <mediacache/ext_instances.h>
+#include <mediacache/platform_http.h>
 #include <filesystem>
+#include <future>
+#include <thread>
 #include <vector>
 #include <string>
 #include <cstring>
@@ -383,4 +387,96 @@ TEST_F(VideoMemberCapiTest, NullArgsAreSafe) {
     EXPECT_EQ(mc_video_member_parent_cache_key(nullptr, buf, sizeof(buf)), 0);
     EXPECT_EQ(mc_video_member_read(nullptr, "x", -1, -1, nullptr, 0), -1);
     mc_video_member_destroy(nullptr);
+}
+
+// ── Destroying a handle that is in use ─────────────────────────────────────
+//
+// A player releases its member store on the main thread while a loader thread
+// is still inside fetch_through (MediaCacheDev/media_cache_video_player#1). The
+// in-flight call must finish on a live store, and every later call must fail
+// cleanly rather than reach freed memory.
+
+TEST_F(VideoMemberCapiTest, VerbsOnADestroyedHandleFailCleanly) {
+    auto cfg = baseConfig();
+    mc_video_member_t vms = mc_video_member_create(cache_, &cfg);
+    ASSERT_NE(vms, nullptr);
+    mc_video_member_note(vms, "https://cdn/v.m3u8", 1);
+    mc_video_member_destroy(vms);
+
+    char str[64] = "untouched";
+    std::vector<uint8_t> buf(16);
+    auto data = makeData(16);
+    mc_video_member_note(vms, "https://cdn/v.m3u8", 1);
+    mc_video_member_write(vms, "https://cdn/seg.ts", data.data(), data.size(),
+                          MC_MEMBER_SEGMENT, -1, -1);
+    EXPECT_EQ(mc_video_member_parent_cache_key(vms, str, sizeof(str)), 0);
+    EXPECT_EQ(mc_video_member_id(vms, "https://cdn/seg.ts", -1, -1, str, sizeof(str)), 0);
+    EXPECT_EQ(mc_video_member_read(vms, "https://cdn/seg.ts", -1, -1, buf.data(), buf.size()), -1);
+    EXPECT_EQ(mc_video_member_fetch_through(vms, "https://cdn/seg.ts", MC_MEMBER_SEGMENT,
+                                            -1, -1, buf.data(), buf.size()),
+              -1);
+    EXPECT_EQ(mc_video_member_sign_url(vms, "https://cdn/seg.ts", 0, str, sizeof(str)), 0);
+    mc_video_member_invalidate_signed_url(vms, "https://cdn/seg.ts");
+    int warmed = -1, failed = -1;
+    EXPECT_EQ(mc_warm_video_section(cache_, vms, "https://cdn/v.m3u8", 0, 10,
+                                    MC_VARIANT_HIGHEST, 0, &warmed, &failed),
+              -1);
+    EXPECT_STREQ(str, "untouched");
+    mc_video_member_destroy(vms);  // a second destroy is a no-op
+
+    // A new store never inherits the destroyed handle.
+    mc_video_member_t next = mc_video_member_create(cache_, &cfg);
+    EXPECT_NE(next, vms);
+    mc_video_member_destroy(next);
+}
+
+TEST_F(VideoMemberCapiTest, DestroyDuringFetchThroughLetsTheFetchFinish) {
+    auto http = std::make_shared<mediacache::MockPlatformHttp>();
+    std::promise<void> entered;
+    std::promise<void> proceed;
+    auto proceedFuture = proceed.get_future().share();
+    const std::string seg = "https://cdn.example.com/seg0.ts";
+    const auto body = makeData(64, 1);
+    http->setResponder(seg, [&, proceedFuture](const mediacache::HttpRequest&) {
+        entered.set_value();
+        proceedFuture.wait();
+        mediacache::HttpResponse r;
+        r.statusCode = 200;
+        r.body = body;
+        return r;
+    });
+
+    mc_destroy(cache_);
+    mc_http_transport_t transport = mediacache::ext::wrapHttp(http);
+    mc_config_t config;
+    mc_config_init(&config);
+    std::string base = testDir_.string();
+    config.base_path = base.c_str();
+    config.http = transport;
+    cache_ = mc_create(&config);
+    ASSERT_NE(cache_, nullptr);
+
+    auto cfg = baseConfig("network-only");
+    mc_video_member_t vms = mc_video_member_create(cache_, &cfg);
+    ASSERT_NE(vms, nullptr);
+    mc_video_member_note(vms, "https://cdn.example.com/v.m3u8", 1);
+
+    std::vector<uint8_t> buf(64);
+    std::thread loader([&] {
+        int n = mc_video_member_fetch_through(vms, seg.c_str(), MC_MEMBER_SEGMENT, -1, -1,
+                                              buf.data(), buf.size());
+        EXPECT_EQ(n, 64);
+    });
+
+    entered.get_future().wait();
+    mc_video_member_destroy(vms);  // the player's dispose, mid-fetch
+    std::vector<uint8_t> other(64);
+    EXPECT_EQ(mc_video_member_read(vms, seg.c_str(), -1, -1, other.data(), other.size()), -1);
+    proceed.set_value();
+    loader.join();
+
+    EXPECT_EQ(buf, body);
+    mc_destroy(cache_);
+    cache_ = nullptr;
+    mc_http_transport_release(transport);
 }

@@ -7,6 +7,7 @@
 #include <CMediaCache/mediacache/negative_cache_json.h>
 #include <CMediaCache/mediacache/config_json.h>
 #include <CMediaCache/mediacache/scalar_config.h>
+#include <CMediaCache/mediacache/handle_registry.h>
 #include <CMediaCache/URLSessionPlatformHttp.h>
 #import <CMediaCache/MCPaths.h>
 #include <string_view>
@@ -228,12 +229,19 @@ static inline mediacache::MediaCache* toCache(long long ptr) {
     return reinterpret_cast<mediacache::MediaCache*>(static_cast<intptr_t>(ptr));
 }
 
-// VideoMemberStore is handed to Dart as the address of a heap-owned
-// unique_ptr (mirrors the StreamingSession shared_ptr boxing). The store
-// borrows cache-owned subsystems, so Dart MUST `close()` it before the cache.
-static inline std::unique_ptr<mediacache::VideoMemberStore>* toVms(long long ptr) {
-    return reinterpret_cast<std::unique_ptr<mediacache::VideoMemberStore>*>(
-        static_cast<intptr_t>(ptr));
+// VideoMemberStore is handed to Dart as a registry id rather than a pointer:
+// Dart may close it on the platform thread while a fetch is running on the
+// video lane, and that fetch holds its own reference until it returns. Calls on
+// a closed id find nothing. The store borrows cache-owned subsystems, so Dart
+// MUST `close()` it before the cache. The registry is never destroyed, so a
+// store Dart never closed isn't torn down at exit after its cache.
+static mediacache::HandleRegistry<mediacache::VideoMemberStore>& vmsRegistry() {
+    static auto* registry = new mediacache::HandleRegistry<mediacache::VideoMemberStore>();
+    return *registry;
+}
+
+static inline std::shared_ptr<mediacache::VideoMemberStore> toVms(long long id) {
+    return vmsRegistry().get(static_cast<int64_t>(id));
 }
 
 // (fromBytes < 0) → no range. (toBytes > fromBytes) → closed
@@ -1014,33 +1022,38 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 }
             }
             cfg.timeouts = timeoutsFromArgs(args);
-            auto* boxed = new std::unique_ptr<mediacache::VideoMemberStore>(
-                cache->createVideoMemberStore(std::move(cfg)));
-            result(@(reinterpret_cast<intptr_t>(boxed)));
+            const int64_t storeId = vmsRegistry().add(
+                std::shared_ptr<mediacache::VideoMemberStore>(
+                    cache->createVideoMemberStore(std::move(cfg))));
+            result(@(storeId));
         }
         else if ([m isEqualToString:@"destroyVideoMemberStore"]) {
-            auto* boxed = toVms(llArg(args, @"storePtr"));
-            delete boxed;
+            vmsRegistry().release(llArg(args, @"storePtr"));
             result(nil);
         }
         else if ([m isEqualToString:@"videoMemberNote"]) {
-            (*toVms(llArg(args, @"storePtr")))->note(
-                std::string(strArg(args, @"url").UTF8String),
-                boolArg(args, @"isManifest", NO));
+            if (auto vms = toVms(llArg(args, @"storePtr"))) {
+                vms->note(std::string(strArg(args, @"url").UTF8String),
+                          boolArg(args, @"isManifest", NO));
+            }
             result(nil);
         }
         else if ([m isEqualToString:@"videoMemberParentCacheKey"]) {
-            result([NSString stringWithUTF8String:
-                (*toVms(llArg(args, @"storePtr")))->parentCacheKey().c_str()]);
+            auto vms = toVms(llArg(args, @"storePtr"));
+            result(vms ? [NSString stringWithUTF8String:vms->parentCacheKey().c_str()] : @"");
         }
         else if ([m isEqualToString:@"videoMemberId"]) {
-            auto id = (*toVms(llArg(args, @"storePtr")))->memberId(
+            auto vms = toVms(llArg(args, @"storePtr"));
+            if (!vms) { result(@""); return; }
+            auto id = vms->memberId(
                 std::string(strArg(args, @"url").UTF8String),
                 vmsRange(llArg(args, @"fromBytes"), llArg(args, @"toBytes")));
             result([NSString stringWithUTF8String:id.c_str()]);
         }
         else if ([m isEqualToString:@"videoMemberRead"]) {
-            auto b = (*toVms(llArg(args, @"storePtr")))->read(
+            auto vms = toVms(llArg(args, @"storePtr"));
+            if (!vms) { result(nil); return; }
+            auto b = vms->read(
                 std::string(strArg(args, @"url").UTF8String),
                 vmsRange(llArg(args, @"fromBytes"), llArg(args, @"toBytes")));
             if (!b) { result(nil); }
@@ -1050,8 +1063,10 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             }
         }
         else if ([m isEqualToString:@"videoMemberWrite"]) {
+            auto vms = toVms(llArg(args, @"storePtr"));
+            if (!vms) { result(nil); return; }
             NSData *bytes = nsDataArg(args, @"data");
-            (*toVms(llArg(args, @"storePtr")))->write(
+            vms->write(
                 std::string(strArg(args, @"url").UTF8String),
                 static_cast<const uint8_t*>(bytes.bytes),
                 static_cast<size_t>(bytes.length),
@@ -1061,7 +1076,8 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
         else if ([m isEqualToString:@"videoMemberFetchThrough"]) {
             // Network op → run off the platform thread (mirrors handleGet).
-            auto* boxed = toVms(llArg(args, @"storePtr"));
+            auto vms = toVms(llArg(args, @"storePtr"));
+            if (!vms) { result(nil); return; }
             std::string url = strArg(args, @"url").UTF8String;
             auto kind = static_cast<mediacache::MemberKind>(intArg(args, @"kind", 1));
             mediacache::MemberFetchOptions opts;
@@ -1073,7 +1089,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 // inner @catch stays as defensive cover for any ObjC exception.
                 try {
                     @try {
-                        auto bytes = (*boxed)->fetchThrough(url, kind, opts);
+                        auto bytes = vms->fetchThrough(url, kind, opts);
                         NSData *d = [NSData dataWithBytes:bytes.data() length:bytes.size()];
                         dispatch_async(dispatch_get_main_queue(), ^{
                             result([FlutterStandardTypedData typedDataWithBytes:d]);
@@ -1087,21 +1103,25 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             }];
         }
         else if ([m isEqualToString:@"videoMemberSignUrl"]) {
-            auto s = (*toVms(llArg(args, @"storePtr")))->signUrl(
+            auto vms = toVms(llArg(args, @"storePtr"));
+            if (!vms) { result(strArg(args, @"url")); return; }
+            auto s = vms->signUrl(
                 std::string(strArg(args, @"url").UTF8String),
                 boolArg(args, @"forceRefresh", NO));
             result([NSString stringWithUTF8String:s.c_str()]);
         }
         else if ([m isEqualToString:@"videoMemberInvalidateSignedUrl"]) {
-            (*toVms(llArg(args, @"storePtr")))->invalidateSignedUrl(
-                std::string(strArg(args, @"url").UTF8String));
+            if (auto vms = toVms(llArg(args, @"storePtr"))) {
+                vms->invalidateSignedUrl(std::string(strArg(args, @"url").UTF8String));
+            }
             result(nil);
         }
         // Warm a SECTION of an HLS/DASH video into the store's composite entry.
         // Network op → run off the platform thread (mirrors fetchThrough).
         else if ([m isEqualToString:@"warmVideoSection"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
-            auto* boxed = toVms(llArg(args, @"storePtr"));
+            auto vms = toVms(llArg(args, @"storePtr"));
+            if (!vms) { result(@{@"membersWarmed": @0, @"membersFailed": @0}); return; }
             std::string url = strArg(args, @"manifestUrl").UTF8String;
             double fromSeconds = args[@"fromSeconds"] ? [args[@"fromSeconds"] doubleValue] : -1.0;
             double toSeconds = args[@"toSeconds"] ? [args[@"toSeconds"] doubleValue] : -1.0;
@@ -1131,7 +1151,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 // exception from warmVideoSection; inner @catch covers ObjC.
                 try {
                     @try {
-                        auto r = cache->warmVideoSection(**boxed, url, fromSeconds, toSeconds,
+                        auto r = cache->warmVideoSection(*vms, url, fromSeconds, toSeconds,
                                                          sel);
                         dispatch_async(dispatch_get_main_queue(), ^{
                             result(@{@"membersWarmed": @(r.membersWarmed),

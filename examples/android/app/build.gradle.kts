@@ -63,7 +63,7 @@ dependencies {
     // AAR ships libmediacache_jni.so and the prefab module, so the app's
     // CMake (src/main/cpp/CMakeLists.txt) can call
     // `find_package(media-cache-android CONFIG)` with zero source deps.
-    implementation("dev.mediacache:media-cache:1.0.0")
+    implementation("dev.mediacache:media-cache:1.0.1")
     // Transparent video, streamed through the cache (AlphaVideoScreen)
     implementation("dev.mediacache:alpha-video:1.0.0")
     implementation("dev.mediacache:alpha-video-gpu:1.0.0")

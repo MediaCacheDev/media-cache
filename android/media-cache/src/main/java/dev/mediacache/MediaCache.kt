@@ -3943,8 +3943,19 @@ class MediaCacheException(
  * Stateful per-video member store (mirror of C++ `VideoMemberStore`). One per
  * video; borrows the cache's composite/range storage + HTTP client, so it MUST
  * be closed before its owning [MediaCache]. [Closeable].
+ *
+ * [close] is safe from any thread, including while a player's loader thread is
+ * inside [fetchThrough]: that call finishes and the native store is freed when
+ * it returns. After closing, [read] returns `null`, [write] and [note] do
+ * nothing, [signUrl] returns the URL unchanged and [fetchThrough] throws
+ * [VideoMemberException].
  */
-class VideoMemberStore internal constructor(private var storePtr: Long) : Closeable {
+class VideoMemberStore internal constructor(storePtr: Long) : Closeable {
+
+    // A native registry id rather than a pointer, so a call racing close() finds
+    // either the live store or nothing; 0 once closed.
+    private val handle = AtomicLong(storePtr)
+    private val storePtr: Long get() = handle.get()
 
     /** Underlying native handle, for cache-level ops like [MediaCache.warmVideoSection]. */
     internal val nativeStorePtr: Long get() = storePtr
@@ -3975,9 +3986,14 @@ class VideoMemberStore internal constructor(private var storePtr: Long) : Closea
      * miss (re-signing + retrying once on 401/403, writing fetched bytes back).
      * Throws [VideoMemberException] on a cache-only miss / network error.
      */
-    fun fetchThrough(url: String, kind: MemberKind = MemberKind.SEGMENT, range: ByteRange? = null): ByteArray =
-        NativeBridge.videoMemberFetchThrough(storePtr, url, kind.value, range?.fromBytes ?: -1L, range?.toBytes ?: -1L)
-            ?: throw VideoMemberException("fetchThrough failed for \"$url\" (cache-only miss or network error)")
+    fun fetchThrough(url: String, kind: MemberKind = MemberKind.SEGMENT, range: ByteRange? = null): ByteArray {
+        val ptr = storePtr
+        return NativeBridge.videoMemberFetchThrough(ptr, url, kind.value, range?.fromBytes ?: -1L, range?.toBytes ?: -1L)
+            ?: throw VideoMemberException(
+                if (ptr == 0L) "fetchThrough failed for \"$url\": the VideoMemberStore is closed"
+                else "fetchThrough failed for \"$url\" (cache-only miss or network error)",
+            )
+    }
 
     /**
      * Mint the network fetch URL via the resolver (reuse-until-expiry). Returns
@@ -3992,9 +4008,7 @@ class VideoMemberStore internal constructor(private var storePtr: Long) : Closea
     }
 
     override fun close() {
-        if (storePtr != 0L) {
-            NativeBridge.destroyVideoMemberStore(storePtr)
-            storePtr = 0L
-        }
+        val ptr = handle.getAndSet(0L)
+        if (ptr != 0L) NativeBridge.destroyVideoMemberStore(ptr)
     }
 }

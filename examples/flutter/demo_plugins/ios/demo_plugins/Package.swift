@@ -14,7 +14,7 @@ let package = Package(
         .package(name: "FlutterFramework", path: "../FlutterFramework"),
         // The same package media_cache depends on, so SwiftPM links one copy
         // of the core and the factories register into the registry it uses.
-        .package(url: "https://github.com/MediaCacheDev/media-cache", "1.0.0"..<"2.0.0"),
+        .package(url: "https://github.com/MediaCacheDev/media-cache", "1.0.1"..<"2.0.0"),
     ],
     targets: [
         .target(

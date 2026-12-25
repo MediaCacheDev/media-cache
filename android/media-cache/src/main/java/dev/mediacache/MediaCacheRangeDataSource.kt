@@ -128,7 +128,7 @@ class MediaCacheRangeDataSource internal constructor(
 
         fun release() {
             synchronized(fullFactories) {
-                fullFactories.values.forEach { it.destroyBackgroundSession() }
+                fullFactories.values.forEach { it.close() }
                 fullFactories.clear()
             }
         }

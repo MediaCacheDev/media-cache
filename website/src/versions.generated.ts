@@ -12,13 +12,13 @@
  */
 export const CURRENT_VERSIONS = {
   "media-cache": "1.0.0", // MEDIA_CACHE_JS_VERSION
-  "media-cache-react-native": "1.0.0", // MEDIA_CACHE_RN_VERSION
-  "media-cache-capacitor": "1.0.0", // MEDIA_CACHE_CAPACITOR_VERSION
-  MediaCacheKit: "1.0.0", // MEDIA_CACHE_NATIVE_VERSION
-  CMediaCache: "1.0.0", // MEDIA_CACHE_NATIVE_VERSION
-  "media-cache-android": "1.0.0", // MEDIA_CACHE_NATIVE_VERSION
-  libmediacache: "1.0.0", // MEDIA_CACHE_NATIVE_VERSION
-  media_cache: "1.0.0", // MEDIA_CACHE_FLUTTER_VERSION
+  "media-cache-react-native": "1.0.1", // MEDIA_CACHE_RN_VERSION
+  "media-cache-capacitor": "1.0.1", // MEDIA_CACHE_CAPACITOR_VERSION
+  MediaCacheKit: "1.0.1", // MEDIA_CACHE_NATIVE_VERSION
+  CMediaCache: "1.0.1", // MEDIA_CACHE_NATIVE_VERSION
+  "media-cache-android": "1.0.1", // MEDIA_CACHE_NATIVE_VERSION
+  libmediacache: "1.0.1", // MEDIA_CACHE_NATIVE_VERSION
+  media_cache: "1.0.1", // MEDIA_CACHE_FLUTTER_VERSION
 } as const;
 
 export type PublishedPackageId = keyof typeof CURRENT_VERSIONS;

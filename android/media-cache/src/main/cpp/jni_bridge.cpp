@@ -12,6 +12,7 @@
 #include <mediacache/retry_policy_json.h>
 #include <mediacache/negative_cache_json.h>
 #include <mediacache/config_json.h>
+#include <mediacache/handle_registry.h>
 #include "platform_http_okhttp.h"
 #include "jni_throwable.h"
 #include <nlohmann/json.hpp>
@@ -2236,15 +2237,34 @@ Java_dev_mediacache_NativeBridge_compositeEvictChunk(
     cache->rangeStore().persistIndex(k);
 }
 
-// --- VideoMemberStore handle (heap wrapper, returned to Kotlin as Long) ---
+// --- VideoMemberStore handle (registry id, returned to Kotlin as Long) ---
+//
+// Kotlin holds an id rather than a pointer: a player releases its store on the
+// main thread while ExoPlayer loader threads are still inside fetchThrough.
+// Each call holds its own reference, so the store is freed when the last call
+// returns, and a call on a destroyed id finds nothing.
 
 struct VideoMemberHandle {
     std::unique_ptr<mediacache::VideoMemberStore> store;
-    jobject globalResolver = nullptr;  // retained until destroy
+    jobject globalResolver = nullptr;  // retained until the last reference goes
+
+    ~VideoMemberHandle() {
+        store.reset();  // its resolver callback uses globalResolver
+        if (!globalResolver) return;
+        static thread_local JniThreadEnv threadEnv;
+        if (JNIEnv* env = threadEnv.get()) env->DeleteGlobalRef(globalResolver);
+    }
 };
 
-static VideoMemberHandle* toVideoMember(jlong ptr) {
-    return reinterpret_cast<VideoMemberHandle*>(ptr);
+// Never destroyed, so a store Kotlin never closed isn't torn down at process
+// exit after the cache it borrows from.
+static mediacache::HandleRegistry<VideoMemberHandle>& videoMemberHandles() {
+    static auto* registry = new mediacache::HandleRegistry<VideoMemberHandle>();
+    return *registry;
+}
+
+static std::shared_ptr<VideoMemberHandle> toVideoMember(jlong id) {
+    return videoMemberHandles().get(id);
 }
 
 JNIEXPORT jlong JNICALL
@@ -2320,18 +2340,16 @@ Java_dev_mediacache_NativeBridge_createVideoMemberStore(
     }
     // else: leave empty - createVideoMemberStore inherits the cache-level resolver.
 
-    auto store = cache->createVideoMemberStore(std::move(cfg));
-    return reinterpret_cast<jlong>(
-        new VideoMemberHandle{std::move(store), globalResolver});
+    auto handle = std::make_shared<VideoMemberHandle>();
+    handle->store = cache->createVideoMemberStore(std::move(cfg));
+    handle->globalResolver = globalResolver;
+    return static_cast<jlong>(videoMemberHandles().add(std::move(handle)));
 }
 
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_destroyVideoMemberStore(
-        JNIEnv* env, jobject, jlong storePtr) {
-    auto* h = toVideoMember(storePtr);
-    if (!h) return;
-    if (h->globalResolver) env->DeleteGlobalRef(h->globalResolver);
-    delete h;
+        JNIEnv*, jobject, jlong storePtr) {
+    videoMemberHandles().release(storePtr);
 }
 
 // Warm a SECTION of an HLS/DASH video into the store's single composite entry.
@@ -2343,7 +2361,7 @@ Java_dev_mediacache_NativeBridge_warmVideoSection(
         jlong maxBitrate) {
     jint out[2] = {0, 0};
     auto* cache = toCache(cachePtr);
-    auto* h = toVideoMember(storePtr);
+    auto h = toVideoMember(storePtr);
     if (cache && h && url) {
         mediacache::MediaCache::VariantSelector sel;
         switch (variantPreference) {
@@ -2374,20 +2392,25 @@ Java_dev_mediacache_NativeBridge_warmVideoSection(
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_videoMemberNote(
         JNIEnv* env, jobject, jlong storePtr, jstring url, jboolean isManifest) {
-    toVideoMember(storePtr)->store->note(jstringToString(env, url), isManifest != 0);
+    auto h = toVideoMember(storePtr);
+    if (!h) return;
+    h->store->note(jstringToString(env, url), isManifest != 0);
 }
 
 JNIEXPORT jstring JNICALL
 Java_dev_mediacache_NativeBridge_videoMemberParentCacheKey(
         JNIEnv* env, jobject, jlong storePtr) {
-    return env->NewStringUTF(toVideoMember(storePtr)->store->parentCacheKey().c_str());
+    auto h = toVideoMember(storePtr);
+    return env->NewStringUTF(h ? h->store->parentCacheKey().c_str() : "");
 }
 
 JNIEXPORT jstring JNICALL
 Java_dev_mediacache_NativeBridge_videoMemberId(
         JNIEnv* env, jobject, jlong storePtr, jstring url,
         jlong fromBytes, jlong toBytes) {
-    auto id = toVideoMember(storePtr)->store->memberId(
+    auto h = toVideoMember(storePtr);
+    if (!h) return env->NewStringUTF("");
+    auto id = h->store->memberId(
         jstringToString(env, url), rangeFromJni(fromBytes, toBytes));
     return env->NewStringUTF(id.c_str());
 }
@@ -2396,7 +2419,9 @@ JNIEXPORT jbyteArray JNICALL
 Java_dev_mediacache_NativeBridge_videoMemberRead(
         JNIEnv* env, jobject, jlong storePtr, jstring url,
         jlong fromBytes, jlong toBytes) {
-    auto bytes = toVideoMember(storePtr)->store->read(
+    auto h = toVideoMember(storePtr);
+    if (!h) return nullptr;
+    auto bytes = h->store->read(
         jstringToString(env, url), rangeFromJni(fromBytes, toBytes));
     if (!bytes) return nullptr;
     return bytesToJava(env, *bytes);
@@ -2406,9 +2431,11 @@ JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_videoMemberWrite(
         JNIEnv* env, jobject, jlong storePtr, jstring url, jbyteArray data,
         jint kind, jlong fromBytes, jlong toBytes) {
+    auto h = toVideoMember(storePtr);
+    if (!h) return;
     jsize len = data ? env->GetArrayLength(data) : 0;
     jbyte* p = data ? env->GetByteArrayElements(data, nullptr) : nullptr;
-    toVideoMember(storePtr)->store->write(
+    h->store->write(
         jstringToString(env, url), reinterpret_cast<const uint8_t*>(p),
         static_cast<size_t>(len), static_cast<mediacache::MemberKind>(kind),
         rangeFromJni(fromBytes, toBytes));
@@ -2421,10 +2448,12 @@ Java_dev_mediacache_NativeBridge_videoMemberFetchThrough(
         JNIEnv* env, jobject, jlong storePtr, jstring url, jint kind,
         jlong fromBytes, jlong toBytes) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
+    auto h = toVideoMember(storePtr);
+    if (!h) return nullptr;
     mediacache::MemberFetchOptions opts;
     opts.range = rangeFromJni(fromBytes, toBytes);
     try {
-        auto bytes = toVideoMember(storePtr)->store->fetchThrough(
+        auto bytes = h->store->fetchThrough(
             jstringToString(env, url), static_cast<mediacache::MemberKind>(kind), opts);
         return bytesToJava(env, bytes);
     } catch (const std::exception&) {
@@ -2435,7 +2464,9 @@ Java_dev_mediacache_NativeBridge_videoMemberFetchThrough(
 JNIEXPORT jstring JNICALL
 Java_dev_mediacache_NativeBridge_videoMemberSignUrl(
         JNIEnv* env, jobject, jlong storePtr, jstring url, jboolean forceRefresh) {
-    auto s = toVideoMember(storePtr)->store->signUrl(
+    auto h = toVideoMember(storePtr);
+    if (!h) return url;
+    auto s = h->store->signUrl(
         jstringToString(env, url), forceRefresh != 0);
     return env->NewStringUTF(s.c_str());
 }
@@ -2443,7 +2474,9 @@ Java_dev_mediacache_NativeBridge_videoMemberSignUrl(
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_videoMemberInvalidateSignedUrl(
         JNIEnv* env, jobject, jlong storePtr, jstring url) {
-    toVideoMember(storePtr)->store->invalidateSignedUrl(jstringToString(env, url));
+    auto h = toVideoMember(storePtr);
+    if (!h) return;
+    h->store->invalidateSignedUrl(jstringToString(env, url));
 }
 
 }  // extern "C"

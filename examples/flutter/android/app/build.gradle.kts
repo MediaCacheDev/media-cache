@@ -84,7 +84,7 @@ dependencies {
     // Flutter apps will use. media_cache pulls in the same AAR
     // transitively; declaring it explicitly here ensures AGP extracts the
     // prefab module before externalNativeBuild configures.
-    implementation("dev.mediacache:media-cache:1.0.0")
+    implementation("dev.mediacache:media-cache:1.0.1")
 }
 
 kotlin {

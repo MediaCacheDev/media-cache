@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 # VERSION is derived state: `make bump-versions` writes MEDIA_CACHE_NATIVE_VERSION
 # from versions.env into the line below. Don't hand-edit it.
-project(libmediacache VERSION 1.0.0 LANGUAGES CXX)
+project(libmediacache VERSION 1.0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -240,6 +240,7 @@ if(MC_BUILD_TESTS)
         tests/test_signed_url_session.cpp
         tests/test_video_member_store.cpp
         tests/test_video_member_capi.cpp
+        tests/test_handle_registry.cpp
         tests/test_warm_video_section.cpp
         tests/test_get_range.cpp
         tests/test_tee_buffer.cpp

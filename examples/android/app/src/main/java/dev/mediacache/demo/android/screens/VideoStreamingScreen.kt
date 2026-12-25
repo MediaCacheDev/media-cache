@@ -148,7 +148,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
         player?.release()
         player = null
         // FULL mode keeps a persistent background session on the factory.
-        streamFactory?.destroyBackgroundSession()
+        streamFactory?.close()
         streamFactory = null
         hlsFactory?.close()
         hlsFactory = null

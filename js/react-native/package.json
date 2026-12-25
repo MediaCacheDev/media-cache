@@ -1,6 +1,6 @@
 {
   "name": "media-cache-react-native",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Native media cache for React Native and Expo: stream-while-caching video through ExoPlayer and AVPlayer, plus images, API responses and offline files, on a C++ core.",
   "keywords": [
     "react-native",

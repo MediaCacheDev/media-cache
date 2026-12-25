@@ -52,7 +52,7 @@ own dependency on nlohmann. Three entry points, one target name:
 include(FetchContent)
 FetchContent_Declare(MediaCache
     GIT_REPOSITORY https://github.com/MediaCacheDev/media-cache.git
-    GIT_TAG        v1.0.0
+    GIT_TAG        v1.0.1
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  cpp/libmediacache)
 FetchContent_MakeAvailable(MediaCache)
@@ -63,7 +63,7 @@ target_link_libraries(myapp PRIVATE MediaCache::mediacache)
 # CPM.cmake
 CPMAddPackage(NAME MediaCache
     GITHUB_REPOSITORY MediaCacheDev/media-cache
-    GIT_TAG       v1.0.0
+    GIT_TAG       v1.0.1
     SOURCE_SUBDIR cpp/libmediacache)
 target_link_libraries(myapp PRIVATE MediaCache::mediacache)
 ```

@@ -50,7 +50,7 @@
 import PackageDescription
 
 // Bumped by `scripts/publish_release.sh` on every release.
-private let mediaCacheVersion = "1.0.0"
+private let mediaCacheVersion = "1.0.1"
 
 // `https://github.com/<owner>/<repo>` - the canonical SwiftPM consumer
 // URL. Hard-coded rather than read from the env so this manifest is

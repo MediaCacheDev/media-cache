@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name         = "media-cache-react-native"
-  s.version      = "1.0.0"
+  s.version      = "1.0.1"
   s.summary      = "React Native bindings for libmediacache"
   s.homepage     = "https://mediacache.dev"
   s.license      = "MIT"
@@ -25,7 +25,7 @@ Pod::Spec.new do |s|
   # `<CMediaCache/mediacache/...>`, which CocoaPods resolves via the
   # CMediaCache framework's Headers/ search path (no explicit
   # HEADER_SEARCH_PATHS needed here).
-  s.dependency "MediaCacheKit", ">= 1.0.0", "< 2.0"
+  s.dependency "MediaCacheKit", ">= 1.0.1", "< 2.0"
 
   # Note: do NOT set `s.static_framework = true` here.
   #

@@ -22,7 +22,7 @@ API 24 or later.
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("dev.mediacache:media-cache:1.0.0")
+    implementation("dev.mediacache:media-cache:1.0.1")
 }
 ```
 

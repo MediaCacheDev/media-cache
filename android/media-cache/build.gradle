@@ -25,7 +25,7 @@ plugins {
 // CMake (prefab CLI 2.1.0 would see an empty prefab dir at configure time
 // and emit INTERFACE IMPORTED targets with no `.so` to link against).
 group = 'dev.mediacache'
-version = '1.0.0'
+version = '1.0.1'
 
 android {
     namespace 'dev.mediacache'

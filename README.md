@@ -1890,7 +1890,7 @@ The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via 
 ```kotlin
 // app/build.gradle.kts - repositories { mavenCentral() } assumed
 dependencies {
-    implementation("dev.mediacache:media-cache:1.0.0")
+    implementation("dev.mediacache:media-cache:1.0.1")
 }
 ```
 
@@ -1950,7 +1950,7 @@ repo, the same way it consumes its own dependencies:
 include(FetchContent)
 FetchContent_Declare(MediaCache
     GIT_REPOSITORY https://github.com/MediaCacheDev/media-cache.git
-    GIT_TAG        v1.0.0
+    GIT_TAG        v1.0.1
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  cpp/libmediacache)   # the core is a subdirectory of the monorepo
 set(MC_BUILD_CURL_HTTP ON)                 # opt into the reference cURL backend
@@ -11966,6 +11966,8 @@ one free re-resolve on a *reused* 401/403).
 
 On Android, build the factory from the cache - `cache.videoMemberDataSourceFactory(VideoMemberStoreConfig(format = "hls" | "dash"))` - and hand it to `DefaultMediaSourceFactory`; for progressive streams `cache.dataSourceFactory()` is still the path. On iOS, `cache.playerItem(for: hlsURL)` (or `isHLS: true`) returns the proxy-backed `AVPlayerItem`.
 
+When you're done with an Android player, call `player.release()` first, then `close()` on its factory, whichever kind it is. `release()` doesn't wait for ExoPlayer's loader threads, and closing is safe while they're still inside the factory. A fetch already running finishes and later ones fail with an `IOException`. A closed `MediaCacheDataSourceFactory` also won't restart its full-mode background download. Close every factory before you destroy the cache it came from.
+
 <!-- docs:/platforms -->
 
 <!-- docs:platforms hybrid flutter -->
@@ -14319,7 +14321,7 @@ own dependency on nlohmann. Three entry points, one target name:
 include(FetchContent)
 FetchContent_Declare(MediaCache
     GIT_REPOSITORY https://github.com/MediaCacheDev/media-cache.git
-    GIT_TAG        v1.0.0
+    GIT_TAG        v1.0.1
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  cpp/libmediacache)
 FetchContent_MakeAvailable(MediaCache)
@@ -14330,7 +14332,7 @@ target_link_libraries(myapp PRIVATE MediaCache::mediacache)
 # CPM.cmake
 CPMAddPackage(NAME MediaCache
     GITHUB_REPOSITORY MediaCacheDev/media-cache
-    GIT_TAG       v1.0.0
+    GIT_TAG       v1.0.1
     SOURCE_SUBDIR cpp/libmediacache)
 target_link_libraries(myapp PRIVATE MediaCache::mediacache)
 ```

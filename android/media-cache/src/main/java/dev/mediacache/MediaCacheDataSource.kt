@@ -6,6 +6,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import java.io.Closeable
 import java.io.InterruptedIOException
 import kotlin.math.max
 import kotlin.math.min
@@ -71,7 +72,7 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
      * to iOS. `null` falls back to the URL (URL-keyed default).
      */
     private val cacheKey: String? = null
-) : DataSource.Factory {
+) : DataSource.Factory, Closeable {
     /**
      * The owning cache's logger, so playback records interleave with core ones.
      * Set after construction rather than passed in, because the constructor is
@@ -97,18 +98,36 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
         return ds
     }
 
+    // Loader threads start the background session from open(); the player's
+    // thread retires it. The native session handle is a raw pointer, so every
+    // read-modify-write of it happens under this lock.
+    private val bgLock = Any()
+    private var closed = false
+
     fun ensureBackgroundSession(cacheKey: String, url: String, totalSize: Long) {
-        if (bgSessionPtr != 0L && bgCacheKey == cacheKey) return
-        destroyBackgroundSession()
-        bgCacheKey = cacheKey
-        bgTotalSize = totalSize
-        bgSessionPtr = createStreamingSessionNative(
+        synchronized(bgLock) {
+            if (closed || (bgSessionPtr != 0L && bgCacheKey == cacheKey)) return
+            retireBackgroundSessionLocked()
+        }
+        // Created outside the lock so close() never waits on session setup.
+        val session = createStreamingSessionNative(
             nativeCachePtr, cacheKey, url, 1, cacheStrategy, streamOptions)
         val toBytes = if (totalSize > 0) totalSize else -1L
-        NativeBridge.sessionRequestRange(bgSessionPtr, 0, toBytes)
+        synchronized(bgLock) {
+            if (closed || bgSessionPtr != 0L) {
+                // Closed meanwhile, or another loader thread got there first.
+                NativeBridge.sessionAbort(session)
+                NativeBridge.destroySession(session)
+                return
+            }
+            bgSessionPtr = session
+            bgCacheKey = cacheKey
+            bgTotalSize = totalSize
+            NativeBridge.sessionRequestRange(session, 0, toBytes)
+        }
         log.debug(LogEvents.VIDEO_SESSION_OPENED) {
             mapOf(
-                LogFields.SESSION_ID to bgSessionPtr.toString(),
+                LogFields.SESSION_ID to session.toString(),
                 LogFields.DOWNLOAD_MODE to "full-background",
                 LogFields.CACHE_KEY to cacheKey,
                 LogFields.TOTAL_BYTES to totalSize,
@@ -118,7 +137,29 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Stops the whole-file background download. A data source still reading
+     * from this factory may start a new one; use [close] when the player is
+     * being released.
+     */
     fun destroyBackgroundSession() {
+        synchronized(bgLock) { retireBackgroundSessionLocked() }
+    }
+
+    /**
+     * Stops the background download for good: data sources this factory has
+     * already created can no longer start a new one. Call it when the player
+     * that owns this factory is released. Safe from any thread, including
+     * while the player's loader threads are still opening data sources.
+     */
+    override fun close() {
+        synchronized(bgLock) {
+            closed = true
+            retireBackgroundSessionLocked()
+        }
+    }
+
+    private fun retireBackgroundSessionLocked() {
         if (bgSessionPtr != 0L) {
             // Abort (not just idle): retiring the persistent FULL background
             // session must cancel its whole-file download. playerIdle() is a

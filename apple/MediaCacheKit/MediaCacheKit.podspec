@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'MediaCacheKit'
-  s.version          = '1.0.0'
+  s.version          = '1.0.1'
   s.summary          = 'iOS media caching SDK powered by libmediacache C++ core'
   s.homepage         = 'https://mediacache.dev'
   s.license          = { :type => 'MIT' }

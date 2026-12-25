@@ -1181,6 +1181,12 @@ void mc_video_member_config_init(mc_video_member_config_t* config);
 
 // Create / destroy a per-video member store bound to `cache`. Returns NULL on
 // bad args. Destroy before the owning mc_cache_t.
+//
+// The handle is an opaque id, not a pointer, and is safe to destroy from any
+// thread, including while another thread is inside a verb on it: that call
+// finishes normally and the store is freed when it returns. Verbs on a
+// destroyed handle do nothing and return their failure value (-1 for read and
+// fetch_through, 0 for the string getters and sign_url).
 mc_video_member_t mc_video_member_create(mc_cache_t cache,
                                          const mc_video_member_config_t* config);
 void mc_video_member_destroy(mc_video_member_t vms);

@@ -128,6 +128,9 @@ class MediaCachePlugin : Plugin() {
         // player. Owns a VideoMemberStore (one cache entry per video) that MUST be
         // closed on teardown before the owning cache.
         val videoMemberDsFactory: VideoMemberDataSourceFactory? = null,
+        // For progressive streams: the factory whose FULL-mode background
+        // download must be closed on teardown, before the owning cache.
+        val streamDsFactory: MediaCacheDataSourceFactory? = null,
         // Unsubscribe handle for the push-based core CACHE_PROGRESS subscription
         // (streaming tier). Must be invoked before the owning cache is destroyed.
         val cacheProgressUnsub: (() -> Unit)? = null,
@@ -1934,6 +1937,7 @@ class MediaCachePlugin : Plugin() {
         activity.runOnUiThread {
             // Captured for the holder so HLS/DASH streams close their store on teardown.
             var videoMemberDsFactory: VideoMemberDataSourceFactory? = null
+            var streamDsFactory: MediaCacheDataSourceFactory? = null
             val exoPlayer = if (isDownload) {
                 val fileSrc = localPathFromWebViewSrc(localSrc ?: url)
                 val mediaUri =
@@ -1977,6 +1981,7 @@ class MediaCachePlugin : Plugin() {
             } else {
                 val factory = MediaCacheDataSourceFactory(
                     cache.getNativePtr(), strategy, cacheStrategy, streamOptions, cacheKey)
+                streamDsFactory = factory
                 ExoPlayer.Builder(context)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
                     .applyBitrate(context, streamOptions?.bitrate)
@@ -2086,7 +2091,7 @@ class MediaCachePlugin : Plugin() {
             players[playerId] = PlayerHolder(
                 exoPlayer, playerView, container, cacheKey, isBehind, pollRunnable,
                 volume = volume, muted = muted, videoMemberDsFactory = videoMemberDsFactory,
-                cacheProgressUnsub = cacheProgressUnsub)
+                streamDsFactory = streamDsFactory, cacheProgressUnsub = cacheProgressUnsub)
             val ret = JSObject()
             ret.put("playerId", playerId)
             ret.put("cacheKey", cacheKey)
@@ -2280,8 +2285,10 @@ class MediaCachePlugin : Plugin() {
         activity.runOnUiThread {
             holder.exoPlayer.stop()
             holder.exoPlayer.release()
-            // Close the per-video member store (HLS/DASH) before the cache is destroyed.
+            // Close the per-video member store (HLS/DASH) and the progressive
+            // background download before the cache is destroyed.
             holder.videoMemberDsFactory?.close()
+            holder.streamDsFactory?.close()
             (holder.container.parent as? ViewGroup)?.removeView(holder.container)
         }
         call.resolve()
@@ -2303,6 +2310,7 @@ class MediaCachePlugin : Plugin() {
             holder.cacheProgressUnsub?.invoke()
             holder.exoPlayer.release()
             holder.videoMemberDsFactory?.close()
+            holder.streamDsFactory?.close()
             (holder.container.parent as? ViewGroup)?.removeView(holder.container)
             playerTouchEnabled.remove(playerId)
         }

@@ -14,6 +14,7 @@
 #include <mediacache/logging.h>
 #include <mediacache/boundary.h>
 #include <mediacache/ext_instances.h>
+#include <mediacache/handle_registry.h>
 #include <nlohmann/json.hpp>
 #include <vector>
 #include <string>
@@ -1669,12 +1670,21 @@ void mc_composite_evict_chunk(mc_cache_t cache, const char* cacheKey, int64_t of
 
 namespace {
 
-struct VideoMemberWrapper {
-    std::unique_ptr<VideoMemberStore> store;
-};
+// mc_video_member_t carries a registry handle, not a pointer, so destroying it
+// while another thread is inside a verb can't free the store under that thread.
+// Never destroyed: a store a host never released must not be torn down at exit,
+// after the cache it borrows from.
+HandleRegistry<VideoMemberStore>& vmsRegistry() {
+    static auto* registry = new HandleRegistry<VideoMemberStore>();
+    return *registry;
+}
 
-VideoMemberStore* castVms(mc_video_member_t v) {
-    return v ? static_cast<VideoMemberWrapper*>(v)->store.get() : nullptr;
+int64_t vmsHandle(mc_video_member_t v) {
+    return static_cast<int64_t>(reinterpret_cast<uintptr_t>(v));
+}
+
+std::shared_ptr<VideoMemberStore> castVms(mc_video_member_t v) {
+    return v ? vmsRegistry().get(vmsHandle(v)) : nullptr;
 }
 
 // (from_bytes < 0) → no range. (to_bytes > from_bytes) → closed [fromBytes,toBytes);
@@ -1778,22 +1788,22 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
     }
     cfg.timeouts = timeoutsFromC(config->connect_timeout_ms, config->stall_timeout_ms);
 
-    auto* wrapper = new VideoMemberWrapper{
-        cast(cache)->createVideoMemberStore(std::move(cfg))};
-    return static_cast<mc_video_member_t>(wrapper);
+    const int64_t handle = vmsRegistry().add(std::shared_ptr<VideoMemberStore>(
+        cast(cache)->createVideoMemberStore(std::move(cfg))));
+    return reinterpret_cast<mc_video_member_t>(static_cast<uintptr_t>(handle));
     MC_CAPI_EXIT("mc_video_member_create", nullptr);
 }
 
 void mc_video_member_destroy(mc_video_member_t vms) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(vms != nullptr, "mc_video_member_destroy", "null-handle");
-    delete static_cast<VideoMemberWrapper*>(vms);
+    vmsRegistry().release(vmsHandle(vms));
     MC_CAPI_EXIT_VOID("mc_video_member_destroy");
 }
 
 void mc_video_member_note(mc_video_member_t vms, const char* url, int is_manifest) {
     MC_CAPI_ENTER();
-    auto* v = castVms(vms);
+    auto v = castVms(vms);
     if (!v || !url) return;
     v->note(url, is_manifest != 0);
     MC_CAPI_EXIT_VOID("mc_video_member_note");
@@ -1802,7 +1812,7 @@ void mc_video_member_note(mc_video_member_t vms, const char* url, int is_manifes
 int mc_video_member_parent_cache_key(mc_video_member_t vms, char* buffer,
                                size_t buffer_size) {
     MC_CAPI_ENTER();
-    auto* v = castVms(vms);
+    auto v = castVms(vms);
     if (!v) return 0;
     return vmsWriteStr(v->parentCacheKey(), buffer, buffer_size);
     MC_CAPI_EXIT("mc_video_member_parent_key", -1);
@@ -1812,7 +1822,7 @@ int mc_video_member_id(mc_video_member_t vms, const char* url,
                        int64_t from_bytes, int64_t to_bytes, char* buffer,
                        size_t buffer_size) {
     MC_CAPI_ENTER();
-    auto* v = castVms(vms);
+    auto v = castVms(vms);
     if (!v || !url) return 0;
     return vmsWriteStr(v->memberId(url, vmsRangeFromC(from_bytes, to_bytes)),
                        buffer, buffer_size);
@@ -1823,7 +1833,7 @@ int mc_video_member_read(mc_video_member_t vms, const char* url,
                          int64_t from_bytes, int64_t to_bytes, uint8_t* buffer,
                          size_t buffer_size) {
     MC_CAPI_ENTER();
-    auto* v = castVms(vms);
+    auto v = castVms(vms);
     if (!v || !url) return -1;
     auto bytes = v->read(url, vmsRangeFromC(from_bytes, to_bytes));
     if (!bytes) return -1;
@@ -1836,7 +1846,7 @@ void mc_video_member_write(mc_video_member_t vms, const char* url,
                            mc_member_kind_t kind, int64_t from_bytes,
                            int64_t to_bytes) {
     MC_CAPI_ENTER();
-    auto* v = castVms(vms);
+    auto v = castVms(vms);
     if (!v || !url) return;
     v->write(url, data, data ? static_cast<size_t>(size) : 0,
              static_cast<MemberKind>(kind),
@@ -1849,7 +1859,7 @@ int mc_video_member_fetch_through(mc_video_member_t vms, const char* url,
                                   int64_t to_bytes, uint8_t* buffer,
                                   size_t buffer_size) {
     MC_CAPI_ENTER();
-    auto* v = castVms(vms);
+    auto v = castVms(vms);
     if (!v || !url) return -1;
     MemberFetchOptions opts;
     opts.range = vmsRangeFromC(from_bytes, to_bytes);
@@ -1863,7 +1873,7 @@ int mc_video_member_fetch_through(mc_video_member_t vms, const char* url,
 int mc_video_member_sign_url(mc_video_member_t vms, const char* url,
                              int force_refresh, char* buffer, size_t buffer_size) {
     MC_CAPI_ENTER();
-    auto* v = castVms(vms);
+    auto v = castVms(vms);
     if (!v || !url) return 0;
     return vmsWriteStr(v->signUrl(url, force_refresh != 0), buffer, buffer_size);
     MC_CAPI_EXIT("mc_video_member_sign_url", -1);
@@ -1871,7 +1881,7 @@ int mc_video_member_sign_url(mc_video_member_t vms, const char* url,
 
 void mc_video_member_invalidate_signed_url(mc_video_member_t vms, const char* url) {
     MC_CAPI_ENTER();
-    auto* v = castVms(vms);
+    auto v = castVms(vms);
     if (!v || !url) return;
     v->invalidateSignedUrl(url);
     MC_CAPI_EXIT_VOID("mc_video_member_invalidate_signed_url");
@@ -1884,7 +1894,7 @@ int mc_warm_video_section(mc_cache_t cache, mc_video_member_t vms,
                           int* out_members_failed) {
     MC_CAPI_ENTER();
     auto* mc = cast(cache);
-    auto* v = castVms(vms);
+    auto v = castVms(vms);
     if (!mc || !v || !manifest_url) return -1;
     {
         MediaCache::VariantSelector sel;
