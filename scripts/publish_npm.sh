@@ -185,9 +185,9 @@ wait_for_npm_index() {
   return 0   # don't fail the script - the publish succeeded; index lag is benign
 }
 
-# Publish one package. Idempotent - if the version already exists on
-# the registry (rerun after partial failure), `npm publish` exits with
-# E403 / EPUBLISHCONFLICT which we treat as success.
+# Publish one package. Idempotent - a version the registry already has
+# (a rerun after a partial failure, or a package a patch release leaves
+# alone) is skipped.
 #
 # The expected version comes from versions.env (passed in via $2)
 # rather than from the script's only-positional-arg, because each of
@@ -209,6 +209,15 @@ publish_one() {
     return 1
   fi
 
+  # Checked before publishing, not after a failure: a patch release leaves
+  # some packages at a version the registry already has, `npm publish
+  # --dry-run` rejects those too, and a real attempt costs a one-time password.
+  if npm view ${REGISTRY_ARGS[@]+"${REGISTRY_ARGS[@]}"} "$pkg_name@$pkg_version" version >/dev/null 2>&1; then
+    echo ""
+    echo "↪️  $pkg_name@$pkg_version is already on the registry - skipping."
+    return 0
+  fi
+
   local args=(publish --access public --tag "$DIST_TAG" ${REGISTRY_ARGS[@]+"${REGISTRY_ARGS[@]}"})
   [ "$DRY_RUN" -eq 1 ] && args+=(--dry-run)
 
@@ -216,13 +225,6 @@ publish_one() {
   echo "🚀  npm publish $pkg_name@$pkg_version (dist-tag=$DIST_TAG${NPM_REGISTRY:+, registry=$NPM_REGISTRY})..."
   if ( cd "$dir" && npm "${args[@]}" 2>&1 ); then
     echo "    ✅ $pkg_name@$pkg_version published"
-    return 0
-  fi
-
-  # `npm publish` returns non-zero when the version already exists.
-  # Treat that as success so the script is rerun-safe.
-  if [ "$DRY_RUN" -eq 0 ] && npm view ${REGISTRY_ARGS[@]+"${REGISTRY_ARGS[@]}"} "$pkg_name@$pkg_version" version >/dev/null 2>&1; then
-    echo "    ↪️  $pkg_name@$pkg_version already exists - treating as success (idempotent)."
     return 0
   fi
 
