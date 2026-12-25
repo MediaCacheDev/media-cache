@@ -58,7 +58,13 @@ export const PLATFORM_STORAGE_KEY = "docusaurus.tab.platform";
 /** Comma-separated checked ids; empty/absent = single-select mode. */
 export const MULTI_STORAGE_KEY = "mediacache.platforms";
 
-const versionStorageKey = (pkgId: string) => `mediacache.version.${pkgId}`;
+/**
+ * Holds only an older release the reader picked; absent means "the latest", so
+ * the selection moves on with each release. (The previous `mediacache.version.*`
+ * slots stored whatever was latest at the time, and the API reference wrote them
+ * on every visit, which would have kept those readers on a superseded release.)
+ */
+const versionStorageKey = (pkgId: string) => `mediacache.pinnedVersion.${pkgId}`;
 
 interface PlatformContextValue {
   /**
@@ -305,7 +311,8 @@ export function usePackageVersion(pkgId: string): [string, (v: string) => void] 
   const version = stored && versions.includes(stored) ? stored : (versions[0] ?? "0.0.0");
   const setVersion = useCallback(
     (v: string) => {
-      if (versions.includes(v)) slot.set(v);
+      if (v === versions[0]) slot.del();
+      else if (versions.includes(v)) slot.set(v);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [slot, versions.join(",")],

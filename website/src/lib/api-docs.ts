@@ -21,6 +21,9 @@
  * documentation, and nothing needs generating until a package has a second
  * release.
  *
+ * Only releases listed in a package's `archived` get a versioned path. Any
+ * other older release is read from the current reference, which says so.
+ *
  * Versions are per package (the native SDKs move in lockstep, the JS packages
  * don't), so there is no site-wide version segment that could mean anything -
  * the package always comes first in the path, and the version qualifies it.
@@ -31,6 +34,7 @@ import {
   apiBasePath,
   apiEntryPath,
   apiPackageByRoute,
+  hasArchive,
   resolveApiPackage,
 } from "../api-packages.mjs";
 import { CURRENT_VERSIONS, type PublishedPackageId } from "../versions.generated";
@@ -48,6 +52,8 @@ export interface ApiPackage {
   route: string;
   /** Archives only: the page within the archive that is its front door. */
   entry?: string;
+  /** Older releases with a reference of their own. */
+  archived?: string[];
   position?: number;
   blurb?: string;
   aliases: string[];
@@ -61,6 +67,14 @@ const API_ROUTE_BASE = "/api";
 /** The current release of a package - what an unversioned route serves. */
 export function latestApiVersion(pkgId: PublishedPackageId): string {
   return CURRENT_VERSIONS[pkgId];
+}
+
+/**
+ * Whether `version` has a reference of its own: the latest, or an archived
+ * release. Any other release of the package is read from the latest reference.
+ */
+export function hasOwnReference(pkg: ApiPackage, version: string): boolean {
+  return version === latestApiVersion(pkg.id) || hasArchive(pkg, version);
 }
 
 /** Is this pathname inside the generated API reference? */
@@ -84,10 +98,10 @@ export interface ApiLocation {
  * them and belongs to no single package).
  *
  * A path segment only counts as a version when it is one this package actually
- * released. That keeps a symbol directory that happens to look like a version
- * from being mistaken for one, and means an invented version in a URL degrades
- * to "latest, with a nonsense sub-path" rather than a confidently wrong
- * package/version pair.
+ * released and that has a reference of its own. That keeps a symbol directory
+ * that happens to look like a version from being mistaken for one, and means an
+ * invented version in a URL degrades to "latest, with a nonsense sub-path"
+ * rather than a confidently wrong package/version pair.
  */
 export function apiLocation(pathname: string): ApiLocation | undefined {
   if (!isApiPath(pathname)) return undefined;
@@ -101,7 +115,10 @@ export function apiLocation(pathname: string): ApiLocation | undefined {
   if (!pkg) return undefined;
 
   const [maybeVersion, ...tail] = segments.slice(1);
-  const pinned = !!maybeVersion && versionsOf(pkg.id).includes(maybeVersion);
+  const pinned =
+    !!maybeVersion &&
+    versionsOf(pkg.id).includes(maybeVersion) &&
+    hasOwnReference(pkg, maybeVersion);
   return {
     pkg,
     version: pinned ? maybeVersion : latestApiVersion(pkg.id),
@@ -128,4 +145,4 @@ export function apiHrefAtVersion(location: ApiLocation, version: string): string
   return `${apiBasePath(pkg, version, latestApiVersion(pkg.id))}/${rest}`;
 }
 
-export { apiBasePath, apiEntryPath, apiPackageByRoute, resolveApiPackage };
+export { apiBasePath, apiEntryPath, apiPackageByRoute, hasArchive, resolveApiPackage };

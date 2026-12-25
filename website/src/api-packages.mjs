@@ -58,6 +58,12 @@
  *   archives, which pins relative resolution regardless of how the URL was
  *   spelled. DocC does not need it - it is given `--hosting-base-path`, so it
  *   emits absolute paths already.
+ * @property {string[]} [archived]
+ *   Older releases that have a reference of their own, under
+ *   `/api/<route>/<version>/`. A release not listed here has none, and is read
+ *   from the current reference: its URLs stay unversioned, and the page says
+ *   which release it documents. Nothing generates archives yet, so no package
+ *   lists any; build that before adding a version here.
  * @property {number} [position]  `docs` only: sidebar order.
  * @property {string} [blurb]     `docs` only: sidebar category description.
  * @property {string[]} aliases
@@ -172,13 +178,22 @@ export function apiPackageByRoute(route) {
  * releases nest under it. So links written today keep working forever, and
  * nothing needs generating until a package has a second release.
  *
+ * Only a release in `pkg.archived` gets a versioned path; any other is served
+ * by the current reference.
+ *
  * Returns a plain path. Callers that hand the result to Docusaurus - sidebar
  * `link` items, MDX links - must prefix an archive's path with `pathname://`
  * so it is loaded rather than treated as an SPA route.
  */
 export function apiBasePath(pkg, version, latestVersion) {
-  const versioned = version && latestVersion && version !== latestVersion;
+  const versioned =
+    version && latestVersion && version !== latestVersion && hasArchive(pkg, version);
   return `/api/${pkg.route}${versioned ? `/${version}` : ""}`;
+}
+
+/** Whether an older release has a reference of its own (see `archived`). */
+export function hasArchive(pkg, version) {
+  return (pkg.archived ?? []).includes(version);
 }
 
 /** The front door of a package's reference: its index page or archive entry. */

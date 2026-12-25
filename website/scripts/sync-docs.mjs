@@ -468,7 +468,7 @@ function renderPage(page) {
   return { file: page.file + ext, content };
 }
 
-// ── 9. Version overlays (release-derived <Version> gates; none yet) ──────
+// ── 9. Version overlays (release-derived <Version> gates) ───────────────
 function applyOverlays() {
   if (!fs.existsSync(OVERLAYS_DIR)) return;
   for (const f of fs.readdirSync(OVERLAYS_DIR).filter((f) => f.endsWith(".json"))) {
@@ -493,6 +493,24 @@ function applyOverlays() {
       }
     }
     if (start === -1) fail(`overlay ${f}: anchor not found: ${overlay.anchor}`);
+    if (overlay.match) {
+      // Narrow to the one paragraph in the section that starts with `match`.
+      fence = false;
+      let para = -1;
+      for (let i = start + 1; i < end; i++) {
+        if (isFenceLine(page.lines[i])) fence = !fence;
+        else if (!fence && page.lines[i].startsWith(overlay.match)) {
+          para = i;
+          break;
+        }
+      }
+      if (para === -1) fail(`overlay ${f}: no paragraph starting "${overlay.match}" under ${overlay.anchor}`);
+      start = para;
+      end = para;
+      while (end < page.lines.length && page.lines[end].trim() !== "") end++;
+    } else if (overlay.previous === undefined) {
+      fail(`overlay ${f}: a whole-section overlay needs "previous"`);
+    }
     const attrs = [`since=${JSON.stringify(overlay.since)}`];
     if (overlay.pkg) attrs.push(`pkg=${JSON.stringify(overlay.pkg)}`);
     const untilAttrs = [`until=${JSON.stringify(overlay.since)}`];
@@ -503,11 +521,15 @@ function applyOverlays() {
       ...page.lines.slice(start, end),
       "",
       jsx("</Version>"),
-      jsx(`<Version ${untilAttrs.join(" ")}>`),
-      "",
-      ...overlay.previous.split("\n"),
-      "",
-      jsx("</Version>"),
+      ...(overlay.previous === undefined
+        ? []
+        : [
+            jsx(`<Version ${untilAttrs.join(" ")}>`),
+            "",
+            ...overlay.previous.split("\n"),
+            "",
+            jsx("</Version>"),
+          ]),
     ];
     page.lines.splice(start, end - start, ...replacement);
     page.usesJsx = true;

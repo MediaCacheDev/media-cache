@@ -32,6 +32,10 @@
  * meant `/api/media-cache-capacitor/` offered versions of `media-cache` because
  * the default platform is React.
  *
+ * An older release without a reference of its own (see `archived` in
+ * api-packages.mjs) is read from the current one: picking it keeps the URL,
+ * the trigger shows the release, and `DocVersionBanner` says which release the
+ * page documents.
  */
 import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import clsx from "clsx";
@@ -47,6 +51,8 @@ import {
   apiEntryHref,
   apiHrefAtVersion,
   apiLocation,
+  hasArchive,
+  hasOwnReference,
   type ApiLocation,
 } from "@site/src/lib/api-docs";
 import { usePlatform, usePackageVersion } from "@site/src/lib/platform-context";
@@ -176,16 +182,23 @@ function ApiVersionDropdown({
   mobile?: boolean;
 }): ReactNode {
   const { pkg } = location;
-  const [, setVersion] = usePackageVersion(pkg.id);
+  const [selected, setVersion] = usePackageVersion(pkg.id);
+  const { pathname } = useLocation();
   const history = useHistory();
   const allDocs = useAllDocsData();
+  // A selected release the current reference stands in for, if any.
+  const readingFromLatest = !location.pinned && !hasOwnReference(pkg, selected);
 
   // Route wins. Landing on a pinned URL adopts its version, so the trigger
   // cannot read v2.0.0 from a previous visit while the page below shows 1.0.0,
-  // and so leaving for the guides carries the version being read along.
+  // and so leaving for the guides carries the version being read along. An
+  // unversioned URL only overrides a selection that has an archive of its own:
+  // it serves the latest and every release without one. (Writing on every
+  // visit would also clobber a stored choice during hydration, when the
+  // selection still reads as the default.)
   useEffect(() => {
-    setVersion(location.version);
-  }, [setVersion, location.version]);
+    if (location.pinned || hasArchive(pkg, selected)) setVersion(location.version);
+  }, [setVersion, location.pinned, location.version, pkg, selected]);
 
   // Every page the `api` docs plugin built, which is how we can tell whether a
   // symbol survives into the version being switched to without guessing or
@@ -200,6 +213,7 @@ function ApiVersionDropdown({
   const onSelect = (version: string) => {
     setVersion(version);
     const href = apiHrefAtVersion(location, version);
+    if (href.replace(/\/$/, "") === pathname.replace(/\/$/, "")) return;
     if (pkg.kind === "archive") {
       // DocC and Dokka archives are static files, not router routes.
       window.location.assign(href);
@@ -214,7 +228,7 @@ function ApiVersionDropdown({
 
   return (
     <SelectorDropdown
-      label={`v${location.version}`}
+      label={`v${readingFromLatest ? selected : location.version}`}
       mobile={mobile}
       className="mc-version-dropdown"
       align="center"

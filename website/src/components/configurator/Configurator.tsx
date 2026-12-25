@@ -5817,7 +5817,7 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
 # keep the CDN line too, or every other pod stops resolving.
 ${PODFILE_SOURCES}
 
-pod 'MediaCacheKit', '~> 1.0'   # CMediaCache comes in transitively
+pod 'MediaCacheKit', '>= 1.0.1', '< 2.0'   # CMediaCache comes in transitively
 
 # Swift Package Manager - Package.swift, or Xcode > Add Package Dependencies
 # .package(url: "https://github.com/MediaCacheDev/media-cache", from: "${CURRENT_VERSIONS.MediaCacheKit}")`,

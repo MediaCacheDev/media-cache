@@ -25,6 +25,18 @@ One JSON file per gated fragment:
   text renders for older selections.
 - `pkg` - optional package pin; defaults to the selected platform's primary
   package.
+- `match` - optional: gate one paragraph instead of the whole section, the one
+  under `anchor` that starts with this text. `previous` is then optional too:
+  leave it out when older versions simply don't have the paragraph.
+
+```json
+{
+  "page": "video/hls-dash-streaming",
+  "anchor": "mobile-native-support",
+  "match": "When you're done with an Android player",
+  "since": "1.0.1"
+}
+```
 - Delete the overlay to retire the old variant once the version drops out of
   support.
 

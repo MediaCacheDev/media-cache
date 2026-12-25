@@ -1840,7 +1840,7 @@ from our own spec repo:
 source 'https://cdn.cocoapods.org/'
 source 'https://github.com/MediaCacheDev/podspecs.git'
 
-pod 'MediaCacheKit', '~> 1.0'   # CMediaCache is pulled in transitively
+pod 'MediaCacheKit', '>= 1.0.1', '< 2.0'   # CMediaCache is pulled in transitively
 ```
 
 Both channels resolve the same prebuilt xcframeworks from GitHub Releases -
@@ -15212,7 +15212,7 @@ Public SwiftPM consumers add `media-cache` like any other Swift package - pointi
 ```swift
 // Package.swift
 dependencies: [
-    .package(url: "https://github.com/MediaCacheDev/media-cache", from: "1.0.0"),
+    .package(url: "https://github.com/MediaCacheDev/media-cache", from: "1.0.1"),
 ],
 targets: [
     .target(
@@ -15242,7 +15242,7 @@ source 'https://github.com/MediaCacheDev/podspecs.git'
 platform :ios, '15.0'
 target 'YourApp' do
   use_frameworks!
-  pod 'MediaCacheKit', '~> 1.0'
+  pod 'MediaCacheKit', '>= 1.0.1', '< 2.0'
   # CMediaCache is a transitive dep of MediaCacheKit and pulled in
   # automatically - only declare it directly if you're writing
   # C++ `IEvictionPolicy` / `CachePlugin` subclasses against the
@@ -15283,10 +15283,10 @@ A media-cache release pushes to **five public registries** (SwiftPM, our CocoaPo
 ```bash
 # versions.env
 MEDIA_CACHE_JS_VERSION=1.0.0                            # media-cache (npm)
-MEDIA_CACHE_RN_VERSION=1.0.0                            # media-cache-react-native (npm + CocoaPods)
-MEDIA_CACHE_CAPACITOR_VERSION=1.0.0                     # media-cache-capacitor (npm + CocoaPods)
-MEDIA_CACHE_NATIVE_VERSION=1.0.0                        # CMediaCache + MediaCacheKit + media-cache-android (lockstep)
-MEDIA_CACHE_FLUTTER_VERSION=1.0.0                       # media_cache (pub.dev)
+MEDIA_CACHE_RN_VERSION=1.0.1                            # media-cache-react-native (npm + CocoaPods)
+MEDIA_CACHE_CAPACITOR_VERSION=1.0.1                     # media-cache-capacitor (npm + CocoaPods)
+MEDIA_CACHE_NATIVE_VERSION=1.0.1                        # CMediaCache + MediaCacheKit + media-cache-android (lockstep)
+MEDIA_CACHE_FLUTTER_VERSION=1.0.1                       # media_cache (pub.dev)
 ```
 
 The dev decides which package moves and by how much - edit `versions.env`, then run:

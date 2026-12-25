@@ -55,8 +55,9 @@ escaping outside code.
 
 Version gates never live in the README (it always documents the latest
 release): confirmed behavior changes land as sidecar overlays in
-`version-overlays/*.json` (`{page, anchor, since, pkg?, previous}`), which the
-sync script merges into `<Version since/until>` branches at generation time.
+`version-overlays/*.json` (`{page, anchor, match?, since, pkg?, previous?}`),
+which the sync script merges into `<Version since/until>` branches at
+generation time. `match` narrows the gate from the section to one paragraph.
 
 ## Architecture - ONE docs instance, platform + version as dimensions
 
@@ -98,9 +99,15 @@ always visible: selectable versions per top package plus an expandable
 READ-ONLY dependency tree for the selected release. `<Version>` gates
 compare against the primary top package by default; `pkg="…"` pins any
 package - non-top packages resolve through the selected release's dependency
-tree (absent from the tree = gate fails). Release history beyond 1.0.0 is
-DUMMY data (flagged in `platforms.ts`) so the machinery can be exercised -
-trim when real releases ship.
+tree (absent from the tree = gate fails). The newest release of each package
+comes from `versions.env`; at each release, add the superseded one below it
+by hand, with the dependencies it pinned. The selection is stored only when a
+reader picks an older release, so the default moves on with each release.
+
+On `/api/**`, a release gets its own reference only if the package lists it
+in `archived` (`src/api-packages.mjs`). Nothing generates archives yet, so an
+older release is read from the current reference, and a note above the page
+says so.
 
 ### Authoring vocabulary (registered globally, no imports needed)
 

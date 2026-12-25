@@ -94,10 +94,9 @@ const pub = (name: string) => `https://pub.dev/packages/${name}`;
  * would be a broken link rather than a cosmetic slip. `make check-web-versions`
  * fails the build if the generated map falls behind.
  *
- * Nothing has shipped a second release yet, so every list is currently one
- * entry long. When one does, add the superseded release BELOW the current one
- * by hand - including the dependency versions it pinned. That is history, and
- * versions.env only knows about today.
+ * When a package ships a new release, add the superseded one BELOW the current
+ * one by hand - including the dependency versions it pinned. That is history,
+ * and versions.env only knows about today.
  *
  * Dependency versions are pinned per release: installing
  * media-cache-react-native gets you exactly the media-cache / media-cache-android
@@ -126,6 +125,14 @@ export const PACKAGES: Record<string, PackageDef> = {
           MediaCacheKit: CURRENT_VERSIONS.MediaCacheKit,
         },
       },
+      {
+        version: "1.0.0",
+        dependencies: {
+          "media-cache": "1.0.0",
+          "media-cache-android": "1.0.0",
+          MediaCacheKit: "1.0.0",
+        },
+      },
     ],
   },
   "media-cache-capacitor": {
@@ -142,6 +149,14 @@ export const PACKAGES: Record<string, PackageDef> = {
           MediaCacheKit: CURRENT_VERSIONS.MediaCacheKit,
         },
       },
+      {
+        version: "1.0.0",
+        dependencies: {
+          "media-cache": "1.0.0",
+          "media-cache-android": "1.0.0",
+          MediaCacheKit: "1.0.0",
+        },
+      },
     ],
   },
   MediaCacheKit: {
@@ -154,6 +169,7 @@ export const PACKAGES: Record<string, PackageDef> = {
         version: CURRENT_VERSIONS.MediaCacheKit,
         dependencies: { CMediaCache: CURRENT_VERSIONS.CMediaCache },
       },
+      { version: "1.0.0", dependencies: { CMediaCache: "1.0.0" } },
     ],
   },
   CMediaCache: {
@@ -162,7 +178,7 @@ export const PACKAGES: Record<string, PackageDef> = {
     registry: "SwiftPM / CocoaPods (binary xcframework)",
     url: `${REPO}/releases`, // the xcframework zip is a GitHub release asset
 
-    releases: [{ version: CURRENT_VERSIONS.CMediaCache }],
+    releases: [{ version: CURRENT_VERSIONS.CMediaCache }, { version: "1.0.0" }],
   },
   "media-cache-android": {
     // Internal key stays "media-cache-android" (referenced across dependency
@@ -174,21 +190,21 @@ export const PACKAGES: Record<string, PackageDef> = {
     registry: "Maven Central",
     url: "https://central.sonatype.com/artifact/dev.mediacache/media-cache",
     // The AAR embeds the C++ core directly - no published dependency.
-    releases: [{ version: CURRENT_VERSIONS["media-cache-android"] }],
+    releases: [{ version: CURRENT_VERSIONS["media-cache-android"] }, { version: "1.0.0" }],
   },
   media_cache: {
     id: "media_cache",
     label: "media_cache",
     registry: "pub.dev",
     url: pub("media_cache"),
-    releases: [{ version: CURRENT_VERSIONS.media_cache }],
+    releases: [{ version: CURRENT_VERSIONS.media_cache }, { version: "1.0.0" }],
   },
   libmediacache: {
     id: "libmediacache",
     label: "libmediacache",
     registry: "C++ / C ABI (GitHub releases)",
     url: `${REPO}/releases`,
-    releases: [{ version: CURRENT_VERSIONS.libmediacache }],
+    releases: [{ version: CURRENT_VERSIONS.libmediacache }, { version: "1.0.0" }],
   },
 };
 

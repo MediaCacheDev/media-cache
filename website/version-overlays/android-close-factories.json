@@ -1,0 +1,6 @@
+{
+  "page": "video/hls-dash-streaming",
+  "anchor": "mobile-native-support",
+  "match": "When you're done with an Android player",
+  "since": "1.0.1"
+}
