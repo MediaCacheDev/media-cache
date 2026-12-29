@@ -37,7 +37,7 @@ Every feature exists in both cores and is exposed to every consumer: JS framewor
 4. **End-to-end tests in every tester app** that exposes the feature (below).
 5. **Playwright** for anything that runs in a browser.
 
-A feature isn't done while a tester app lacks an e2e test for it. Update `TEST_MATRIX.md` when coverage changes.
+A feature isn't done while a tester app lacks an e2e test for it.
 
 ### 5. The README is the single source of truth for documentation
 
@@ -190,7 +190,6 @@ Each generator has a `check-*` twin, which the `guards.yml` workflow runs. Run t
 - [ ] Tested: core unit, binding unit, integration where layers meet, e2e in every tester app, Playwright if it touches the web.
 - [ ] README updated in every platform section; `npm run sync:check` passes; CHANGELOGs updated.
 - [ ] Generated files regenerated; relevant `check-*` targets and unit tests pass.
-- [ ] `TEST_MATRIX.md` updated if coverage changed.
 
 ## Also worth knowing
 

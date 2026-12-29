@@ -5908,7 +5908,7 @@ Download-lifecycle events follow reality: **1** `downloadStarted`, **1** `downlo
 
 Derived metrics (`totalRequests`, `cacheHits`, `cacheMisses`) follow the per-caller events automatically. `bytesDownloaded` follows the per-work events.
 
-> **Implementation status** (TEST_MATRIX §P1.5g): aligned.
+> **Implementation status:** aligned.
 > - **Native C++** (`libmediacache`): `StrategyEngine::fetchAndStore` runs a shared-future leader gate per key - one HTTP fetch, one storage write, one `DownloadStarted`/`DownloadCompleted`/`CacheStored` event per real round-trip. `MediaRequested`, `CacheHit`, `CacheMiss` are emitted in the per-caller frame and stay K-counted.
 > - **JS core** (`js/core`): `MediaCache.get` emits `mediaRequested` before the queue, `resolveWithStrategy` runs per-caller for the cache-read / hit-miss decision, and `fetchAndStore` routes only its fetch-and-store body through `DownloadQueue.enqueue` for coalescing. K concurrent gets on a warm key emit K `cacheHit`. K concurrent gets on a cold key emit K `cacheMiss` + 1 `downloadStarted`/`downloadCompleted`/`cacheStored`.
 > - **Framework bridges** (React Native, Capacitor, Flutter) are thin pass-throughs - they surface whatever the native layer emits, refcounted so one native event delivers once per JS subscriber.
