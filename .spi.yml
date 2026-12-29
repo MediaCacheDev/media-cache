@@ -1,0 +1,6 @@
+# Swift Package Index (swiftpackageindex.com). Both targets are prebuilt
+# xcframeworks, so the index can't generate DocC; link to the reference that
+# `make gen-api` publishes on mediacache.dev instead.
+version: 1
+external_links:
+  documentation: "https://mediacache.dev/api/swift/documentation/mediacachekit/"

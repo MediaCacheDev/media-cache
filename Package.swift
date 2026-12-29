@@ -14,7 +14,7 @@
 // matching GitHub Release. Mirrors the Firebase-iOS / Sentry-iOS layout
 // of "monorepo with a thin root manifest that wraps prebuilt
 // xcframeworks". Source-form Swift development still happens against
-// `MediaCacheKit/Package.swift` - that's where contributors run
+// `apple/MediaCacheKit/Package.swift` - that's where contributors run
 // `swift test` and where the source of truth for the Swift API lives.
 //
 // ── How this file is maintained ────────────────────────────────────
@@ -23,7 +23,7 @@
 // written by `scripts/publish_release.sh` on every tagged release. The
 // script:
 //   1. Verifies `dist/{CMediaCache,MediaCacheKit}.xcframework.zip` exist
-//      (rebuilds via `make build-xcframework` if not).
+//      (rebuilt first with `--rebuild`).
 //   2. Computes SHA256 of each zip via `swift package compute-checksum`.
 //   3. Templates the new URL + checksum into this file.
 //   4. Commits the change as `chore(release): v<X>`.
@@ -34,18 +34,13 @@
 // published* version's URL + checksum - which is what you want, because
 // `swift package resolve` against any commit reachable from `main`
 // downloads a real, verifiable artefact. When working against an
-// in-repo checkout, contributors point at `MediaCacheKit/Package.swift`
+// in-repo checkout, contributors point at `apple/MediaCacheKit/Package.swift`
 // (source form, no binary download) - see the test apps under
 // `examples/ios/` for an example.
 //
-// ── Pre-1.0.0 placeholders ────────────────────────────────────────
-//
-// Until `scripts/publish_release.sh 1.0.0` lands the first real GitHub
-// Release, the URLs below 404 and the checksums are zeros - `swift
-// package resolve` will fail with a checksum mismatch. This is the
-// desired pre-release state: there is no consumer-facing distribution
-// to download yet. The publish script flips this to a real release on
-// first run, and the file becomes self-validating from that point on.
+// The Swift Package Index reads this manifest too; `.spi.yml` points its
+// documentation link at mediacache.dev, since it can't build DocC from
+// binary targets.
 
 import PackageDescription
 
